@@ -199,9 +199,10 @@ wait_owned() {  # wait_owned <이름> <포트> <pid>
     if port_busy "$port"; then
       owners="$(port_owners "$port")"; rc=$?
       if [ $rc -eq 2 ]; then
-        echo "경고: lsof · ss 가 없어 포트 $port 를 $name 이(가) 잡았는지 확인하지 못했습니다." >&2
-        echo "대안: lsof 를 설치하세요 (sudo apt install lsof) — 같은 PC 의 다른 계정이 포트를 가로채는 것을 막는 확인입니다" >&2
-        return 0
+        # 확인하지 못하면 멈춘다 — 그대로 띄우면 다른 계정이 잡은 포트로 collab.key · 쿠키가 갈 수 있었다 (보안 점검 4차 F7)
+        echo "오류: lsof · ss 가 없어 포트 $port 를 $name 이(가) 잡았는지 확인하지 못해 기동을 멈춥니다." >&2
+        echo "대안: lsof 를 설치한 뒤 다시 시작하세요 — sudo apt install lsof (또는 ss 가 든 iproute2)" >&2
+        return 1
       fi
       for o in $owners; do descends_from "$o" "$pid" || owners="NOT-MINE"; done
       if [ -n "$owners" ] && [ "$owners" != "NOT-MINE" ]; then return 0; fi
@@ -698,6 +699,9 @@ cmd_run() {
     [ -n "$NGX_PID" ] && kill "$NGX_PID" 2>/dev/null || true
     [ -n "$COL_PID" ] && kill "$COL_PID" 2>/dev/null || true
     [ -n "$WEB_PID" ] && kill "$WEB_PID" 2>/dev/null || true
+    # FastAPI 는 동기화 서버가 끝난 뒤에 끈다 — 동기화 서버는 끝날 때 초안을 FastAPI 에 맡기는데, 먼저 끄면 포트가 비어
+    # 그 사이 다른 계정이 잡은 포트로 collab.key · 초안이 갈 수 있었다 (보안 점검 4차 F4)
+    [ -n "$COL_PID" ] && wait "$COL_PID" 2>/dev/null || true
     [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null || true
     wait 2>/dev/null || true
   }

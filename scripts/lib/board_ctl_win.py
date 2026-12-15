@@ -237,13 +237,36 @@ def _parents() -> dict[int, int]:
     return out
 
 
+def _started(pid: int) -> int | None:
+    """프로세스가 만들어진 시각 (FILETIME 정수). 열지 못하면 None — 다른 계정의 프로세스는 대개 열리지 않는다"""
+    from ctypes import wintypes
+
+    _k32.OpenProcess.restype = wintypes.HANDLE
+    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        c, x, k, u = (ctypes.c_ulonglong() for _ in range(4))
+        ok = _k32.GetProcessTimes(wintypes.HANDLE(h), ctypes.byref(c), ctypes.byref(x), ctypes.byref(k), ctypes.byref(u))
+        return c.value if ok else None
+    finally:
+        _k32.CloseHandle(wintypes.HANDLE(h))
+
+
 def _descends(pid: int, root: int, parents: dict[int, int]) -> bool:
+    """pid 가 root 의 자손인가. 부모 번호는 부모가 끝난 뒤에도 그대로 남아, 그 번호를 나중에 받은 프로세스를 부모로 잘못 볼 수 있다
+    (보안 점검 4차 F8 — 다른 계정이 남긴 고아 프로세스가 우리 자식으로 통과했다). 그래서 단계마다 부모가 자식보다 먼저
+    만들어졌는지 본다. 시각을 읽지 못하면 자손이 아니다"""
     for _ in range(10):  # 가상환경 python.exe 는 진짜 파이썬을 자식으로 띄운다 — 자식이 포트를 잡는다
         if pid == root:
             return True
-        pid = parents.get(pid, 0)
-        if pid in (0, 4):
+        parent = parents.get(pid, 0)
+        if parent in (0, 4):
             return False
+        born, parent_born = _started(pid), _started(parent)
+        if born is None or parent_born is None or parent_born > born:
+            return False
+        pid = parent
     return False
 
 
@@ -272,24 +295,18 @@ def wait_owned(name: str, port: int, proc: subprocess.Popen) -> bool:
 
 
 def restrict_dir(path: Path) -> bool:
-    """폴더를 띄운 계정 · SYSTEM · Administrators 만 쓰게 한다 (상속 끊기, 아래 파일까지). 보안 점검 3차 F5 · F7 —
-    예전에는 상위 폴더 권한을 그대로 물려받아, C:\\ 바로 아래에 두면 다른 계정이 DB · 백업 · 최초 등록 토큰 · 프록시 표를 읽었다.
-    POSIX 의 umask 077 · chmod 700 (board-ctl.sh) 에 해당한다"""
-    path.mkdir(parents=True, exist_ok=True)
-    who = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace")
-    m = re.search(r'"(S-1-[0-9-]+)"', who.stdout)
-    if not m:
-        err(f"오류: 지금 계정의 SID 를 읽지 못해 데이터 폴더 권한을 좁히지 못했습니다: {path}")
+    """폴더를 띄운 계정 · SYSTEM · Administrators 만 쓰게 한다 — 판정은 backend/app/winacl.py 한 곳 (keys create 도 쓴다)"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from app.winacl import AclError
+    from app.winacl import restrict_dir as restrict
+
+    try:
+        restrict(path)
+        return True
+    except AclError as e:
+        err(f"오류: {e}")
+        err(f"대안: {e.hint}")
         return False
-    r = subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r",
-                        f"*{m.group(1)}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"],
-                       capture_output=True, text=True, errors="replace")
-    if r.returncode != 0:
-        err(f"오류: 데이터 폴더 권한을 좁히지 못했습니다: {path}")
-        err((r.stdout + r.stderr).strip()[-500:])
-        err(f'대안: 관리자 명령 프롬프트에서 icacls "{path}" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" /T 를 실행한 뒤 다시 시작하세요')
-        return False
-    return True
 
 
 def kill_tree(pid: int) -> None:
@@ -741,7 +758,8 @@ def cmd_run() -> int:
                 procs["nginx"].wait(5)
             except subprocess.TimeoutExpired:
                 pass
-        for p in procs.values():
+        # 띄운 반대 순서로 — FastAPI 를 마지막에 꺼, 다른 것이 아직 FastAPI 포트로 보내는 동안 그 포트가 비지 않게 (보안 점검 4차 F4)
+        for p in reversed(list(procs.values())):
             if p.poll() is None:
                 kill_tree(p.pid)
         STOP_FILE.unlink(missing_ok=True)

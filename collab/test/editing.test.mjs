@@ -26,7 +26,7 @@ const SERVER = process.env.COLLAB_SERVER ?? join(HERE, "..", "server.mjs");
 const FRONTEND = join(HERE, "..", "..", "frontend");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let HocuspocusProvider, Y;
+let HocuspocusProvider, HocuspocusProviderWebsocket, Y;
 let child, api, port, keyDir;
 let output = "";
 
@@ -113,7 +113,7 @@ before(async () => {
     throw new Error("frontend 패키지가 없다 — 먼저 설치한다: cd frontend && npm ci");
   }
   const req = createRequire(join(FRONTEND, "package.json"));
-  ({ HocuspocusProvider } = req("@hocuspocus/provider"));
+  ({ HocuspocusProvider, HocuspocusProviderWebsocket } = req("@hocuspocus/provider"));
   Y = req("yjs");
   port = await freePort();
   const apiPort = await freePort();
@@ -161,25 +161,25 @@ test("F13: 참여자 이름 · 색은 서버가 정하고, 커서 밖의 칸은 
 });
 
 // 저장본(SAVED)과 같은 모양으로 채운다 — text · href 를 바꾸면 저장본과 달라진다
-function fill(doc, text, href) {
+function fill(doc, text, href, firstMarks = { bold: {} }) {
   doc.transact(() => {
     const para = new Y.XmlElement("paragraph");
     const t = new Y.XmlText();
     para.insert(0, [t]);
     doc.getXmlFragment("default").insert(0, [para]);
-    t.insert(0, "안녕 ", { bold: {} });
+    t.insert(0, "안녕 ", firstMarks);
     t.insert(3, text, { link: { href } });
     doc.getText("title").insert(0, "제목");
   });
 }
 
-async function seed(page, text, href, done) {
+async function seed(page, text, href, done, firstMarks) {
   let go = false;
   const { doc, provider } = client("a", page, ({ payload }) => { if (payload === "seed:go") go = true; });
   assert.ok(await until(() => provider.isSynced), `연결 안 됨:\n${output}`);
   provider.sendStateless("seed?");
   assert.ok(await until(() => go), "seed:go 를 받지 못했다");
-  fill(doc, text, href);
+  fill(doc, text, href, firstMarks);
   await sleep(300);
   if (done === "close") {
     // 2차 F21 — 대조(5초 뒤) 전에 바로 끊는다. 서버는 맡기기 전에 먼저 대조해야 한다
@@ -196,6 +196,14 @@ async function seed(page, text, href, done) {
 
 test("F25: 저장본 그대로 채우면 '고친 사람' 이 아니다", { timeout: 20000 }, async () => {
   assert.deepEqual(await seed(251, "링크", "https://a.example.com", true), []);
+});
+
+test("4차 F12: 굵게만 풀어 채워도 '고친 사람' 으로 남는다", { timeout: 20000 }, async () => {
+  assert.deepEqual(await seed(260, "링크", "https://a.example.com", true, {}), [1]);
+});
+
+test("4차 F12: 글자색만 바꿔 채워도 '고친 사람' 으로 남는다", { timeout: 20000 }, async () => {
+  assert.deepEqual(await seed(261, "링크", "https://a.example.com", true, { bold: {}, textStyle: { color: "red" } }), [1]);
 });
 
 test("F25: 링크 주소만 바꿔 채우면 '고친 사람' 으로 남는다", { timeout: 20000 }, async () => {
@@ -386,6 +394,39 @@ test("4차 F6: 객체가 아닌 접속자 상태(글자)는 다른 사람에게 
   B.provider.destroy();
   assert.ok(gotObject, "객체 상태가 닿지 않았다 (시험 자체가 동작하지 않는다)");
   assert.equal(gotString, false, "글자 상태가 다른 사람에게 닿았다");
+});
+
+test("4차 F10: 소켓 하나에 문서 연결은 4개까지만 실린다", { timeout: 15000 }, async () => {
+  const ws = new HocuspocusProviderWebsocket({
+    url: `ws://127.0.0.1:${port}/collab`,
+    WebSocketPolyfill: class extends WebSocket {
+      constructor(u) { super(u, { headers: { cookie: "wiki_session=a", origin: "http://127.0.0.1" } }); }
+    },
+  });
+  const ps = [331, 332, 333, 334, 335].map((n) => new HocuspocusProvider({ websocketProvider: ws, name: `page-${n}`, document: new Y.Doc(), token: "x" }));
+  ps.forEach((p) => p.attach()); // 소켓을 함께 쓰는 provider 는 직접 붙인다
+  await until(() => ps.filter((p) => p.isSynced).length >= 4, 5000);
+  await sleep(1000);
+  const synced = ps.filter((p) => p.isSynced).length;
+  ps.forEach((p) => p.destroy());
+  ws.destroy();
+  assert.equal(synced, 4, `한 소켓에 동기화된 문서가 ${synced}개다`);
+});
+
+test("4차 F11: 로그인 전 메시지의 문서 이름은 줄바꿈 없이 잘려 로그에 남는다", { timeout: 15000 }, async () => {
+  const from = output.length;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`, { headers: { origin: "http://127.0.0.1" } });
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  const name = Buffer.from("page-1\nFORGED LOG LINE " + "y".repeat(10000));
+  const len = []; for (let n = name.length; ; n = Math.floor(n / 128)) { if (n < 128) { len.push(n); break; } len.push(0x80 | (n & 0x7f)); }
+  // 종류 0(Sync) 로 1MiB 를 넘겨 Hocuspocus 의 '로그인 전 대기열 초과' 경고가 문서 이름을 찍게 한다
+  ws.send(Buffer.concat([Buffer.from(len), name, Buffer.from([0]), Buffer.alloc(1100 * 1024)]));
+  await until(() => output.length > from && output.slice(from).includes("FORGED"), 3000);
+  ws.close();
+  const logged = output.slice(from);
+  assert.ok(logged.includes("FORGED"), `경고가 찍히지 않았다 (시험 자체가 동작하지 않는다):\n${logged.slice(0, 300)}`);
+  assert.ok(!/\nFORGED/.test(logged), "문서 이름의 줄바꿈이 로그에 그대로 남았다");
+  assert.ok(logged.length < 5000, `로그가 ${logged.length}자다`);
 });
 
 test("3차 F11: flush 를 몰아 보내도 초안 맡기기는 1초에 한 번으로 합쳐진다", { timeout: 15000 }, async () => {

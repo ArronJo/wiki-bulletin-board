@@ -13,6 +13,14 @@ import { join } from "node:path";
 import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 
+// 콘솔 출력의 글자에서 제어 문자(줄바꿈 포함)를 지우고 길이를 자른다. Hocuspocus 4.8.0 은 로그인 확인 전에 받은 문서 이름을
+// 경고 · 오류 줄에 그대로 넣어(최대 약 17MiB, 줄바꿈 포함) run/console.log 를 위조하거나 키울 수 있었다 (보안 점검 4차 F11)
+const LOG_ARG_MAX = 2000;
+for (const k of ["log", "warn", "error"]) {
+  const out = console[k].bind(console);
+  console[k] = (...args) => out(...args.map((a) => (typeof a === "string" ? a.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, LOG_ARG_MAX) : a)));
+}
+
 const PORT = Number(process.env.WIKI_COLLAB_PORT ?? 8310);
 const API = `http://127.0.0.1:${process.env.WIKI_API_PORT ?? 8300}`;
 // 키 폴더 (backend/app/config.py 가 정한 곳 — 기동 스크립트가 넘긴다)
@@ -110,6 +118,10 @@ const AWARENESS_IDS_PER_SOCKET = 8;
 // 기록을 지워서 줄이지 않는다 — Hocuspocus 가 뒤에 보낼 알림이 그 기록을 읽어, 지우면 서버가 죽었다 (4차 F2).
 // 문서를 메모리에서 내리면 기록도 함께 사라지고 다시 받는다. 넘으면 그 뒤에 들어온 사람의 커서만 보이지 않고 편집은 된다
 const AWARENESS_META_MAX = 1024;
+// 소켓(WebSocket) 하나에 실을 수 있는 문서 연결 수. 화면은 편집 페이지마다 소켓을 하나 열어 문서 하나만 싣는다.
+// 상한이 없으면 한 소켓에 연결을 여럿 실어, 변경 하나를 연결 수만큼 복사해 보내게 할 수 있었다 (보안 점검 4차 F10)
+const CONNECTIONS_PER_SOCKET = 4;
+const socketConnections = new Map(); // socketId → 지금 열린 문서 연결 수
 // 메시지 종류별 크기 상한 (3차 F2 · F11). 동기화(Sync) 메시지만 초안 전체가 오므로 WS_MAX_PAYLOAD 까지 받는다.
 // 접속자 표시(awareness)는 커서 위치 · 이름 정도라 수백 바이트, 상태 없는 알림(stateless)은 "seed?" · "flush" 같은 짧은 글자다
 const AWARENESS_MSG_MAX = 64 * 1024;
@@ -123,36 +135,59 @@ const SEED_TIMEOUT_MS = 5000; //   채우던 화면이 그 사이 끊겼으면 �
 // 채우기로 보아 '고친 사람' 에서 빼는 변경 수 — 본문 채우기 · 제목 넣기에 몇 개면 된다. 그 뒤의 변경은 고친 것으로 센다 (보안 점검 F25)
 const SEED_UPDATES_MAX = 4;
 // ---- 채우기 대조 (보안 점검 F25 남은 한계) ----
-// 채운 화면이 마지막 저장본이 아닌 내용을 넣으면 '고친 사람' 으로 센다. 서식(굵게 · 색 · 정렬 등)은 보지 않고
-// 글자 · 구조 · 주소(링크 · 이미지 · 링크 카드 · 지도)와 읽는 사람에게 보이는 글자 속성(이미지 설명 · 대체 글 · 지도 주소)과
-// 구조 속성(제목 단계 · 메모 종류 · 코드 언어)을 비교한다 (보안 점검 2차 F22 — 예전에는 주소만 봐서 설명글 · 지도 주소를 바꿔도
-// '같다' 로 지나갔다). 꾸밈(굵게 · 색 · 정렬 · 크기 · 테두리)은 보지 않는다 — 기본값 차이로 정상 채우기를 잘못 세지 않게.
-// 값이 없음 · null · 빈 글자는 같게 본다
-const SEED_KEY_ATTRS = {
-  image: ["src", "alt", "title", "caption"], linkCard: ["href"], linkInline: ["href"],
-  googleMap: ["q", "image", "address", "zoom"], heading: ["level"], callout: ["kind"], codeBlock: ["language"],
+// 채운 화면이 마지막 저장본이 아닌 내용을 넣으면 '고친 사람' 으로 센다. 저장본에 남는 것을 모두 비교한다 — 글자 · 구조 ·
+// 노드 속성 · 서식(mark)과 그 속성. 예전에는 서식 · 정렬 · 표 칸 · 이미지 크기를 보지 않아, 그것만 바꾼 편집이 기록에 남지 않았다 (4차 F12).
+// 비교할 속성 = 저장할 때 남기는 속성. 사본: backend/app/content.py NODES · MARKS (화면만 쓰는 rel · class 등은 저장되지 않아 뺀다)
+// 값이 없음 · null · 빈 글자 · 편집기 기본값(아래 SEED_DEFAULTS)은 같게 본다 — 기본값이 한쪽에만 적혀 정상 채우기를 잘못 세지 않게
+const SEED_ATTRS = {
+  paragraph: ["textAlign"], heading: ["level", "textAlign"], orderedList: ["start"], codeBlock: ["language"],
+  tableHeader: ["colspan", "rowspan", "colwidth"], tableCell: ["colspan", "rowspan", "colwidth"],
+  image: ["src", "alt", "title", "width", "caption", "borderColor", "borderWidth", "imageAlign"],
+  linkCard: ["href"], linkInline: ["href"], googleMap: ["q", "zoom", "image", "address"], callout: ["kind"],
+  // 서식(mark)
+  link: ["href", "target"], textStyle: ["color", "fontSize"], highlight: ["color"],
 };
-const attrPart = (type, get) => (SEED_KEY_ATTRS[type] ?? []).map((k) => `${k}=${get(k) ?? ""}`).join(",");
+const SEED_DEFAULTS = { colspan: 1, rowspan: 1, start: 1 }; // @tiptap 3.34 표 칸 · 번호 목록의 기본값
+const attrPart = (type, get) => (SEED_ATTRS[type] ?? []).map((k) => {
+  const v = get(k);
+  return `${k}=${v === undefined || v === null || v === "" || SEED_DEFAULTS[k] === v ? "" : JSON.stringify(v)}`;
+}).join(",");
+// 서식 목록 → 비교용 글자 (이름순). marks: [{ type, attrs }]
+const marksPart = (marks) => marks.map((m) => `${m.type}{${attrPart(m.type, (k) => m.attrs?.[k])}}`).sort().join("");
 
-/** 저장본(ProseMirror JSON) → 비교용 글자 */
+// 자식 목록 → 비교용 글자. 서식이 같은 이웃 글자 조각은 하나로 합친다 — 같은 글이 저장본과 초안에서 다르게 나뉘어도 같게
+function joinKids(items) {
+  const out = [];
+  let run = null;
+  for (const it of items) {
+    if (typeof it === "string") {
+      if (run) out.push(`${run.t}[${run.m}]`), (run = null);
+      out.push(it);
+    } else if (run && run.m === it.m) run.t += it.t;
+    else {
+      if (run) out.push(`${run.t}[${run.m}]`);
+      run = { ...it };
+    }
+  }
+  if (run) out.push(`${run.t}[${run.m}]`);
+  return out.join("");
+}
+
+/** 저장본(ProseMirror JSON) → 비교용 글자. 글자 노드는 { t, m } 로 돌려 부모가 합친다 */
 function canonJson(n) {
   if (!n || typeof n !== "object") return "";
-  if (n.type === "text") {
-    const link = (n.marks ?? []).find((m) => m?.type === "link");
-    return String(n.text ?? "") + (link ? `[${link.attrs?.href ?? ""}]` : "");
-  }
-  const kids = (n.content ?? []).map(canonJson).join("");
+  if (n.type === "text") return { t: String(n.text ?? ""), m: marksPart((n.marks ?? []).filter((m) => m?.type)) };
+  const kids = joinKids((n.content ?? []).map(canonJson));
   return n.type === "doc" ? kids : `<${n.type}{${attrPart(n.type, (k) => n.attrs?.[k])}}${kids}>`;
 }
 
-/** 공동 초안(Yjs XmlFragment) → 비교용 글자. canonJson 과 같은 모양 */
+/** 공동 초안(Yjs XmlFragment) → 비교용 글자. canonJson 과 같은 모양 (y-prosemirror 는 서식을 이름 → 속성 객체로 둔다) */
 function canonY(x) {
   if (x instanceof Y.XmlText) {
-    return x.toDelta().map((op) => (typeof op.insert === "string"
-      ? op.insert + (op.attributes?.link ? `[${op.attributes.link.href ?? ""}]` : "")
-      : "")).join("");
+    return joinKids(x.toDelta().filter((op) => typeof op.insert === "string")
+      .map((op) => ({ t: op.insert, m: marksPart(Object.entries(op.attributes ?? {}).map(([type, attrs]) => ({ type, attrs }))) })));
   }
-  const kids = x.toArray().map(canonY).join("");
+  const kids = joinKids(x.toArray().map(canonY));
   if (x instanceof Y.XmlFragment && !(x instanceof Y.XmlElement)) return kids;
   return `<${x.nodeName}{${attrPart(x.nodeName, (k) => x.getAttribute(k))}}${kids}>`;
 }
@@ -300,18 +335,34 @@ const server = new Server({
   websocketOptions: { maxPayload: WS_MAX_PAYLOAD },
   maxUnauthenticatedQueueSize: PREAUTH_QUEUE_MAX,
 
-  async onAuthenticate({ requestHeaders, documentName }) {
+  async onAuthenticate({ requestHeaders, documentName, socketId }) {
+    // 동기화를 시작하기 전에 거른다 — 연결된 뒤 닫으면 이미 동기화가 끝나 있었다. 로그인 확인(await) 전에 자리를 잡아,
+    // 여러 연결의 확인이 동시에 진행돼도 상한을 넘지 않게 한다. 실패하면 되돌리고, 연결이 닫히면 onDisconnect 가 되돌린다 (4차 F10)
+    // shortcut: 로그인 확인 뒤 연결 준비가 실패해 onDisconnect 가 불리지 않으면 그 소켓의 자리 하나가 끝까지 남는다 — 실제로 나오면 연결 객체 기준으로 센다
+    if ((socketConnections.get(socketId) ?? 0) >= CONNECTIONS_PER_SOCKET) throw new Error("연결이 너무 많다");
+    socketConnections.set(socketId, (socketConnections.get(socketId) ?? 0) + 1);
+    const release = () => {
+      const n = (socketConnections.get(socketId) ?? 1) - 1;
+      if (n > 0) socketConnections.set(socketId, n);
+      else socketConnections.delete(socketId);
+    };
     // ip: nginx 가 넣은 접속 주소 — FastAPI 가 접속 차단(FR-165)을 이 값으로 본다 (이 서버가 부르는 요청은 127.0.0.1 로 보인다)
     const ip = header(requestHeaders, "x-forwarded-for");
-    const r = await api("POST", "/internal/collab/auth", {
-      page_id: pageId(documentName),
-      cookie: header(requestHeaders, "cookie") ?? "",
-      origin: header(requestHeaders, "origin"),
-      host: header(requestHeaders, "x-forwarded-host") ?? header(requestHeaders, "host"),
-      client_ip: ip,
-      proxy: header(requestHeaders, "x-wiki-proxy"), // nginx 가 붙인 표 — 맞을 때만 FastAPI 가 ip 를 믿는다 (보안 점검 F38)
-    });
-    if (r.status !== 200) throw new Error(r.data.message ?? "연결할 수 없습니다.");
+    let r;
+    try {
+      r = await api("POST", "/internal/collab/auth", {
+        page_id: pageId(documentName),
+        cookie: header(requestHeaders, "cookie") ?? "",
+        origin: header(requestHeaders, "origin"),
+        host: header(requestHeaders, "x-forwarded-host") ?? header(requestHeaders, "host"),
+        client_ip: ip,
+        proxy: header(requestHeaders, "x-wiki-proxy"), // nginx 가 붙인 표 — 맞을 때만 FastAPI 가 ip 를 믿는다 (보안 점검 F38)
+      });
+      if (r.status !== 200) throw new Error(r.data.message ?? "연결할 수 없습니다.");
+    } catch (e) {
+      release();
+      throw e;
+    }
     // session: 이 연결의 로그인 세션 — 다른 기기 로그인에 밀리면 API 가 /kick 으로 이 값을 보내 그 연결만 끊는다 (FR-158)
     // session · ip 는 열린 연결을 주기적으로 다시 확인받는 데도 쓴다 (recheck)
     return { user: { id: r.data.user_id, name: r.data.display_name }, session: r.data.session, ip };
@@ -487,6 +538,9 @@ const server = new Server({
   },
 
   async onDisconnect({ documentName, context, document, socketId }) {
+    const n = (socketConnections.get(socketId) ?? 0) - 1;
+    if (n > 0) socketConnections.set(socketId, n);
+    else socketConnections.delete(socketId);
     for (const clientId of ownedIds.get(socketId) ?? []) if (awarenessOwners.get(clientId) === socketId) awarenessOwners.delete(clientId);
     ownedIds.delete(socketId);
     // 저장하던 사람의 연결이 끊겼다 — 기다리는 화면들에 알린다 (저장이 됐는지는 버전 이력으로 확인)

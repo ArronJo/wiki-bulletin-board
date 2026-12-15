@@ -174,6 +174,14 @@ def create(kinds: list[str], out: Path | None = None) -> int:
     from .config import ConfigError, load_settings
 
     out = out or default_out()
+    if os.name == "nt":  # 키를 쓰기 전에 폴더를 이 계정만 — Windows 는 chmod 0700 이 듣지 않아 소스 폴더 권한을 물려받았다 (4차 F9)
+        from .winacl import AclError, restrict_dir
+
+        try:
+            restrict_dir(out)
+        except AclError as e:
+            print(f"오류: {e}\n대안: {e.hint}", file=sys.stderr)
+            return 1
     for kind in kinds:
         path = out / FILES[kind]
         cert = out / "tls.crt"

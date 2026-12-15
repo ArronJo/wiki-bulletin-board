@@ -14,7 +14,6 @@ import base64
 import hmac
 import json
 import logging
-import os
 import sqlite3
 import urllib.request
 from datetime import datetime
@@ -24,7 +23,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from . import keygen, proxy_trust
+from . import key_backup, keygen, proxy_trust
 from .access import can_edit
 from .config import Settings
 from .db import iso, tx
@@ -42,17 +41,14 @@ router = APIRouter(prefix="/internal/collab")
 # ---------- 비밀값 ----------
 
 def prepare(settings: Settings) -> str:
+    """기동할 때마다 collab.key 를 새로 만든다. 동기화 서버는 이 뒤에 떠서 새 값을 읽는다 (기동 스크립트가 FastAPI 를 먼저 띄운다).
+    예전에는 처음 만든 값을 계속 써, 시작 · 재시작 틈에 다른 계정이 포트를 잡아 한 번 받아 가면 다음 실행에도 쓸 수 있었다 (보안 점검 4차 F3 · F4)"""
     path: Path = settings.collab_key_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    created = not path.exists()
-    if created:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", newline="\n") as f:  # newline: 어느 OS 에서나 \n 으로 — 키 파일 바이트가 OS 마다 다르면 keys import 가 "다른 키" 로 본다
-            f.write(keygen.collab_secret())
+    key_backup.write_secret(path, keygen.collab_secret().encode())  # 0600 임시 파일에 쓰고 바꿔 넣는다
     secret = path.read_text().strip()
-    # 비어 있거나 짧으면 기동하지 않는다 — 빈 값끼리는 '같다' 가 되어 내부 API 가 비밀값 없이 열린다 (만들다 꺼진 파일 등)
+    # 비어 있거나 짧으면 기동하지 않는다 — 빈 값끼리는 '같다' 가 되어 내부 API 가 비밀값 없이 열린다
     if len(secret) < 32:
-        raise RuntimeError(f"collab.key 가 비어 있거나 너무 짧습니다: {path} — 파일을 지우고 다시 기동하면 새로 만듭니다.")
+        raise RuntimeError(f"collab.key 가 비어 있거나 너무 짧습니다: {path} — 키 폴더의 디스크 · 권한을 확인한 뒤 다시 기동하세요.")
     return secret
 
 
