@@ -3,8 +3,9 @@
 #
 #   nginx   : ${WIKI_WEB_HOST:-127.0.0.1}:${WIKI_WEB_PORT:-3300} (브라우저가 접속하는 곳, HTTPS)
 #   Next.js : 127.0.0.1:${WIKI_NEXT_PORT:-3310} (nginx 만 접속)
-#   FastAPI : 127.0.0.1:${WIKI_API_PORT:-8300} (Next.js · 동기화 서버만 접속)
-#   동기화  : 127.0.0.1:${WIKI_COLLAB_PORT:-8310} (공동 편집, nginx /collab 만 접속)
+#   FastAPI : 127.0.0.1:${WIKI_API_PORT:-8300} (Next.js 만 접속) + 유닉스 소켓 run/api.sock (nginx · 동기화 서버)
+#   동기화  : 유닉스 소켓 run/collab.sock (공동 편집, nginx /collab · FastAPI 만 접속). 포트를 쓰지 않는다
+#   소켓은 이 계정만 들어가는 0700 폴더에 둔다 — 포트는 같은 PC 의 다른 계정이 먼저 잡을 수 있다 (보안 점검 4차 F3 · F4)
 #
 # - nginx 가 없으면 기동하지 않는다 — 없으면 감사 로그의 접속 IP 를 믿을 수 없다 (docs/design/03 §2-5)
 # - 인증서가 없으면 자체 서명 인증서를 키 폴더에 만든다 — 기본 ML-DSA-65, 모드에 따라 RSA-2048 (docs/design/03 §2-6 · 2-8)
@@ -54,7 +55,6 @@ for _n in $(printf '%s' "${WIKI_TLS_NAMES:-}" | tr ',' ' '); do
   }
 done
 NEXT_PORT="${WIKI_NEXT_PORT:-3310}"
-COLLAB_PORT="${WIKI_COLLAB_PORT:-8310}"
 NGINX="${WIKI_NGINX:-nginx}"
 DATA_DIR="${WIKI_DATA_DIR:-$(dirname "$ROOT")/$(basename "$ROOT")-data}"
 RUN_DIR="$DATA_DIR/run"
@@ -155,9 +155,10 @@ local_pwa_mode() { [ "${WIKI_LOCAL_PWA:-0}" = "1" ] && [ "$WEB_HOST" = "127.0.0.
 
 busy_ports() {
   local p out=""
-  for p in "$WEB_PORT" "$NEXT_PORT" "$API_PORT" "$COLLAB_PORT"; do
+  for p in "$WEB_PORT" "$NEXT_PORT" "$API_PORT"; do
     if port_busy "$p"; then out="$out $p"; fi
   done
+  if sock_busy "$(collab_sock)"; then out="$out $(collab_sock)"; fi
   if local_pwa_mode && port_busy6 "$WEB_PORT"; then out="$out [::1]:$WEB_PORT"; fi
   echo "$out"
 }
@@ -344,22 +345,26 @@ print_instances() {
   adopt_running_mode
   if ! command -v lsof >/dev/null 2>&1; then
     echo "  인스턴스: lsof 가 없어 프로세스를 찾지 못했습니다." >&2
-    echo "  대안: lsof 를 설치하거나(sudo apt install lsof) 'ss -ltnp' 로 포트 $WEB_PORT · $NEXT_PORT · $API_PORT · $COLLAB_PORT 를 확인하세요." >&2
+    echo "  대안: lsof 를 설치하거나(sudo apt install lsof) 'ss -ltnp' 로 포트 $WEB_PORT · $NEXT_PORT · $API_PORT 를 확인하세요." >&2
     return 0
   fi
   local spec no name host port pids pid role list total=0 lines=""
   # 이름 칸은 미리 채워 둔다 — printf 의 폭은 바이트로 세서 한글 이름이 어긋난다
   for spec in "1/4|nginx              |$WEB_HOST|$WEB_PORT" "2/4|Next.js            |127.0.0.1|$NEXT_PORT" \
-              "3/4|FastAPI            |127.0.0.1|$API_PORT" "4/4|동기화 (Hocuspocus)|127.0.0.1|$COLLAB_PORT"; do
+              "3/4|FastAPI            |127.0.0.1|$API_PORT" "4/4|동기화 (Hocuspocus)|unix|$(collab_sock)"; do
     IFS='|' read -r no name host port <<< "$spec"
-    pids="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | sort -un || true)"
+    if [ "$host" = "unix" ]; then
+      pids="$(lsof -t "$port" 2>/dev/null | sort -un || true)"
+    else
+      pids="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | sort -un || true)"
+    fi
     list=""
     for pid in $pids; do
       total=$((total + 1))
       role="$(ps -p "$pid" -o command= 2>/dev/null | sed -n 's/^nginx: \([a-z]*\) process.*/\1/p')"
       list="${list:+$list · }$pid${role:+ ($role)}"
     done
-    lines="$lines$(printf '    %s  %s %-16s %s' "$no" "$name" "$host:$port" "${list:-없음 (포트가 닫혀 있다)}")
+    lines="$lines$(printf '    %s  %s %-16s %s' "$no" "$name" "$([ "$host" = unix ] && echo "$port" || echo "$host:$port")" "${list:-없음 (닫혀 있다)}")
 "
   done
   echo "  인스턴스: 프로그램 4개 · 프로세스 ${total}개 (관리 프로세스 board-ctl PID $(running_pid || echo '?') 는 별도)"
@@ -444,9 +449,9 @@ cmd_tail() {
 cmd_status() {
   local up=0 total=0 name port pid health
   adopt_running_mode
-  for spec in "nginx:$WEB_PORT" "Next.js:$NEXT_PORT" "FastAPI:$API_PORT" "동기화:$COLLAB_PORT"; do
-    name="${spec%%:*}"; port="${spec##*:}"; total=$((total + 1))
-    if port_busy "$port"; then
+  for spec in "nginx:$WEB_PORT" "Next.js:$NEXT_PORT" "FastAPI:$API_PORT" "동기화:$(collab_sock)"; do
+    name="${spec%%:*}"; port="${spec#*:}"; total=$((total + 1))
+    if { [ "$name" = 동기화 ] && sock_busy "$port"; } || { [ "$name" != 동기화 ] && port_busy "$port"; }; then
       up=$((up + 1)); printf '  %-6s 열림  %s\n' "$port" "$name"
     else
       printf '  %-6s 닫힘  %s\n' "$port" "$name"
@@ -524,6 +529,55 @@ ssl_certificate_key $TLS_PQ_KEY;"; ca="$ca $TLS_PQ_CERT"
 # 안쪽은 unix 소켓이라 새 포트를 열지 않는다. 실제 접속 주소는 PROXY protocol 로 넘겨 감사 로그의 IP 가 그대로다
 # 지난 기동이 만든 짧은 소켓 폴더를 지운다. mktemp 가 만든 꼴(/tmp/wiki-sock.<영문 · 숫자>)과 정확히 같고, 링크가 아닌
 # 이 계정의 폴더일 때만. 예전에는 접두어만 봐서 /tmp/wiki-sock.x/../../<다른 폴더> 같은 기록이면 그 폴더를 지웠다 (2026-12-11 검증)
+# 소켓을 두는 폴더 — 데이터 폴더의 run/ (umask 077 로 만든 0700). 경로가 길면 prepare_sock_dir 가 /tmp 에 만든 짧은 폴더
+sock_dir_now() { if [ -f "$RUN_DIR/sock-dir" ]; then head -1 "$RUN_DIR/sock-dir"; else printf '%s\n' "$RUN_DIR"; fi; }
+collab_sock() { printf '%s/collab.sock\n' "$(sock_dir_now)"; }
+api_sock() { printf '%s/api.sock\n' "$(sock_dir_now)"; }
+
+# 기동마다 소켓 폴더를 정한다. macOS 의 unix 소켓 경로 길이 상한(104바이트). 데이터 폴더 경로가 길면(배포본은 홈 폴더 아래라
+# 홈 경로가 길면 넘는다) 이 계정만 쓰는 짧은 임시 폴더(mktemp -d — 0700)에 둔다. 그 위치는 run/sock-dir 에 적고 stop 이 지운다 (2026-12-11 검증)
+prepare_sock_dir() {
+  drop_sock_dir
+  if [ "${#RUN_DIR}" -ge 90 ]; then
+    local d
+    d="$(mktemp -d /tmp/wiki-sock.XXXXXX)" || { echo "오류: 소켓 폴더를 만들 수 없습니다 (/tmp)" >&2; echo "대안: WIKI_DATA_DIR 을 짧은 경로로 정하세요" >&2; exit 1; }
+    printf '%s\n' "$d" > "$RUN_DIR/sock-dir"
+  fi
+  rm -f "$(collab_sock)" "$(api_sock)"   # 지난 실행이 남긴 소켓이 있으면 자리를 잡지 못한다
+}
+
+# 소켓에 접속되는가 (듣고 있는가)
+sock_busy() {
+  [ -S "$1" ] && "$ROOT/backend/.venv/bin/python" -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(0.5)
+try:
+    s.connect(sys.argv[1])
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()' "$1" 2>/dev/null
+}
+
+# 동기화 서버가 소켓을 열 때까지 기다린다. 소켓은 이 계정만 들어가는 0700 폴더에 있어 다른 계정이 대신 열 수 없다 —
+# 포트처럼 주인을 따로 확인하지 않는다 (보안 점검 4차 F3 · F4)
+wait_sock() {  # wait_sock <이름> <소켓> <pid>
+  local name="$1" sock="$2" pid="$3" i=0
+  while [ $i -lt $((START_WAIT * 5)) ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "오류: $name 이(가) 기동 중에 멈췄습니다 ($sock)." >&2
+      echo "대안: 콘솔 출력을 확인하세요 — $(basename "$SELF") tail" >&2
+      return 1
+    fi
+    sock_busy "$sock" && return 0
+    sleep 0.2; i=$((i + 1))
+  done
+  echo "오류: ${START_WAIT}초 안에 $name 이(가) 소켓 $sock 을 열지 않았습니다." >&2
+  echo "대안: 콘솔 출력을 확인하세요 — $(basename "$SELF") tail" >&2
+  return 1
+}
+
 drop_sock_dir() {
   local d
   [ -f "$RUN_DIR/sock-dir" ] || return 0
@@ -540,14 +594,8 @@ prepare_local_split() {
   # ML-DSA 인증서를 받지 못한다. 인증서 모드(mldsa · both · rsa)와 상관없이 RSA 쌍을 갖춘다. 예전에는 기본값 mldsa 에서
   # RSA 파일이 없어 이 모드가 기동하지 못했다 (2026-12-11 검증에서 발견)
   (cd "$ROOT/backend" && WIKI_TLS_CERT_MODE=rsa .venv/bin/python -m app.keygen ensure-tls "$TLS_DAYS" "$(tls_names)") || exit 1
-  local sock_dir="$RUN_DIR" http_sock tls_sock
-  # macOS 의 unix 소켓 경로 길이 상한(104바이트). 데이터 폴더 경로가 길면(배포본은 홈 폴더 아래라 홈 경로가 길면 넘는다)
-  # 이 계정만 쓰는 짧은 임시 폴더(mktemp -d — 0700)에 소켓을 둔다. 그 위치는 run/sock-dir 에 적고 stop 이 지운다 (2026-12-11 검증)
-  drop_sock_dir
-  if [ "${#RUN_DIR}" -ge 90 ]; then
-    sock_dir="$(mktemp -d /tmp/wiki-sock.XXXXXX)" || { echo "오류: 소켓 폴더를 만들 수 없습니다 (/tmp)" >&2; echo "대안: WIKI_DATA_DIR 을 짧은 경로로 정하세요" >&2; exit 1; }
-    printf '%s\n' "$sock_dir" > "$RUN_DIR/sock-dir"
-  fi
+  local sock_dir http_sock tls_sock
+  sock_dir="$(sock_dir_now)"
   http_sock="$sock_dir/http.sock"; tls_sock="$sock_dir/https.sock"
   rm -f "$http_sock" "$tls_sock"   # 지난번에 남은 소켓이 있으면 nginx 가 자리를 잡지 못한다
   printf '%s\n' "listen unix:$http_sock proxy_protocol;" "set_real_ip_from unix:;" "real_ip_header proxy_protocol;" > "$RUN_DIR/listen.conf"
@@ -636,8 +684,8 @@ prepare_nginx() {
       write_host_check "localhost 127.0.0.1 [::1] $WEB_HOST $(tls_names | tr ',' '\n' | sed 's/^[A-Z]*://' | tr '\n' ' ')"
     fi
   fi
-  sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_PORT@|$COLLAB_PORT|g" \
-      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" \
+  sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_UPSTREAM@|unix:$(collab_sock):|g" -e "s|@API_UPSTREAM@|unix:$(api_sock):|g" \
+      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@WORKERS@|$WORKERS|g" \
       "$ROOT/scripts/lib/nginx.conf.template" > "$RUN_DIR/nginx.conf"
   # both 모드에서 nginx 의 OpenSSL 이 ML-DSA 인증서를 읽지 못하면 RSA 만 걸고 크게 알린다 — 기동은 막지 않는다.
   # mldsa 모드는 내려갈 곳이 없으므로 아래 nginx -t 가 실패해 기동이 멈춘다.
@@ -691,6 +739,7 @@ load_branding() {
 
 cmd_run() {
   mkdir -p "$RUN_DIR" "$LOG_DIR"
+  prepare_sock_dir
   prepare_nginx
   load_branding
 
@@ -708,8 +757,8 @@ cmd_run() {
   trap 'cleanup; exit 0' INT TERM
   trap cleanup EXIT
 
-  (cd "$ROOT/backend" && exec .venv/bin/uvicorn app.main:create_app --factory \
-    --host 127.0.0.1 --port "$API_PORT") &
+  # 포트(Next.js 가 쓴다)와 유닉스 소켓(동기화 서버 · nginx 가 쓴다) 두 곳에서 듣는다 — backend/app/serve.py (4차 F3 · F4)
+  (cd "$ROOT/backend" && WIKI_COLLAB_SOCK="$(collab_sock)" exec .venv/bin/python -m app.serve --port "$API_PORT" --uds "$(api_sock)") &
   API_PID=$!
   # 뒤에 띄우는 것들이 이 포트로 비밀값 · 쿠키를 보낸다 — FastAPI 가 포트를 잡은 것을 확인한 뒤에 띄운다 (보안 점검 3차 F4 · F13)
   wait_owned FastAPI "$API_PORT" "$API_PID" || exit 1
@@ -724,12 +773,12 @@ cmd_run() {
     (cd "$ROOT/frontend/.next/standalone" && PORT="$NEXT_PORT" HOSTNAME=127.0.0.1 exec node server.js) &
   fi
   WEB_PID=$!
-  (cd "$ROOT/collab" && WIKI_KEY_DIR="$KEY_DIR" WIKI_API_PORT="$API_PORT" WIKI_COLLAB_PORT="$COLLAB_PORT" \
+  (cd "$ROOT/collab" && WIKI_KEY_DIR="$KEY_DIR" WIKI_API_SOCK="$(api_sock)" WIKI_COLLAB_SOCK="$(collab_sock)" \
     exec node server.mjs) &
   COL_PID=$!
   # nginx 가 이 두 포트로 로그인 쿠키 · 프록시 표를 보낸다 — 각자 자기 포트를 잡은 뒤에 nginx 를 띄운다 (3차 F13)
   wait_owned Next.js "$NEXT_PORT" "$WEB_PID" || exit 1
-  wait_owned 동기화 "$COLLAB_PORT" "$COL_PID" || exit 1
+  wait_sock 동기화 "$(collab_sock)" "$COL_PID" || exit 1
   "$NGINX" -e "$LOG_DIR/nginx-error.log" -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR" -g "daemon off;" &
   NGX_PID=$!
 

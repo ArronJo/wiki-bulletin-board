@@ -15,7 +15,8 @@ import hmac
 import json
 import logging
 import sqlite3
-import urllib.request
+import http.client
+import socket
 from datetime import datetime
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -85,14 +86,40 @@ def has_draft(conn: sqlite3.Connection, page_id: int) -> bool:
     return row is not None and row["contributors"] != "[]"
 
 
+class _UnixConnection(http.client.HTTPConnection):
+    """유닉스 소켓으로 거는 HTTP 연결 (표준 라이브러리 http.client 는 TCP 만 연다)"""
+
+    def __init__(self, path: str, timeout: float):
+        super().__init__("127.0.0.1", timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def collab_call(settings: Settings, method: str, path: str, *, body: bytes | None = None,
+                headers: dict | None = None, timeout: float = 2.0) -> None:
+    """동기화 서버를 부른다. 유닉스 소켓(settings.collab_sock)이 있으면 그것으로 — 127.0.0.1 포트는 같은 PC 의 다른 계정이
+    먼저 잡을 수 있어 그쪽으로 collab.key 가 갔다 (보안 점검 4차 F3). 실패 · 2xx 가 아닌 응답은 OSError"""
+    conn = (_UnixConnection(settings.collab_sock, timeout) if settings.collab_sock
+            else http.client.HTTPConnection("127.0.0.1", settings.collab_port, timeout=timeout))
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        res = conn.getresponse()
+        res.read()
+        if not 200 <= res.status < 300:
+            raise OSError(f"HTTP {res.status}")
+    finally:
+        conn.close()
+
+
 def notify_reset(settings: Settings, secret: str, page_id: int) -> None:
     """동기화 서버에 '이 문서를 메모리에서 내리라' 고 알린다. 실패해도 epoch 검사가 옛 초안 저장을 막는다."""
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{settings.collab_port}/reset?doc=page-{page_id}",
-        method="POST", headers={"x-collab-secret": secret},
-    )
     try:
-        urllib.request.urlopen(req, timeout=2).close()
+        collab_call(settings, "POST", f"/reset?doc=page-{page_id}", headers={"x-collab-secret": secret})
     except OSError as exc:
         log.warning("collab reset notify failed for page %s: %s", page_id, exc)
 
@@ -103,10 +130,9 @@ def notify_kick_sessions(settings: Settings, secret: str | None, session_hashes:
     if not secret or not session_hashes:
         return
     body = json.dumps({"sessions": session_hashes}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{settings.collab_port}/kick", data=body, method="POST",
-                                 headers={"x-collab-secret": secret, "content-type": "application/json"})
     try:
-        urllib.request.urlopen(req, timeout=5).close()
+        collab_call(settings, "POST", "/kick", body=body, timeout=5,
+                    headers={"x-collab-secret": secret, "content-type": "application/json"})
     except OSError as exc:
         log.warning("collab kick notify failed for %s sessions: %s", len(session_hashes), exc)
 
@@ -117,10 +143,9 @@ def notify_kick(settings: Settings, secret: str, page_ids: list[int]) -> None:
     if not page_ids:
         return
     body = json.dumps({"docs": [f"page-{i}" for i in page_ids]}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{settings.collab_port}/kick", data=body, method="POST",
-                                 headers={"x-collab-secret": secret, "content-type": "application/json"})
     try:
-        urllib.request.urlopen(req, timeout=5).close()
+        collab_call(settings, "POST", "/kick", body=body, timeout=5,
+                    headers={"x-collab-secret": secret, "content-type": "application/json"})
     except OSError as exc:
         log.warning("collab kick notify failed for %s pages: %s", len(page_ids), exc)
 

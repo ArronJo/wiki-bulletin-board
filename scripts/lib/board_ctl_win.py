@@ -640,7 +640,9 @@ def prepare_nginx(nginx: str) -> None:
     for k, v in {"WEB_HOST": WEB_HOST, "WEB_PORT": WEB_PORT, "NEXT_PORT": NEXT_PORT, "COLLAB_PORT": COLLAB_PORT,
                  "RUN_DIR": ngx_path(RUN_DIR), "LOG_DIR": ngx_path(LOG_DIR), "BODY_MAX": BODY_MAX,
                  "IMPORT_BODY_MAX": IMPORT_BODY_MAX, "IP_UPLOAD_MAX": IP_UPLOAD_MAX, "API_PORT": API_PORT,
-                 "WORKERS": "auto"}.items():
+                 "WORKERS": "auto",
+                 # Windows 는 포트로 — nginx Windows 판은 유닉스 소켓으로 넘기지 못한다. macOS · Linux 는 소켓 (board-ctl.sh, 4차 F3 · F4)
+                 "COLLAB_UPSTREAM": f"127.0.0.1:{COLLAB_PORT}", "API_UPSTREAM": f"127.0.0.1:{API_PORT}"}.items():
         conf = conf.replace(f"@{k}@", str(v))
     (RUN_DIR / "nginx.conf").write_text(conf, encoding="utf-8")
     r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",

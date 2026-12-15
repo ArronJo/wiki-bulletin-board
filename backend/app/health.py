@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import threading
 import time
-import urllib.request
 
 from fastapi import APIRouter, Depends, Request
 
@@ -37,7 +36,9 @@ def _probe(settings) -> dict:
     except Exception:
         services["db"] = "error"
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{settings.collab_port}/healthz", timeout=1).close()
+        from .collab import collab_call  # 함수 안에서 — collab 은 pages_api 등을 불러 health 를 먼저 읽는 곳에서 순환이 된다
+
+        collab_call(settings, "GET", "/healthz", timeout=1)
     except Exception:
         services["collab"] = "error"
     return services

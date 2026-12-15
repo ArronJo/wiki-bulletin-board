@@ -1,7 +1,8 @@
 # 앞단 웹서버. scripts/board-ctl.sh 가 @...@ 를 채워 데이터 폴더의 run/nginx.conf 로 만든다.
 # 하는 일: 실제 접속 주소를 X-Forwarded-For 에 **덮어쓴다** (사용자가 보낸 값은 버린다).
 #   브라우저 → nginx(@WEB_HOST@:@WEB_PORT@, HTTPS) → Next.js(127.0.0.1:@NEXT_PORT@) → FastAPI(127.0.0.1:8300)
-#   공동 편집 WebSocket: /collab → 동기화 서버(127.0.0.1:@COLLAB_PORT@) (docs/design/03 §10)
+#   공동 편집 WebSocket: /collab → 동기화 서버 (docs/design/03 §10)
+#   @COLLAB_UPSTREAM@ · @API_UPSTREAM@: macOS · Linux 는 0700 폴더 안 유닉스 소켓(unix:<경로>:), Windows 는 127.0.0.1:<포트> (보안 점검 4차 F3 · F4)
 # 설명: docs/design/03. 아키텍처.md §2-5
 # 연결 상한 (보안 점검 3차 F1) — 예전에는 일꾼 1개 · 연결 256개라, 로그인하지 않은 한 사람이 연결 수백 개를 열어 두기만 해도
 # 모두가 접속하지 못했다. 일꾼을 CPU 수만큼(이 PC 전용 모드는 2개) · 연결을 4096 개로 늘리고, 아래 http 에서 접속 주소 하나의 동시 연결 수를 묶는다
@@ -92,7 +93,7 @@ http {
         # (예: "//collab:x" — nginx 는 // 를 합쳐 /collab:x 로 맞춰 보지만 보낼 때는 원래 값을 보낸다)이 그대로 가서
         # 동기화 서버가 그 주소를 읽다 죽었다 (보안 점검 F1). /collab/... · /collab:x 같은 다른 주소는 여기로 오지 않는다
         location = /collab {
-            proxy_pass http://127.0.0.1:@COLLAB_PORT@/collab;
+            proxy_pass http://@COLLAB_UPSTREAM@/collab;
             proxy_http_version 1.1;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection "upgrade";
@@ -110,7 +111,7 @@ http {
         # 넘으면 연결을 끊는다 (2026-11-18 측정: "Request body exceeded 10MB" · socket hang up). FastAPI 는 127.0.0.1 전용 그대로
         location = /api/projects/import {
             client_max_body_size @IMPORT_BODY_MAX@;
-            proxy_pass http://127.0.0.1:@API_PORT@;
+            proxy_pass http://@API_UPSTREAM@;
             proxy_http_version 1.1;
             proxy_request_buffering off;
             proxy_read_timeout 300s;
@@ -127,7 +128,7 @@ http {
         # 상한은 backend/app/policy.py IP_LOCATION_UPLOAD_MAX_BYTES 와 함께 본다
         location = /api/ip-location/upload {
             client_max_body_size @IP_UPLOAD_MAX@;
-            proxy_pass http://127.0.0.1:@API_PORT@;
+            proxy_pass http://@API_UPSTREAM@;
             proxy_http_version 1.1;
             proxy_request_buffering off;
             proxy_read_timeout 300s;
