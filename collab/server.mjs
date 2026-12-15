@@ -192,6 +192,10 @@ function canonY(x) {
   return `<${x.nodeName}{${attrPart(x.nodeName, (k) => x.getAttribute(k))}}${kids}>`;
 }
 
+// 문서 끝의 빈 문단은 비교에서 뺀다 — 편집기(@tiptap TrailingNode)가 표 · 코드 블록 등으로 끝나는 문서 끝에 빈 문단을 붙여,
+// 열기만 해도 저장본과 달라 '고친 사람' 으로 남았다 (2026-12-15 브라우저 실측)
+const trimTail = (c) => c.replace(/(<paragraph\{textAlign=\}>)+$/, "");
+
 const seedChecked = new Set(); //   이번 채우기를 이미 대조한 문서
 
 /** 채운 내용이 저장본과 다르면 채운 사람을 '고친 사람' 에 넣는다. 저장본을 못 받으면 넣는다 (기록이 빠지는 쪽보다 낫다) */
@@ -202,7 +206,7 @@ async function verifySeed(documentName, document, userId) {
   try {
     const r = await api("GET", `/internal/collab/${pageId(documentName)}/saved`);
     if (r.status === 200) {
-      const body = canonJson(r.data.body) === canonY(document.getXmlFragment("default"));
+      const body = trimTail(canonJson(r.data.body)) === trimTail(canonY(document.getXmlFragment("default")));
       const t = document.getText("title").toString();
       same = body && (t === "" || t === r.data.title); // 새 페이지의 임시 제목은 화면이 비워 둔다
     }
