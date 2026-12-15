@@ -1,0 +1,426 @@
+{
+  "modal": {
+    "closeEsc": "Close (Esc)"
+  },
+  "ui": {
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
+  },
+  "sidebar": {
+    "expand": "Expand menu",
+    "collapse": "Collapse menu",
+    "mainNav": "Main menu",
+    "spaceHome": "{name} home",
+    "personalMine": "Personal space · only you",
+    "personalOther": "Someone else's personal space",
+    "exportTitle": "Export space (HTML · Word · PDF)",
+    "exportLabel": "Export {name}",
+    "manageLabel": "Manage {name}",
+    "manage": "Manage",
+    "readOnly": "Read-only. Every page you open is recorded in the audit log.",
+    "resize": "Resize menu",
+    "timeline": "Timeline",
+    "timelineLabel": "{name} timeline (schedule · WBS)"
+  },
+  "star": {
+    "starNamed": "Star {name}",
+    "unstarNamed": "Unstar {name}",
+    "unstar": "Unstar",
+    "starHint": "Star — starred spaces appear in the home menu on the left"
+  },
+  "pageStar": {
+    "favoriteNamed": "Add {title} to favorites",
+    "unfavoriteNamed": "Remove {title} from favorites",
+    "unfavorite": "Remove from favorites",
+    "favoriteHint": "Favorite — favorites appear in the left menu"
+  },
+  "mainNav": {
+    "mySpaces": "My spaces"
+  },
+  "sessionTimer": {
+    "loggedOut": "Logged out",
+    "maxHint": "You'll need to log in again when the maximum session time ends",
+    "idleHint": "You'll be logged out automatically after a period of inactivity. Opening or saving a page resets the timer",
+    "label": "Auto logout"
+  },
+  "recent": {
+    "title": "Recent",
+    "loadFailed": "Couldn't load the list.",
+    "mine": "My recent work",
+    "mineEmpty": "You haven't saved any pages yet.",
+    "others": "Latest updates",
+    "othersEmpty": "No pages saved by others yet.",
+    "viewAll": "View all recent items"
+  },
+  "spaces": {
+    "title": "Spaces",
+    "lockedHint": "Opens when the export or import finishes",
+    "personal": "Personal space",
+    "starred": "Starred",
+    "recent": "Recent spaces",
+    "recentEmpty": "You haven't visited any spaces yet.",
+    "viewAll": "View all spaces",
+    "create": "Create space",
+    "space": "Space"
+  },
+  "favorites": {
+    "title": "Favorites",
+    "loadFailed": "Couldn't load favorites.",
+    "empty": "Click the ☆ next to a page title to add it here.",
+    "limit": "Showing up to {limit} most recently starred pages."
+  },
+  "createMenu": {
+    "create": "Create",
+    "newPage": "New page",
+    "newPageDesc": "Creates a blank page {where}",
+    "mdUpload": "Upload page",
+    "mdUploadDesc": "Writes a new page {where} from an .md or .html file (draft until saved)"
+  },
+  "pageTree": {
+    "moveFailed": "Couldn't move the page.",
+    "empty": "No pages.",
+    "filterPlaceholder": "Find page by name",
+    "filterLabel": "Find pages by name in this space",
+    "clearFilter": "Clear page name search",
+    "matches": "Matching pages",
+    "noMatches": "No matching pages.",
+    "tree": "Pages",
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "unsavedTitle": "{title} (new page, not saved yet)",
+    "unsaved": "Unsaved",
+    "createUnder": "Create under ‘{title}’",
+    "under": "under ‘{title}’"
+  },
+  "newPageTitle": "Untitled",
+  "createFailed": "Couldn't create the page.",
+  "roles": {
+    "primary-owner": "Super admin",
+    "owner": "Admin",
+    "member": "User"
+  },
+  "userMenu": {
+    "buttonLabel": "Signed in as {name}. Open account menu",
+    "title": "My account",
+    "password": "Change password",
+    "devices": "Manage devices",
+    "logout": "Log out",
+    "settings": "My settings",
+    "trash": "My trash"
+  },
+  "adminMenu": {
+    "title": "Admin",
+    "heading": "Admin (owner and above) menu",
+    "signupsLabel": "{count, plural, one {# sign-up request} other {# sign-up requests}}",
+    "signupsTitle": "{count, plural, one {# sign-up request} other {# sign-up requests}} awaiting review",
+    "signupsBadge": "Sign-ups {count}",
+    "items": {
+      "users": {
+        "label": "Users",
+        "desc": "Add · delete · reset · unlock"
+      },
+      "trash": {
+        "label": "Trash",
+        "desc": "Restore deleted pages · empty trash"
+      },
+      "audit": {
+        "label": "Audit log",
+        "desc": "Who · when · what"
+      },
+      "data": {
+        "label": "Data management",
+        "desc": "Backup · export and import spaces for migration"
+      },
+      "system": {
+        "label": "System settings",
+        "desc": "Wiki-wide settings such as link previews"
+      },
+      "files": {
+        "label": "File management",
+        "desc": "Download, delete, and restore uploaded files"
+      },
+      "ipLocation": {
+        "label": "IP location data",
+        "desc": "View and upload country · region data for addresses"
+      },
+      "dashboard": {
+        "label": "Dashboard",
+        "desc": "DAU · MAU · users by day and hour"
+      },
+      "breachNotices": {
+        "label": "Breach notices",
+        "desc": "Write · publish · end data breach notices"
+      }
+    }
+  },
+  "md": {
+    "pickMd": "Choose an .md or .html file.",
+    "tooLarge": "The file is too large (max {max} KB).",
+    "reading": "Reading",
+    "converting": "Converting",
+    "done": "Upload complete",
+    "readFailed": "Couldn't read the file."
+  },
+  "header": {
+    "home": "Home",
+    "brandTitle": "<brand>{name}</brand> Wiki",
+    "search": "Search",
+    "navGo": "Navigation",
+    "navAccount": "Account",
+    "help": "Help"
+  },
+  "unsaved": {
+    "title": "You have unsaved changes",
+    "confirm": "Leave without saving",
+    "body": "If you leave, your edits will be lost."
+  },
+  "homeNav": {
+    "label": "Home menu",
+    "starred": "Starred spaces",
+    "empty": "Click a space's ☆ to add it here.",
+    "locked": "Export or import in progress — opens when it finishes"
+  },
+  "home": {
+    "updatesLoadFailed": "Couldn't load the latest updates.",
+    "updatesTitle": "Latest updates",
+    "updatesDesc": "Pages others recently created or edited",
+    "upToLimit": " — up to the latest {limit}",
+    "updatesEmpty": "No one else has saved a page yet.",
+    "noBody": "No content",
+    "createdBy": "Created by <b>{name}</b>",
+    "editedBy": "Edited by <b>{name}</b>",
+    "recentLoadFailed": "Couldn't load your recent work.",
+    "recentTitle": "Pick up where you left off",
+    "recentDesc": "Pages you created or edited",
+    "recentEmpty": "You haven't saved any pages yet. Create or edit a page in a <link>space</link> and it will show up here.",
+    "iCreated": "Created by me",
+    "iEdited": "Edited by me",
+    "editedAfter": "Later edited by {name}"
+  },
+  "search": {
+    "failed": "Search failed.",
+    "title": "Search results for ‘{q}’",
+    "enterQuery": "Enter a search term.",
+    "searching": "Searching…",
+    "noResults": "No pages found."
+  },
+  "allSpaces": {
+    "title": "All spaces",
+    "newSpace": "+ New space",
+    "desc": "Anyone can read every space. Only admins (owner and above) can create and manage spaces.",
+    "searchLabel": "Search spaces",
+    "searchPlaceholder": "Find by name, label or owner",
+    "clearSearch": "Clear search",
+    "filterCount": "<b>{shown}</b> of {total}",
+    "emptyAdmin": "There are no spaces. Create a new one.",
+    "emptyMember": "There are no spaces. Ask an admin to create one.",
+    "noMatches": "No spaces match ‘{q}’.",
+    "colStar": "Star",
+    "colName": "Space name",
+    "colLabels": "Labels",
+    "colOwner": "Owner",
+    "colActions": "Actions",
+    "editor": "Editor",
+    "exporting": "Exporting",
+    "importing": "Importing",
+    "pageCount": "{count, plural, one {<b>#</b> page} other {<b>#</b> pages}}",
+    "lastUpdated": " · last edited {when}",
+    "noPagesYet": " · no pages yet",
+    "filterByLabel": "Filter by label ‘{label}’",
+    "deletedUser": "Deleted user"
+  },
+  "mySpaces": {
+    "createFailed": "Couldn't create it.",
+    "desc": "A personal space only you can see. It never appears to others in lists, search or recent updates.",
+    "empty": "You don't have a personal space yet. Each person can create one.",
+    "create": "Create personal space",
+    "nameHint": "It will be named ‘{name}의 스페이스’. You can rename it from ‘Manage’ in the space.",
+    "ownerDeleted": "{name} (deleted user)",
+    "pageCount": "{count, plural, one {# page} other {# pages}}",
+    "lastUpdated": " · last edited {when}"
+  },
+  "help": {
+    "groups": {
+      "python": "Server (Python)",
+      "npm": "Web UI (npm)",
+      "collab": "Sync server (npm)"
+    },
+    "categories": {
+      "copyleft": "Allows copying and redistribution, but redistributed copies must be provided in a modifiable form (source). May require code that works together with it to use the same license (e.g. GPL, AGPL).",
+      "copyleftLimited": "You must redistribute the source of that code, including your changes, and credit the authors. The obligation to release the source of your own code linked to it is limited (e.g. LGPL, MPL).",
+      "sourceAvailable": "The source can be viewed and sometimes modified, but it does not necessarily meet the open source definition (e.g. SSPL, non-commercial CC).",
+      "commercial": "Proprietary software that requires a direct commercial agreement with the supplier.",
+      "proprietaryFree": "Proprietary software that may not need a commercial license but comes with specific conditions.",
+      "freeRestricted": "Similar to Permissive, but with restrictions on use. The FSF does not consider such licenses truly open source.",
+      "permissive": "Open source that is not copyleft. Usually requires attribution and may carry other obligations.",
+      "publicDomain": "Released without explicit obligations, though the license notice must be kept."
+    },
+    "noLicenseFile": "The package does not include a license file. Check the address above.",
+    "riskyNotice": "This category has conditions a typical company must check before use (shown in red). Check the original text and your company policy for redistribution or disclosure obligations.",
+    "spdxId": "SPDX identifier",
+    "officialName": "Full name",
+    "category": "Category",
+    "notInScancode": "Not in the ScanCode DB",
+    "exempt": "Excluded from the red marking — {reason}",
+    "osiApproved": "OSI approved",
+    "yes": "Yes",
+    "no": "No",
+    "osiHint": "Whether the OSI (Open Source Initiative) recognizes the license as meeting the Open Source Definition",
+    "original": "Original text",
+    "spdxPage": "SPDX page",
+    "nonSpdx": "‘{id}’ is not a standard SPDX identifier; it is the label exactly as the package wrote it. Check the full license text of the packages below for the exact terms.",
+    "sources": "The name, OSI approval and original text come from the official SPDX license list (spdx-license-list), and the category from <link>ScanCode LicenseDB</link>, fetched at build time. Only the reasons for red-marking exceptions are this wiki's own judgment — check the original text for the terms of use.",
+    "packagesUsing": "{count, plural, one {# package} other {# packages}} used in this wiki",
+    "viewFullText": "View full {id} text",
+    "bom": {
+      "SBOM": "SBOM (software bill of materials) — a file listing the open source packages in this wiki, with versions and licenses, in a standard format (CycloneDX). You can feed it to vulnerability scanners.",
+      "CBOM": "CBOM (cryptography bill of materials) — a file listing the cryptographic algorithms and protocols this wiki uses, in a standard format (CycloneDX). It is not a list found automatically by a tool but one declared in a single place in the code (backend/app/crypto_inventory.py), and tests check that it matches the code. Each entry includes where it is used (file and line)."
+    },
+    "downloading": "Downloading…",
+    "download": "Download",
+    "downloadFailed": "Download failed",
+    "bomDialogTitle": "Download {kind}",
+    "components": "{count, plural, one {# component} other {# components}}",
+    "flagged": "{count, plural, one {# red-category license} other {# red-category licenses}}: {list}",
+    "bomOpen": "View and download {count, plural, one {# {kind} file} other {# {kind} files}}",
+    "bomNone": "This build has no {kind} files.",
+    "redBackground": "Red background",
+    "pqcLegend": "Cryptography vulnerable to quantum computer attacks that must be replaced — basis: <link>NIST IR 8547 (Final, 2026-10)</link>: RSA, ECDSA and EdDSA signatures and DH and ECDH key exchange are deprecated after 2030 and disallowed after 2035.",
+    "colCrypto": "Cryptography",
+    "colUsage": "Where used · purpose",
+    "colPqc": "Quantum-safe",
+    "basis": "Basis: {basis}",
+    "pqc": {
+      "vulnerable": "Vulnerable",
+      "ok": "Not affected",
+      "out-of-scope": "Out of scope"
+    },
+    "basics": {
+      "product": "Product",
+      "builtAt": "Build time",
+      "buildEnv": "Build environment",
+      "storage": "Data store",
+      "passwordHash": "Password hashing",
+      "imageCheck": "Image check"
+    },
+    "basicInfo": "Basic information",
+    "usage": "How to use",
+    "guideMissing": "The wiki has no ‘{title}’ page",
+    "infoMissing": "The license and SBOM information file is missing. It is generated at build time (scripts/oss-info.mjs).",
+    "ossTitle": "Open source licenses",
+    "unitPackages": "{count, plural, one {package} other {packages}}",
+    "unitLicenses": "{count, plural, one {license} other {licenses}}",
+    "ossDesc": "Open source packages used by this wiki, collected again from the installed packages on every build. Click a license for its description, or a package name for its full license text.",
+    "riskyLegend": "Categories with conditions a typical company must check before use — {categories}. Categories follow <link>ScanCode LicenseDB</link>.",
+    "viewCategories": "View category descriptions",
+    "roles": {
+      "title": "Roles and permissions",
+      "adminOnly": "Visible to administrators only",
+      "loadFailed": "Could not load the roles guide.",
+      "colRole": "Role",
+      "colDesc": "Description",
+      "colTask": "Task"
+    }
+  },
+  "settings": {
+    "title": "My settings",
+    "intro": "These settings apply only to you. Other people's screens do not change.",
+    "language": "Display language",
+    "languageHelp": "Language of menus, help text, and server messages. It stays the same when you sign in on other devices.",
+    "change": "Change"
+  },
+  "myTrash": {
+    "title": "My trash",
+    "intro": "Pages you deleted. They are permanently deleted {days} days after deletion; until then you can restore them here. Subpages deleted together come back too.",
+    "empty": "You have no deleted pages."
+  },
+  "passwordReminder": {
+    "title": "Time to change your password",
+    "body": "It has been {days} days since you last changed your password. Please change it every {remind} days (3 months).",
+    "later": "Change later",
+    "change": "Change now"
+  },
+  "resetViews": {
+    "title": "Personal space opened after an admin reset",
+    "body": "After an administrator issued a temporary password for this account at {time}, personal space pages were opened with this account.",
+    "item": "{time} · address {ip} · {count, plural, one {# time} other {# times}}",
+    "hint": "If you did not open them, an administrator may have signed in to this account with the temporary password. Tell your security contact.",
+    "ok": "OK"
+  },
+  "recentLogins": {
+    "title": "Earlier sign-ins",
+    "previous": "Previous sign-in",
+    "beforePrevious": "Sign-in before that",
+    "loading": "Loading sign-in history…",
+    "loadFailed": "Could not load sign-in history.",
+    "none": "No earlier sign-ins.",
+    "unknown": "Unknown",
+    "notice": "If the IP, browser or OS is not what you usually use, tell an owner."
+  },
+  "breachNotice": {
+    "label": "Data breach notice",
+    "more": "and {count} more",
+    "open": "View details",
+    "modalTitle": "Data breach notice",
+    "kind": {
+      "breach": "Breach",
+      "possible": "Possible breach"
+    },
+    "field": {
+      "breach": {
+        "items": "Personal data involved",
+        "occurred": "When and how it happened",
+        "protect": "What you can do to limit harm",
+        "response": "Our response and how to seek remedy",
+        "contact": "Department and contact for reports and questions",
+        "rights": "Your rights — damages, dispute mediation — and how to use them",
+        "extra": "Other information"
+      },
+      "possible": {
+        "items": "Personal data possibly involved",
+        "occurred": "When and how the suspected breach happened",
+        "protect": "What you can do to limit harm",
+        "response": "Our response and how to seek remedy",
+        "contact": "Department and contact for reports and questions",
+        "rights": "Your rights — damages, dispute mediation — and how to use them",
+        "extra": "Other information"
+      }
+    },
+    "followUp": "We will notify you again once it is confirmed whether a breach occurred.",
+    "publishedAt": "Posted {at} (KST)",
+    "updatedAt": "Updated {at} (KST)",
+    "lookupLink": "Check my breached data",
+    "check": {
+      "metaTitle": "Check breached personal data",
+      "title": "Check breached personal data",
+      "intro": "Enter the identifier and lookup code from the notice you received to see which of your data was breached.",
+      "limit": "Too many lookups in a short time will block lookups from this address for a while. Check your identifier and lookup code before submitting.",
+      "none": "There is no published breach notice right now.",
+      "noLookup": "Individual lookup is not available for the published notice. Contact the department listed in the notice below.",
+      "loadFailed": "Couldn't load the notice. Try again shortly.",
+      "notice": "Notice",
+      "key": "Identifier",
+      "keyHint": "The email address, ID, etc. the notice was sent to — it is written in the notice you received",
+      "code": "Lookup code",
+      "codePlaceholder": "XXXX-XXXX-XXXX",
+      "submit": "Look up",
+      "busy": "Looking up…",
+      "failed": "Couldn't look up. Try again shortly.",
+      "foundTitle": "Your data confirmed as breached",
+      "foundNote": "See the notice page for how to limit harm and whom to contact.",
+      "notFound": "No matching record. Check your identifier and lookup code again. If it still doesn't work, contact the department listed on the notice page.",
+      "toLogin": "Go to sign-in",
+      "backToNotice": "← Back to the notice"
+    },
+    "lookupCta": "Check breached personal data",
+    "lookupIntro": "What was breached differs from person to person. Use the identifier and lookup code in the notice you received to see your own items.",
+    "page": {
+      "metaTitle": "Data breach notice",
+      "title": "Data breach notice",
+      "loading": "Loading…",
+      "none": "There is no published breach notice right now.",
+      "loadFailed": "Couldn't load the notice. Try again shortly.",
+      "toLogin": "Go to sign-in"
+    }
+  }
+}

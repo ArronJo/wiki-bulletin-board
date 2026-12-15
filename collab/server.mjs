@@ -1,0 +1,624 @@
+// 공동 편집 동기화 서버 (Hocuspocus). 설명: docs/design/03. 아키텍처.md §10
+//
+// 하는 일: 같은 페이지를 편집하는 화면끼리 글자 단위 변경(Yjs)을 주고받고, 초안을 FastAPI 에 맡긴다.
+// 하지 않는 일: 로그인 · 권한 판정 · 버전 저장 — 모두 FastAPI 가 한다 (판정이 두 곳이 되지 않게).
+//
+// - 127.0.0.1 에만 연다. 브라우저는 nginx 의 /collab 경로로만 닿는다.
+// - FastAPI 내부 API(/internal/collab/*)는 키 폴더의 collab.key 비밀값으로 부른다. 키는 FastAPI 가 기동 때 만든다.
+// - 문서 이름은 page-<페이지 id>.
+
+import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Server } from "@hocuspocus/server";
+import * as Y from "yjs";
+
+const PORT = Number(process.env.WIKI_COLLAB_PORT ?? 8310);
+const API = `http://127.0.0.1:${process.env.WIKI_API_PORT ?? 8300}`;
+// 키 폴더 (backend/app/config.py 가 정한 곳 — 기동 스크립트가 넘긴다)
+const KEY_DIR = process.env.WIKI_KEY_DIR;
+if (!KEY_DIR) {
+  console.error("WIKI_KEY_DIR 가 없다 — scripts/board-ctl.sh 로 띄운다");
+  process.exit(1);
+}
+
+let secret = null;
+function collabSecret() {
+  // FastAPI 가 같은 때 기동하며 만들므로 처음 쓸 때 읽는다
+  if (secret === null) {
+    const read = readFileSync(join(KEY_DIR, "collab.key"), "utf8").trim();
+    // 비어 있거나 짧으면 쓰지 않는다 — 빈 값끼리는 '같다' 가 되어 /kick · /reset 이 비밀값 없이 열린다
+    if (read.length < 32) throw new Error("collab.key 가 비어 있거나 너무 짧다");
+    secret = read;
+  }
+  return secret;
+}
+
+// 내부 요청의 비밀값 확인 — 걸린 시간으로 값을 짐작하지 못하게 길이가 같을 때만 고정 시간 비교
+function secretOk(given) {
+  let want;
+  try {
+    want = Buffer.from(collabSecret());
+  } catch {
+    return false;
+  }
+  const got = Buffer.from(typeof given === "string" ? given : "");
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+async function api(method, path, body) {
+  const res = await fetch(API + path, {
+    method,
+    headers: { "content-type": "application/json", "x-collab-secret": collabSecret() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+// Hocuspocus 메시지 앞머리: 문서 이름(lib0 varString = varUint 길이 + UTF-8) 다음에 종류(varUint)
+// lib0 0.2.120 decoding.readVarUint 와 같은 규칙으로 읽는다 — 바이트 수에 상한이 없고(0x80 을 겹쳐 붙인 긴 꼴도 받는다)
+// MAX_SAFE_INTEGER 를 넘으면 실패. 예전에는 8바이트까지만 읽어, 긴 꼴로 쓴 종류 번호를 Hocuspocus 는 접속자 표시(1)로
+// 읽는데 이 서버는 '모름' 으로 읽어 크기 상한을 건너뛰었다 (보안 점검 3차 F2 재점검). 못 읽으면 -1 — 받지 않는다
+function readVarUint(buf, pos) {
+  let n = 0, mult = 1;
+  while (pos < buf.length) {
+    const b = buf[pos++];
+    n += (b & 0x7f) * mult;
+    if (b < 0x80) return [n, pos];
+    if (n > Number.MAX_SAFE_INTEGER) return [-1, pos];
+    mult *= 128;
+  }
+  return [-1, pos];
+}
+function messageType(buf) {
+  const [len, p] = readVarUint(buf, 0);
+  if (len < 0 || p + len > buf.length) return -1;
+  return readVarUint(buf, p + len)[0];
+}
+
+const header = (h, name) => (typeof h?.get === "function" ? h.get(name) : h?.[name]) ?? null;
+// 문서 이름은 page-<페이지 id> 한 가지 꼴만 받는다 — 앞에 0 을 붙인 page-01 · page-001 을 받으면 같은 페이지가 이름마다
+// 따로 메모리에 열려, 이름으로 하는 끊기(잠금 · 초기화)를 피하고 메모리를 여러 배로 쓰게 할 수 있었다 (보안 점검 3차 F3)
+const DOC_RE = /^page-([1-9]\d{0,14})$/;
+const pageId = (doc) => {
+  const m = typeof doc === "string" && doc.length <= 32 ? DOC_RE.exec(doc) : null;
+  // 받은 이름을 오류 글에 넣지 않는다 — 로그인 전에도 오는 값이라 줄바꿈으로 로그를 위조하거나 수 MB 씩 로그를 키울 수 있었다 (3차 F8)
+  if (!m) throw new Error("알 수 없는 문서 이름");
+  return Number(m[1]);
+};
+
+const epochs = new Map(); //       문서 → 불러올 때의 epoch (저장할 때 함께 보낸다)
+const contributors = new Map(); // 문서 → 마지막 저장 뒤 고친 사용자 id
+const saving = new Map(); // 문서 → 지금 저장 중인 사람 {userId, name} (저장 알림, FR-21-6)
+// 참여자 색 — 사용자 번호로 정한다. 화면 사본: frontend/src/app/(wiki)/pages/[id]/edit/page.tsx COLORS (자기 커서 색, 같은 순서)
+const PEER_COLORS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
+const peerColor = (id) => PEER_COLORS[(Number(id) || 0) % PEER_COLORS.length];
+const awarenessOwners = new Map(); // awareness clientId → 처음 보낸 연결(socketId) — 남의 참여자 상태를 고치지 못하게 (F13)
+const ownedIds = new Map(); //     socketId → 그 연결이 지금 가진 awareness clientId 들 (끊길 때 주인 표를 지운다)
+// WebSocket → 그 소켓이 지금까지 처음 받아 간 clientId 수 — 지워도 줄지 않는다 (3차 F2 재점검).
+// socketId 로 세지 않는다: 소켓 하나에 문서 연결 여럿이 실리고, 그중 하나가 닫힐 때마다 onDisconnect 가 불려 socketId 로 센
+// 값을 지우면 상한이 처음으로 돌아갔다 (4차 F5). 소켓 객체를 열쇠로 둔 WeakMap 이라 소켓이 사라지면 함께 사라진다
+const claimedIds = new WeakMap();
+// 화면 하나(탭 하나)는 clientId 를 하나 쓴다. 새로 고침 · 다시 연결을 감안해 넉넉히 둔다. 넘는 id 는 받지 않는다 —
+// 메시지 하나에 수백만 개를 넣어 서버 메모리를 다 쓰게 할 수 있었다 (3차 F2).
+// 상한은 연결이 '지금 가진' 수가 아니라 '지금까지 받아 간' 수로 센다. 지금 가진 수로 세면 id 를 지울 때마다 자리가 비어,
+// 만들고 지우기를 되풀이해 상한 없이 새 id 를 넣을 수 있었다 (재점검에서 확인)
+const AWARENESS_IDS_PER_SOCKET = 8;
+// y-protocols 1.0.7 Awareness 는 지운 clientId 의 기록(meta: clock · 받은 시각)을 문서가 메모리에 있는 동안 지우지 않는다.
+// 연결을 새로 맺으며 id 를 바꾸면 위 상한을 거쳐도 기록이 쌓이므로, 문서 하나가 가진 기록이 이만큼이면 새 id 를 받지 않는다.
+// 기록을 지워서 줄이지 않는다 — Hocuspocus 가 뒤에 보낼 알림이 그 기록을 읽어, 지우면 서버가 죽었다 (4차 F2).
+// 문서를 메모리에서 내리면 기록도 함께 사라지고 다시 받는다. 넘으면 그 뒤에 들어온 사람의 커서만 보이지 않고 편집은 된다
+const AWARENESS_META_MAX = 1024;
+// 메시지 종류별 크기 상한 (3차 F2 · F11). 동기화(Sync) 메시지만 초안 전체가 오므로 WS_MAX_PAYLOAD 까지 받는다.
+// 접속자 표시(awareness)는 커서 위치 · 이름 정도라 수백 바이트, 상태 없는 알림(stateless)은 "seed?" · "flush" 같은 짧은 글자다
+const AWARENESS_MSG_MAX = 64 * 1024;
+const STATELESS_MSG_MAX = 1024;
+const MSG_AWARENESS = 1; //        Hocuspocus MessageType (4.8.0 dist: Awareness = 1, Stateless = 5)
+const MSG_STATELESS = 5;
+const discard = new Set(); //      버려진 초안 — 메모리에서 내릴 때 저장하지 않는다
+const needsSeed = new Set(); //    저장된 초안이 없어 첫 화면이 마지막 저장 버전으로 채워야 하는 문서
+const seeder = new Map(); //       문서 → { connection, userId, at } 채우는 중인 화면 (한 명만 채운다 — 둘이 채우면 내용이 겹친다)
+const SEED_TIMEOUT_MS = 5000; //   채우던 화면이 그 사이 끊겼으면 다른 화면에게 넘긴다
+// 채우기로 보아 '고친 사람' 에서 빼는 변경 수 — 본문 채우기 · 제목 넣기에 몇 개면 된다. 그 뒤의 변경은 고친 것으로 센다 (보안 점검 F25)
+const SEED_UPDATES_MAX = 4;
+// ---- 채우기 대조 (보안 점검 F25 남은 한계) ----
+// 채운 화면이 마지막 저장본이 아닌 내용을 넣으면 '고친 사람' 으로 센다. 서식(굵게 · 색 · 정렬 등)은 보지 않고
+// 글자 · 구조 · 주소(링크 · 이미지 · 링크 카드 · 지도)와 읽는 사람에게 보이는 글자 속성(이미지 설명 · 대체 글 · 지도 주소)과
+// 구조 속성(제목 단계 · 메모 종류 · 코드 언어)을 비교한다 (보안 점검 2차 F22 — 예전에는 주소만 봐서 설명글 · 지도 주소를 바꿔도
+// '같다' 로 지나갔다). 꾸밈(굵게 · 색 · 정렬 · 크기 · 테두리)은 보지 않는다 — 기본값 차이로 정상 채우기를 잘못 세지 않게.
+// 값이 없음 · null · 빈 글자는 같게 본다
+const SEED_KEY_ATTRS = {
+  image: ["src", "alt", "title", "caption"], linkCard: ["href"], linkInline: ["href"],
+  googleMap: ["q", "image", "address", "zoom"], heading: ["level"], callout: ["kind"], codeBlock: ["language"],
+};
+const attrPart = (type, get) => (SEED_KEY_ATTRS[type] ?? []).map((k) => `${k}=${get(k) ?? ""}`).join(",");
+
+/** 저장본(ProseMirror JSON) → 비교용 글자 */
+function canonJson(n) {
+  if (!n || typeof n !== "object") return "";
+  if (n.type === "text") {
+    const link = (n.marks ?? []).find((m) => m?.type === "link");
+    return String(n.text ?? "") + (link ? `[${link.attrs?.href ?? ""}]` : "");
+  }
+  const kids = (n.content ?? []).map(canonJson).join("");
+  return n.type === "doc" ? kids : `<${n.type}{${attrPart(n.type, (k) => n.attrs?.[k])}}${kids}>`;
+}
+
+/** 공동 초안(Yjs XmlFragment) → 비교용 글자. canonJson 과 같은 모양 */
+function canonY(x) {
+  if (x instanceof Y.XmlText) {
+    return x.toDelta().map((op) => (typeof op.insert === "string"
+      ? op.insert + (op.attributes?.link ? `[${op.attributes.link.href ?? ""}]` : "")
+      : "")).join("");
+  }
+  const kids = x.toArray().map(canonY).join("");
+  if (x instanceof Y.XmlFragment && !(x instanceof Y.XmlElement)) return kids;
+  return `<${x.nodeName}{${attrPart(x.nodeName, (k) => x.getAttribute(k))}}${kids}>`;
+}
+
+const seedChecked = new Set(); //   이번 채우기를 이미 대조한 문서
+
+/** 채운 내용이 저장본과 다르면 채운 사람을 '고친 사람' 에 넣는다. 저장본을 못 받으면 넣는다 (기록이 빠지는 쪽보다 낫다) */
+async function verifySeed(documentName, document, userId) {
+  if (seedChecked.has(documentName) || userId === undefined) return;
+  seedChecked.add(documentName);
+  let same = false;
+  try {
+    const r = await api("GET", `/internal/collab/${pageId(documentName)}/saved`);
+    if (r.status === 200) {
+      const body = canonJson(r.data.body) === canonY(document.getXmlFragment("default"));
+      const t = document.getText("title").toString();
+      same = body && (t === "" || t === r.data.title); // 새 페이지의 임시 제목은 화면이 비워 둔다
+    }
+  } catch {
+    same = false;
+  }
+  if (!same) {
+    contributors.get(documentName)?.add(userId);
+    // 그 뒤 변경이 없으면 맡길 일이 없어 기록이 FastAPI 에 가지 않는다 — 바로 맡긴다
+    await store(documentName, document).catch(() => {});
+  }
+}
+
+const seededUsers = new Map(); //  문서 → 이번에 불러온 뒤 채우기 예외를 이미 받은 사용자 id — 새 연결로 예외를 다시 받지 못하게 (F25)
+const RECHECK_MS = 30_000; //      열린 연결을 FastAPI 에 다시 확인받는 주기
+const RECHECK_BATCH = 2000; //     한 번에 묻는 연결 수 (backend/app/policy.py COLLAB_RECHECK_MAX)
+// WebSocket 메시지 하나의 상한. 가장 큰 정상 메시지는 초안 전체를 한 번에 보내는 동기화 메시지로,
+// 초안 상한(backend/app/policy.py COLLAB_STATE_MAX_BYTES = 16MiB) + 문서 이름 · 종류 · 길이 머리(수십 바이트)다.
+// 1MiB 여유를 둔다. 넘으면 ws 가 메시지를 다 받기 전에 1009(Message Too Big)로 끊는다 — 로그인 확인 전에도 걸린다.
+// 지정하지 않으면 ws 기본값 100MiB 가 로그인 확인 전 연결에도 걸려, 인증 없이 연결마다 100MiB 씩 메모리를 붙잡을 수 있었다.
+// 정책값(COLLAB_STATE_MAX_BYTES)을 바꾸면 이 값도 함께 본다
+const WS_MAX_PAYLOAD = 17 * 1024 * 1024;
+// 로그인 확인 전에 쌓아 두는 메시지 총량 (Hocuspocus 기본 5MiB). 확인 전에 화면이 보내는 것은
+// 동기화 시작(상태 벡터) · 접속자 표시 · 확인 중에 친 글자 정도라 수 KB 다. 넘으면 Hocuspocus 가 연결을 끊는다
+const PREAUTH_QUEUE_MAX = 1024 * 1024;
+
+// 로그에 남길 오류 요약 — 줄바꿈을 그대로 찍지 않게 JSON 문자열로 감싸고 길이를 자른다 (요청 값이 섞일 수 있어 로그 줄 위조 방지).
+// 비밀값(collab.key · 쿠키)은 오류 객체에 넣지 않으므로 여기로 오지 않는다
+const brief = (e) => JSON.stringify(String(e?.stack ?? e)).slice(0, 2000);
+
+// 처리되지 않은 Promise 거절 — Node 15+ 기본값은 프로세스 종료다. Hocuspocus 는 HTTP · 업그레이드 리스너(async)에서
+// 훅 오류를 다시 던지는데 그 Promise 를 아무도 기다리지 않는다. 요청 하나의 오류로 이 서버가 내려가면 board-ctl.sh 가
+// nginx · Next.js · FastAPI 까지 모두 내린다 (보안 점검 F1). 이런 거절은 요청 하나에 묶인 비동기 오류라 다른 연결 ·
+// 문서 상태를 반쯤 바꾼 채 남기지 않으므로, 기록만 하고 계속 돈다.
+process.on("unhandledRejection", (reason) => {
+  console.error(`[collab] 처리되지 않은 비동기 오류 (서버는 계속 실행) ${brief(reason)}`);
+});
+// 잡히지 않은 동기 예외는 어느 코드가 어디서 멈췄는지 알 수 없다 — 문서 · 연결 상태가 반쯤 바뀐 채일 수 있어
+// 계속 돌리면 초안을 잘못 저장할 수 있다. 기록한 뒤 종료한다 (Node 기본 동작과 같은 종료코드 1).
+process.on("uncaughtException", (e) => {
+  console.error(`[collab] 잡히지 않은 예외 — 종료한다 ${brief(e)}`);
+  process.exit(1);
+});
+
+// 화면이 보낸 커서 위치(Yjs 상대 위치)를 정해진 꼴로 다시 만든다. 다른 꼴(빈 객체 · anchor 없음 등)을 그대로 넘기면
+// 다른 편집자 화면의 y-tiptap 이 위치를 읽다 예외를 내고 남의 수정을 화면에 반영하지 못했다 (보안 점검 3차 F10)
+const relId = (v) => (v && typeof v === "object" && Number.isSafeInteger(v.client) && v.client >= 0
+  && Number.isSafeInteger(v.clock) && v.clock >= 0 ? { client: v.client, clock: v.clock } : null);
+function relPos(p) {
+  if (!p || typeof p !== "object") return null;
+  const type = relId(p.type), item = relId(p.item);
+  const tname = typeof p.tname === "string" && p.tname.length <= 64 ? p.tname : null;
+  if (!type && !item && !tname) return null;
+  return { type, tname, item, assoc: Number.isInteger(p.assoc) && p.assoc < 0 ? -1 : 0 };
+}
+function cleanCursor(c) {
+  if (!c || typeof c !== "object") return null;
+  const anchor = relPos(c.anchor), head = relPos(c.head);
+  return anchor && head ? { anchor, head } : null;
+}
+
+// 저장 직전 맡기기(flush) — 문서마다 한 번에 하나만, 앞의 것과 FLUSH_GAP_MS 이상 띄워 돌린다. 겹쳐 온 요청은 진행 중인 결과를
+// 같이 받는다. 예전에는 20바이트짜리 요청마다 초안 전체(최대 16MiB)를 인코딩해 FastAPI 에 보내, 몰아 보내면 메모리가 바닥나고
+// DB 쓰기가 밀렸다 (보안 점검 3차 F11)
+const FLUSH_GAP_MS = 1000;
+const SAVED_GAP_MS = 1000;
+const savedAt = new WeakMap(); //   연결 → { at: 마지막으로 확인한 시각, pending: 기다리는 알림, timer }
+const flushes = new Map(); //       문서 → { running: Promise | null, at: 마지막으로 시작한 시각 }
+function flushDocument(documentName, document) {
+  const f = flushes.get(documentName) ?? { running: null, at: 0 };
+  flushes.set(documentName, f);
+  if (f.running) return f.running;
+  const wait = Math.max(0, f.at + FLUSH_GAP_MS - Date.now());
+  f.running = new Promise((r) => setTimeout(r, wait))
+    .then(() => {
+      f.at = Date.now();
+      return store(documentName, document);
+    })
+    .finally(() => {
+      f.running = null;
+    });
+  return f.running;
+}
+
+// 누군가 새 버전을 저장했다 — 함께 편집 중인 화면들이 저장 기준 버전을 맞추고, 누가 몇 번으로 저장했는지 알린다.
+// 번호는 보낸 화면이 정한 값이라 FastAPI 의 마지막 버전과 만든 사람으로 확인한다. 다르면 버린다
+// (지어낸 번호로 다른 편집자의 저장 기준 버전을 바꾸거나 거짓 '저장됨' 을 띄우지 못하게, 2026-12-07 보안 점검 L12)
+async function announceSaved(payload, documentName, document, user, others) {
+  const latest = await api("GET", `/internal/collab/${pageId(documentName)}/latest`);
+  if (latest.status !== 200 || latest.data.version !== Number(payload.slice(6)) || latest.data.by !== user?.id) return;
+  saving.delete(documentName);
+  document.broadcastStateless(payload);
+  document.broadcastStateless(
+    "save-done:" + JSON.stringify({ name: user?.name ?? "", version: Number(payload.slice(6)) }), others);
+}
+
+async function store(documentName, document) {
+  if (discard.has(documentName) || !epochs.has(documentName)) return "skipped";
+  const who = [...(contributors.get(documentName) ?? [])];
+  const state = Buffer.from(Y.encodeStateAsUpdate(document)).toString("base64");
+  const r = await api("PUT", `/internal/collab/${pageId(documentName)}/state`, {
+    epoch: epochs.get(documentName),
+    state,
+    contributors: who,
+  });
+  if (r.status === 200) {
+    const set = contributors.get(documentName);
+    who.forEach((id) => set?.delete(id));
+    return "stored";
+  }
+  if (r.status === 409 || r.status === 404 || r.status === 413) {
+    // 초안이 버려졌거나(되돌리기 포함) 페이지가 휴지통에 갔다 — 옛 내용을 버리고 화면들을 다시 연결시킨다
+    // 413: 초안이 상한을 넘었다 (정상 편집으로는 닿지 않는 크기) — 마지막으로 맡긴 초안으로 돌아간다
+    console.log(`[collab] ${documentName} ${r.status} ${r.data.code ?? ""} → 연결을 끊고 내린다`);
+    discard.add(documentName);
+    server.hocuspocus.closeConnections(documentName);
+    return "reset";
+  }
+  throw new Error(`초안 저장 실패 ${documentName}: ${r.status}`); // 던지면 Hocuspocus 가 메모리에 두고 다시 시도한다
+}
+
+const server = new Server({
+  name: "wiki-collab",
+  address: "127.0.0.1",
+  port: PORT,
+  quiet: true,
+  debounce: 2000,
+  maxDebounce: 10000,
+  // 이름은 @hocuspocus/server 4.8.0 기준: websocketOptions 는 crossws 를 거쳐 ws WebSocketServer 옵션으로 간다
+  websocketOptions: { maxPayload: WS_MAX_PAYLOAD },
+  maxUnauthenticatedQueueSize: PREAUTH_QUEUE_MAX,
+
+  async onAuthenticate({ requestHeaders, documentName }) {
+    // ip: nginx 가 넣은 접속 주소 — FastAPI 가 접속 차단(FR-165)을 이 값으로 본다 (이 서버가 부르는 요청은 127.0.0.1 로 보인다)
+    const ip = header(requestHeaders, "x-forwarded-for");
+    const r = await api("POST", "/internal/collab/auth", {
+      page_id: pageId(documentName),
+      cookie: header(requestHeaders, "cookie") ?? "",
+      origin: header(requestHeaders, "origin"),
+      host: header(requestHeaders, "x-forwarded-host") ?? header(requestHeaders, "host"),
+      client_ip: ip,
+      proxy: header(requestHeaders, "x-wiki-proxy"), // nginx 가 붙인 표 — 맞을 때만 FastAPI 가 ip 를 믿는다 (보안 점검 F38)
+    });
+    if (r.status !== 200) throw new Error(r.data.message ?? "연결할 수 없습니다.");
+    // session: 이 연결의 로그인 세션 — 다른 기기 로그인에 밀리면 API 가 /kick 으로 이 값을 보내 그 연결만 끊는다 (FR-158)
+    // session · ip 는 열린 연결을 주기적으로 다시 확인받는 데도 쓴다 (recheck)
+    return { user: { id: r.data.user_id, name: r.data.display_name }, session: r.data.session, ip };
+  },
+
+  async onLoadDocument({ documentName }) {
+    discard.delete(documentName);
+    const r = await api("GET", `/internal/collab/${pageId(documentName)}/state`);
+    if (r.status !== 200) throw new Error(`초안을 불러오지 못했다 ${documentName}: ${r.status}`);
+    epochs.set(documentName, r.data.epoch);
+    contributors.set(documentName, new Set());
+    if (r.data.state) return new Uint8Array(Buffer.from(r.data.state, "base64"));
+    needsSeed.add(documentName);
+    seedChecked.delete(documentName);
+    return undefined;
+  },
+
+  async onChange({ context, documentName, socketId, document }) {
+    // 첫 화면이 마지막 저장 버전을 채우는 것은 고친 것이 아니다 — 고친 사람으로 넣으면 열기만 해도 초안이 생긴다
+    // 채우라고 한 연결의, SEED_TIMEOUT_MS 안의, 처음 SEED_UPDATES_MAX 개 변경만 채우기로 본다 (보안 점검 F25) —
+    // 예전에는 같은 사용자의 모든 변경을 시간 안이면 뺐고, 새 연결로 채우기를 다시 받아 계속 고쳐도 기록에 남지 않았다
+    const s = seeder.get(documentName);
+    // 대조(verifySeed)가 한 번 돌았으면 예외를 끝낸다 — 대조가 통과한 뒤 남은 시간에 고친 것이 기록에 빠졌다 (보안 점검 3차 F9)
+    if (needsSeed.has(documentName) && !seedChecked.has(documentName) && s?.exempt && s.socketId === socketId
+        && Date.now() - s.at < SEED_TIMEOUT_MS && ++s.updates <= SEED_UPDATES_MAX) {
+      // 채우기를 끝냈다고 알리지 않아도(seed:done) 시간이 지나면 대조한다 — 알리지 않고 다른 내용을 넣는 것을 잡는다 (F25)
+      if (s.updates === 1) {
+        const doc = document;
+        setTimeout(() => verifySeed(documentName, doc, s.userId).catch(() => {}), SEED_TIMEOUT_MS);
+      }
+      return;
+    }
+    if (context?.user?.id) contributors.get(documentName)?.add(context.user.id);
+  },
+
+  async onStoreDocument({ documentName, document }) {
+    // 채우기 예외를 쓴 화면이 대조(verifySeed, 시간 뒤 · seed:done) 전에 끊으면 여기서 바로 맡겨지고 문서가 내려가
+    // 대조가 할 일이 없어졌다 — 기록 없이 고칠 수 있었다. 맡기기 전에 먼저 대조한다 (보안 점검 2차 F21)
+    const s = seeder.get(documentName);
+    if (s?.exempt && s.updates > 0 && !seedChecked.has(documentName)) await verifySeed(documentName, document, s.userId);
+    await store(documentName, document);
+  },
+
+  async onStateless({ payload, documentName, document, connection }) {
+    if (payload === "seed?") {
+      // 저장된 초안이 없으면 처음 물은 한 화면에게만 마지막 저장 버전으로 채우게 한다
+      if (!needsSeed.has(documentName)) return connection.sendStateless("seed:no");
+      const s = seeder.get(documentName);
+      if (s && s.connection !== connection && Date.now() - s.at < SEED_TIMEOUT_MS) return connection.sendStateless("seed:wait");
+      if (s && s.connection === connection) return connection.sendStateless("seed:go"); // 다시 물어도 시간을 늘려 주지 않는다
+      const uid = connection.context?.user?.id;
+      const used = seededUsers.get(documentName) ?? new Set();
+      seededUsers.set(documentName, used);
+      // 같은 사용자가 두 번째로 채우면 채우기는 하되 '고친 사람' 예외는 주지 않는다 (F25)
+      seeder.set(documentName, { connection, socketId: connection.socketId, userId: uid, at: Date.now(), updates: 0, exempt: !used.has(uid) });
+      used.add(uid);
+      return connection.sendStateless("seed:go");
+    }
+    if (payload === "seed:done" && seeder.get(documentName)?.connection === connection) {
+      const s = seeder.get(documentName);
+      seeder.delete(documentName);
+      needsSeed.delete(documentName);
+      if (s.exempt && s.updates > 0) await verifySeed(documentName, document, s.userId); // 채우기 예외를 쓴 경우만 (F25)
+      return;
+    }
+    // 저장 알림 (FR-21-6) — 누가 저장하는지 다른 화면에 알린다. 이름은 화면이 보낸 값이 아니라 로그인 확인 결과(context)
+    const user = connection.context?.user;
+    const others = (c) => c !== connection;
+    if (payload === "saving") {
+      saving.set(documentName, { userId: user?.id, name: user?.name ?? "" });
+      return document.broadcastStateless("saving:" + JSON.stringify({ name: user?.name ?? "" }), others);
+    }
+    if (payload === "save-failed") {
+      saving.delete(documentName);
+      return document.broadcastStateless("save-failed:" + JSON.stringify({ name: user?.name ?? "", reason: "failed" }), others);
+    }
+    if (/^saved:\d+$/.test(payload)) {
+      // 저장 한 번에 알림 하나다. 연결마다 SAVED_GAP_MS 에 한 번만 FastAPI 에 확인한다 — 연타하면 조회가 그만큼 늘었다 (3차 후속).
+      // 그 사이에 온 알림은 버리지 않고 마지막 것 하나를 간격이 지난 뒤 처리한다 (빠르게 두 번 저장해도 마지막 번호는 전한다)
+      const st = savedAt.get(connection) ?? { at: 0, pending: null, timer: null };
+      savedAt.set(connection, st);
+      const run = (p) => {
+        st.at = Date.now();
+        return announceSaved(p, documentName, document, user, others).catch(() => {});
+      };
+      if (st.timer) {
+        st.pending = payload;
+        return;
+      }
+      const wait = st.at + SAVED_GAP_MS - Date.now();
+      if (wait <= 0) return run(payload);
+      st.pending = payload;
+      st.timer = setTimeout(() => {
+        st.timer = null;
+        const p = st.pending;
+        st.pending = null;
+        if (p) run(p);
+      }, wait);
+      return;
+    }
+    if (payload === "flush") {
+      // '저장' 직전: 지금까지 고친 사람을 FastAPI 에 넘겨 둔다 (버전 감사 로그의 참여자 목록)
+      try {
+        const r = await flushDocument(documentName, document);
+        connection.sendStateless(r === "reset" ? "flush:reset" : "flush:ok");
+      } catch {
+        connection.sendStateless("flush:fail");
+      }
+    }
+  },
+
+  async beforeHandleMessage({ update }) {
+    // 종류별 크기 상한을 넘는 메시지는 연결을 끊는다 (예외를 던지면 Hocuspocus 가 그 연결만 닫는다) — 3차 F2 · F11
+    const type = messageType(update);
+    // 종류를 읽지 못한 메시지는 상한을 따질 수 없으니 받지 않는다 (3차 F2 재점검 — 못 읽으면 상한을 건너뛰었다)
+    if (type < 0) throw new Error("메시지 종류를 읽지 못했다");
+    if (type === MSG_AWARENESS && update.length > AWARENESS_MSG_MAX) throw new Error("접속자 표시 메시지가 너무 크다");
+    if (type === MSG_STATELESS && update.length > STATELESS_MSG_MAX) throw new Error("알림 메시지가 너무 크다");
+  },
+
+  async beforeHandleAwareness({ context, states, removedClients, socketId, document, connection }) {
+    // 참여자 이름 · 커서 이름은 화면이 정해 보내는 값(awareness)이라 다른 사람 이름으로 바꿔 보낼 수 있었다 (보안 점검 F13).
+    // 보낸 연결의 로그인 확인 결과(context.user)로 이름을 덮어쓴다. 처음 보낸 연결의 것이 아닌 clientId 는 고치거나 지우지 못한다
+    if (!context?.user) return; // 서버 내부 쓰기
+    const mine = awarenessOwners;
+    const owned = ownedIds.get(socketId) ?? new Set();
+    ownedIds.set(socketId, owned);
+    const sock = connection?.webSocket;
+    if (!sock) { // 소켓을 모르면 상한을 셀 수 없다 — 받지 않는다 (Hocuspocus 4.8.0 은 연결에서 온 메시지에 늘 connection 을 준다)
+      states.clear();
+      removedClients.clear();
+      return;
+    }
+    let claimed = claimedIds.get(sock) ?? 0;
+    const meta = document?.awareness?.meta;
+    for (const [clientId, st] of states) {
+      const owner = mine.get(clientId);
+      if (owner !== undefined && owner !== socketId) {
+        states.delete(clientId); // 남의 clientId 로 보낸 상태
+        continue;
+      }
+      if (owner === undefined && claimed >= AWARENESS_IDS_PER_SOCKET) {
+        states.delete(clientId); // 이 연결이 받아 갈 수 있는 id 수를 넘었다 (3차 F2)
+        continue;
+      }
+      if (owner === undefined && meta && !meta.has(clientId) && meta.size >= AWARENESS_META_MAX) {
+        states.delete(clientId); // 이 문서가 가질 수 있는 기록 수를 넘었다 (4차 F2)
+        continue;
+      }
+      // 상태는 객체만 받는다. 글자 · 숫자 · 배열은 아래 거르기를 지나 그대로 퍼졌고, Hocuspocus 는 상태를 { ...값 } 으로 펼쳐
+      // 글자 하나마다 속성을 만든다 — 64K 글자 상태 몇 개로 커서 이동마다 수십만 개를 만들게 할 수 있었다 (4차 F6)
+      if (!st || typeof st !== "object" || Array.isArray(st)) {
+        states.delete(clientId);
+        continue;
+      }
+      if (owner === undefined) claimed += 1;
+      mine.set(clientId, socketId);
+      owned.add(clientId);
+      // 화면이 정할 수 있는 것은 커서 위치(cursor)뿐이다. 이름 · 색은 로그인 확인 결과로 서버가 정하고, 그 밖의 칸은 버린다
+      // (보안 점검 F13 남은 한계 — 예전에는 이름만 덮어써서 색 등 다른 칸은 화면이 보낸 값 그대로 나갔다)
+      for (const k of Object.keys(st)) if (k !== "user" && k !== "cursor") delete st[k];
+      if (st.user !== undefined) st.user = { name: context.user.name, color: peerColor(context.user.id) };
+      if (st.cursor !== undefined) st.cursor = cleanCursor(st.cursor); // 3차 F10
+    }
+    claimedIds.set(sock, claimed);
+    for (const clientId of [...removedClients]) {
+      if (mine.get(clientId) !== socketId) removedClients.delete(clientId);
+      else {
+        mine.delete(clientId);
+        owned.delete(clientId);
+      }
+    }
+  },
+
+  async onDisconnect({ documentName, context, document, socketId }) {
+    for (const clientId of ownedIds.get(socketId) ?? []) if (awarenessOwners.get(clientId) === socketId) awarenessOwners.delete(clientId);
+    ownedIds.delete(socketId);
+    // 저장하던 사람의 연결이 끊겼다 — 기다리는 화면들에 알린다 (저장이 됐는지는 버전 이력으로 확인)
+    const s = saving.get(documentName);
+    if (s && context?.user?.id === s.userId) {
+      saving.delete(documentName);
+      document?.broadcastStateless("save-failed:" + JSON.stringify({ name: s.name, reason: "disconnected" }));
+    }
+  },
+
+  async afterUnloadDocument({ documentName }) {
+    saving.delete(documentName);
+    epochs.delete(documentName);
+    contributors.delete(documentName);
+    needsSeed.delete(documentName);
+    seeder.delete(documentName);
+    seededUsers.delete(documentName);
+    seedChecked.delete(documentName);
+    flushes.delete(documentName);
+  },
+
+  async onRequest({ request, response }) {
+    // 요청 줄의 주소가 깨졌으면(예: "//collab:x" 는 포트가 x 인 주소로 읽혀 new URL 이 던진다) 400 으로 끝낸다.
+    // 던지게 두면 Hocuspocus 가 다시 던지고 아무도 받지 않아 프로세스가 내려갔다 (보안 점검 F1)
+    let url;
+    try {
+      url = new URL(request.url ?? "/", "http://127.0.0.1");
+    } catch {
+      response.writeHead(400, { "content-type": "text/plain" });
+      response.end("bad request");
+      throw null;
+    }
+    try {
+      return await route(request, response, url);
+    } catch (e) {
+      if (e === null) throw null; // 정상 종료 신호 (아래 route 가 응답을 끝냈다)
+      console.error(`[collab] 요청 처리 오류 ${brief(e)}`);
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+      throw null;
+    }
+  },
+});
+
+// HTTP 요청 처리 — onRequest 가 주소를 확인한 뒤 부른다. 응답을 끝냈으면 null 을 던져 Hocuspocus 의 다음 처리로 넘기지 않는다
+async function route(request, response, url) {
+  if (url.pathname === "/healthz") {
+    // API 서버가 상태를 물을 때 (로그인 화면 서버 상태, FR-133). 127.0.0.1 에서만 듣는다
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end('{"ok":true}');
+    throw null;
+  }
+  if (url.pathname === "/kick") {
+    // docs: 프로젝트를 내보내거나 가져오는 동안 잠갔다 — 그 페이지 연결을 끊는다. 초안은 버리지 않고 맡긴다 (FR-127)
+    // sessions: 다른 기기 로그인에 밀려 끊긴 세션 — 그 세션의 연결만 끊는다. 새로 로그인한 기기의 연결은 그대로 (FR-158)
+    const ok = request.method === "POST" && secretOk(request.headers["x-collab-secret"]);
+    let docs = [];
+    let sessions = [];
+    if (ok) {
+      let raw = "";
+      for await (const chunk of request) {
+        raw += chunk;
+        if (raw.length > 4_000_000) break;
+      }
+      try {
+        const body = JSON.parse(raw);
+        docs = (body.docs ?? []).filter((d) => typeof d === "string" && DOC_RE.test(d));
+        sessions = (body.sessions ?? []).filter((x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x));
+      } catch {
+        docs = [];
+        sessions = [];
+      }
+      for (const d of docs) server.hocuspocus.closeConnections(d);
+      if (sessions.length) {
+        const gone = new Set(sessions);
+        server.hocuspocus.documents.forEach((document) => {
+          document.getConnections().forEach((connection) => {
+            if (gone.has(connection.context?.session)) connection.close();
+          });
+        });
+      }
+    }
+    response.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
+    response.end(ok ? JSON.stringify({ ok: true, docs: docs.length, sessions: sessions.length }) : "");
+    throw null;
+  }
+  if (url.pathname !== "/reset") return;
+  const ok = request.method === "POST" && secretOk(request.headers["x-collab-secret"]);
+  const doc = url.searchParams.get("doc") ?? "";
+  if (ok && DOC_RE.test(doc)) {
+    discard.add(doc);
+    server.hocuspocus.closeConnections(doc);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end('{"ok":true}');
+  } else {
+    response.writeHead(403);
+    response.end();
+  }
+  throw null; // 이 요청은 여기서 끝낸다 (Hocuspocus 의 다음 처리로 넘기지 않음)
+}
+
+// 열린 연결 다시 확인 — 연결할 때 한 번만 확인하면, 그 뒤 로그아웃 · 세션 만료 · 계정 잠금/삭제 · 편집 권한 회수 ·
+// 개인 스페이스로 옮김 · 접속 차단이 열린 연결에 닿지 않는다 (계속 읽고 초안에 쓸 수 있다). 판정은 FastAPI 가 한다.
+// FastAPI 에 닿지 않으면 이번 회차는 건너뛴다 (재시작 중에 편집 화면을 모두 끊지 않게) — 저장 · 보기는 API 가 따로 막는다.
+let rechecking = false;
+async function recheck() {
+  if (rechecking) return;
+  rechecking = true;
+  try {
+    const open = [];
+    server.hocuspocus.documents.forEach((document, name) => {
+      const m = DOC_RE.exec(document.name ?? name ?? "");
+      if (!m) return;
+      document.getConnections().forEach((connection) => {
+        const session = connection.context?.session;
+        if (typeof session !== "string") return connection.close(); // 확인할 수 없는 연결은 두지 않는다
+        open.push({ connection, item: { page_id: Number(m[1]), session, client_ip: connection.context?.ip ?? null } });
+      });
+    });
+    for (let i = 0; i < open.length; i += RECHECK_BATCH) {
+      const part = open.slice(i, i + RECHECK_BATCH);
+      const r = await api("POST", "/internal/collab/recheck", { items: part.map((x) => x.item) });
+      if (r.status !== 200 || !Array.isArray(r.data.close)) continue;
+      for (const n of r.data.close) part[n]?.connection.close();
+    }
+  } catch (e) {
+    console.log(`[collab] 연결 다시 확인 실패: ${e?.message ?? e}`);
+  } finally {
+    rechecking = false;
+  }
+}
+setInterval(recheck, RECHECK_MS).unref();
+
+await server.listen();
+console.log(`[collab] 127.0.0.1:${PORT} · api ${API}`);

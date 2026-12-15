@@ -1,0 +1,156 @@
+// 동기화 서버(server.mjs) 방어 시험 — 보안 점검 F1 · F8.
+// 실행: cd collab && npm test   (또는 node --test test/)
+//
+// - F1: 깨진 요청 줄(//collab:x 등)을 보내도 프로세스가 살아 있고 /healthz 가 계속 답한다
+// - F8: 로그인 확인 전 연결에서 상한(WS_MAX_PAYLOAD)을 넘는 메시지는 1009 로 끊긴다
+//
+// 진짜 FastAPI 는 띄우지 않는다. 시험은 로그인 확인 전 단계만 보므로 API 포트는 비어 있는 번호를 준다.
+// 포트는 OS 에게 빈 번호를 받아 쓴다 (고정 번호를 쓰지 않아 운영 3300 · 8310 과 겹치지 않는다).
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { createServer, connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+// 다른 파일(예: 고치기 전 사본)을 시험할 때만 COLLAB_SERVER 로 바꾼다
+const SERVER = process.env.COLLAB_SERVER ?? join(HERE, "..", "server.mjs");
+const MAX_PAYLOAD = 17 * 1024 * 1024; // server.mjs WS_MAX_PAYLOAD 와 같은 값
+
+let child;
+let port;
+let keyDir;
+let output = "";
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function healthz() {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/healthz`);
+    return r.status;
+  } catch {
+    return 0;
+  }
+}
+
+// 요청 줄을 손으로 써서 보낸다 — fetch 는 "//collab:x" 같은 대상을 고쳐서 보내므로 쓸 수 없다
+function rawRequest(text) {
+  return new Promise((resolve) => {
+    const sock = connect(port, "127.0.0.1");
+    let data = "";
+    sock.setTimeout(3000, () => sock.destroy());
+    sock.on("data", (d) => {
+      data += d;
+    });
+    sock.on("error", () => {});
+    sock.on("close", () => resolve(data));
+    sock.write(text);
+  });
+}
+
+const statusOf = (resp) => Number(/^HTTP\/1\.1 (\d{3})/.exec(resp)?.[1] ?? 0);
+
+before(async () => {
+  port = await freePort();
+  const apiPort = await freePort(); // 아무도 듣지 않는 번호
+  keyDir = mkdtempSync(join(tmpdir(), "collab-test-"));
+  writeFileSync(join(keyDir, "collab.key"), randomBytes(32).toString("hex"), { mode: 0o600 });
+  child = spawn(process.execPath, [SERVER], {
+    cwd: join(HERE, ".."),
+    env: { ...process.env, WIKI_KEY_DIR: keyDir, WIKI_COLLAB_PORT: String(port), WIKI_API_PORT: String(apiPort) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (d) => (output += d));
+  child.stderr.on("data", (d) => (output += d));
+  for (let i = 0; i < 100; i++) {
+    if ((await healthz()) === 200) return;
+    if (child.exitCode !== null) break;
+    await sleep(100);
+  }
+  throw new Error(`동기화 서버가 뜨지 않았다:\n${output}`);
+});
+
+after(async () => {
+  if (child && child.exitCode === null) {
+    child.kill("SIGTERM");
+    await new Promise((r) => child.once("exit", r));
+  }
+  rmSync(keyDir, { recursive: true, force: true });
+});
+
+test("F1: 깨진 요청 줄로 프로세스가 죽지 않는다", async () => {
+  const targets = ["//collab:x", "//x:y", "/collab%", "//collab:99999999", "//[", "//a b", "http://:x/"];
+  for (const t of targets) {
+    const resp = await rawRequest(`GET ${t} HTTP/1.1\r\nHost: wiki\r\nConnection: close\r\n\r\n`);
+    // 답을 못 하는 경우(node 의 HTTP 파서가 먼저 거절해 연결을 닫음)도 있다 — 살아 있는지가 핵심이다
+    const st = statusOf(resp);
+    assert.ok(st === 0 || st < 500, `${t} → ${st}`);
+    await sleep(200); // 거절이 처리되지 않으면 이 사이에 프로세스가 내려간다
+    assert.equal(child.exitCode, null, `${t} 뒤 프로세스가 내려갔다:\n${output}`);
+    assert.equal(await healthz(), 200, `${t} 뒤 /healthz 응답 없음`);
+  }
+  // 대표 사례 //collab:x 는 400 으로 답한다
+  const resp = await rawRequest("GET //collab:x HTTP/1.1\r\nHost: wiki\r\nConnection: close\r\n\r\n");
+  assert.equal(statusOf(resp), 400);
+});
+
+test("F1: 깨진 주소의 WebSocket 업그레이드로도 죽지 않는다", async () => {
+  const upgrade = (target, host) =>
+    `GET ${target} HTTP/1.1\r\nHost: ${host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+    `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`;
+  for (const [t, h] of [["//collab:x", "wiki"], ["/collab", "a:b:c"], ["/collab", "[::1"]]) {
+    await rawRequest(upgrade(t, h));
+    await sleep(200);
+    assert.equal(child.exitCode, null, `업그레이드 ${t} (Host ${h}) 뒤 프로세스가 내려갔다:\n${output}`);
+    assert.equal(await healthz(), 200);
+  }
+});
+
+function wsClose(send) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`);
+    ws.binaryType = "arraybuffer";
+    const timer = setTimeout(() => reject(new Error("10초 안에 끊기지 않았다")), 10_000);
+    ws.onopen = () => ws.send(send);
+    ws.onclose = (ev) => {
+      clearTimeout(timer);
+      resolve(ev.code);
+    };
+    ws.onerror = () => {};
+  });
+}
+
+test("F8: 로그인 확인 전, 상한을 넘는 메시지는 1009 로 끊긴다", async () => {
+  const code = await wsClose(new Uint8Array(MAX_PAYLOAD + 1));
+  assert.equal(code, 1009);
+  assert.equal(child.exitCode, null);
+});
+
+test("F8: 상한 안의 메시지는 1009 로 끊기지 않는다", async () => {
+  // 문서 이름(varString) + 종류 0(Sync) 으로 시작하는 2MiB 메시지. 로그인 확인 전이라 대기열(PREAUTH_QUEUE_MAX 1MiB)을
+  // 넘어 Hocuspocus 가 끊지만, 그 판정은 메시지를 다 받은 뒤라 1009 가 아니다
+  const name = new TextEncoder().encode("page-1");
+  const msg = new Uint8Array(2 * 1024 * 1024);
+  msg[0] = name.length;
+  msg.set(name, 1);
+  msg[1 + name.length] = 0;
+  const code = await wsClose(msg);
+  assert.equal(code, 4205); // Hocuspocus 의 ResetConnection — 대기열 상한에 걸렸다 (1009 가 아니다)
+  assert.equal(child.exitCode, null);
+});

@@ -1,0 +1,517 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>위키 인프라 아키텍처</title>
+<!--
+  위키(wiki-bulletin-board)의 서버 구성을 그림으로 본다. 템플릿: ref-report-vertical (세로 문서).
+  외부 요청이 없다 — 그림은 인라인 SVG 와 CSS. 포트 · 경로 값은 여기서 소유하지 않는다 (§7 → 08. 실행.md §5).
+  근거: docs/design/03. 아키텍처.md · scripts/board-ctl.sh · scripts/pwa-local.sh · scripts/lib/nginx.conf.template (2026-11-26 대조)
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --red:#A8392C; --redbg:#FBEFED; --redbd:#EBC7C1;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,
+    'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;text-decoration:none;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.dim{color:var(--mute);font-weight:400}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)}
+.kbox.blue b{color:var(--fact)}
+.kbox.red{border-left-color:var(--red);background:var(--redbg)}
+.kbox.red b{color:var(--red)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+.fig{border:1px solid var(--line);border-radius:12px;background:#FBFCFD;padding:8px 6px}
+.fig svg{display:block;width:100%;min-width:940px;height:auto}
+.legend{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:14px 0 0;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:34px;height:0;vertical-align:middle;margin-right:7px}
+.lg-web{border-top:3px solid var(--aws)}
+.lg-in{border-top:2px solid var(--navy)}
+.lg-ws{border-top:3px dashed var(--fact)}
+.lg-box{border-top:2px dashed #9AA6B4}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:1fr 1fr}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:#fff;border-top:3px solid var(--navy3)}
+.card.o{border-top-color:var(--aws)}
+.card h4{font-size:15.5px;color:var(--navy);font-weight:800;margin:0 0 6px}
+.card p{font-size:14px;margin:0}
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}.cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}h2.t{font-size:23px}.g2{grid-template-columns:1fr}
+}
+@media print{body{background:#fff}body::before{display:none}section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">WIKI-BULLETIN-BOARD · 인프라</div>
+  <h1>서버 한 대 안에 <em>프로그램 넷</em>,<br>밖으로 열 수 있는 문은 nginx 하나</h1>
+  <div class="cs">브라우저의 요청이 어느 프로그램을 거쳐 어디에 저장되는가.</div>
+  <div class="kw"><a href="#s1">한 장 그림</a><a href="#s1-1">서버에 올린다면</a><a href="#s1-2">몇 개가 뜨나</a><a href="#s2">왜 4개인가</a><a href="#s2-1">동기화 서버</a><a href="#s3">요청 경로</a><a href="#s4">데이터 · 키 위치</a><a href="#s5">실행 방식 두 가지</a><a href="#s6">다른 서버로 옮길 때</a><a href="#s7">값</a></div>
+  <div class="meta">기준 2026-11-26 · 근거 <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md" style="color:#A9BED6">03. 아키텍처.md</a> · <code>scripts/board-ctl.sh</code> · <code>scripts/lib/nginx.conf.template</code></div>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 한 장 그림</div>
+  <h2 class="t">브라우저가 닿는 곳은 nginx 뿐이다</h2>
+  <p class="sub">점선 상자 안의 세 프로그램은 <code>127.0.0.1</code>(그 서버 자신만 접속할 수 있는 주소)에서만 듣는다. 지금 쓰는 내 PC 전용 방식에서는 nginx 도 <code>127.0.0.1</code> 에서만 열려, 다른 PC 는 어디에도 닿지 않는다. 서버에 올리면 nginx 하나만 밖으로 연다 (<a href="#s1-1">§1-1</a>).</p>
+  <div class="rule"></div>
+  <div class="fig scroll">
+  <svg viewBox="0 0 1130 500" role="img" aria-label="위키 인프라 구성도" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <defs>
+      <marker id="aN" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0B2340"/></marker>
+      <marker id="aO" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E8871A"/></marker>
+      <marker id="aB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1B5E9E"/></marker>
+    </defs>
+
+    <!-- 서버 한 대 -->
+    <rect x="196" y="14" width="924" height="476" rx="14" fill="#F7F9FC" stroke="#C8D0DA" stroke-width="1.5"/>
+    <text x="214" y="38" font-size="13" font-weight="800" fill="#16365C" letter-spacing="1">서버 한 대 (지금은 이 PC)</text>
+    <!-- 127.0.0.1 전용 -->
+    <rect x="452" y="50" width="452" height="420" rx="12" fill="none" stroke="#9AA6B4" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="468" y="72" font-size="12" font-weight="700" fill="#65707E">127.0.0.1 전용 — 밖에서 직접 닿지 않음</text>
+
+    <!-- 브라우저 -->
+    <rect x="16" y="205" width="140" height="70" rx="10" fill="#0B2340"/>
+    <text x="86" y="236" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">브라우저</text>
+    <text x="86" y="256" text-anchor="middle" fill="#A9BED6" font-size="11.5">화면 · PWA 앱</text>
+
+    <!-- nginx -->
+    <rect x="222" y="180" width="160" height="120" rx="10" fill="#C2681C"/>
+    <text x="302" y="214" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">nginx</text>
+    <text x="302" y="234" text-anchor="middle" fill="#FFE2C2" font-size="12">:3300 · 입구</text>
+    <text x="302" y="256" text-anchor="middle" fill="#FFE2C2" font-size="11">HTTPS · 접속 주소 기록</text>
+    <text x="302" y="272" text-anchor="middle" fill="#FFE2C2" font-size="11">업로드 크기 1차 차단</text>
+
+    <!-- Next.js -->
+    <rect x="476" y="90" width="186" height="78" rx="10" fill="#16365C"/>
+    <text x="569" y="122" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">Next.js</text>
+    <text x="569" y="141" text-anchor="middle" fill="#A9BED6" font-size="11.5">:3310 · 화면 (Node)</text>
+    <text x="569" y="157" text-anchor="middle" fill="#A9BED6" font-size="11">/api/* 는 FastAPI 로 넘김</text>
+
+    <!-- Hocuspocus -->
+    <rect x="476" y="356" width="186" height="78" rx="10" fill="#16365C"/>
+    <text x="569" y="388" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">동기화 서버</text>
+    <text x="569" y="407" text-anchor="middle" fill="#A9BED6" font-size="11.5">:8310 · Hocuspocus (Node)</text>
+    <text x="569" y="423" text-anchor="middle" fill="#A9BED6" font-size="11">동시 편집 (Yjs)</text>
+
+    <!-- FastAPI -->
+    <rect x="712" y="190" width="176" height="100" rx="10" fill="#0B2340"/>
+    <text x="800" y="222" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">FastAPI</text>
+    <text x="800" y="241" text-anchor="middle" fill="#A9BED6" font-size="11.5">:8300 · 서버 기능 (Python)</text>
+    <text x="800" y="258" text-anchor="middle" fill="#A9BED6" font-size="11">로그인 · 권한 · 감사 로그</text>
+    <text x="800" y="274" text-anchor="middle" fill="#A9BED6" font-size="11">IP 차단 · 주기 작업</text>
+
+    <!-- 저장소 -->
+    <g font-size="12" text-anchor="middle">
+      <rect x="944" y="70" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="95" font-weight="800" fill="#0B2340" font-size="13.5">SQLite</text>
+      <text x="1024" y="114" fill="#65707E" font-size="11">db/wiki.sqlite3 · 모든 데이터</text>
+      <rect x="944" y="148" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="173" font-weight="800" fill="#0B2340" font-size="13.5">이미지 폴더</text>
+      <text x="1024" y="192" fill="#65707E" font-size="11">uploads/ · 올린 파일</text>
+      <rect x="944" y="226" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="251" font-weight="800" fill="#0B2340" font-size="13.5">백업</text>
+      <text x="1024" y="270" fill="#65707E" font-size="11">backups/ · 정기 백업</text>
+      <rect x="944" y="304" width="160" height="58" rx="9" fill="#FFF8EE" stroke="#E8871A" stroke-width="1.5"/>
+      <text x="1024" y="329" font-weight="800" fill="#8A4A0C" font-size="13.5">키</text>
+      <text x="1024" y="348" fill="#65707E" font-size="11">~/.config/… · 감사 · 페퍼</text>
+    </g>
+
+    <!-- 연결선 -->
+    <!-- 브라우저 → nginx -->
+    <line x1="156" y1="240" x2="218" y2="240" stroke="#FF9900" stroke-width="4" marker-end="url(#aO)"/>
+    <text x="187" y="230" text-anchor="middle" font-size="11" fill="#8A4A0C" font-weight="700">①</text>
+    <!-- nginx → Next.js -->
+    <path d="M382,205 L428,205 L428,129 L472,129" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+    <text x="422" y="168" text-anchor="end" font-size="11" fill="#16202C" font-weight="700">② 화면 · /api</text>
+    <!-- Next.js → FastAPI -->
+    <path d="M662,129 L800,129 L800,186" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+    <text x="730" y="120" text-anchor="middle" font-size="11" fill="#16202C" font-weight="700">/api/* 그대로 전달</text>
+    <!-- nginx → FastAPI 직행 -->
+    <line x1="382" y1="240" x2="708" y2="240" stroke="#0B2340" stroke-width="2" stroke-dasharray="2 0" marker-end="url(#aN)"/>
+    <text x="545" y="232" text-anchor="middle" font-size="11" fill="#16202C" font-weight="700">③ 큰 파일 업로드 2곳 — Next.js 를 건너뜀</text>
+    <!-- nginx → Hocuspocus -->
+    <path d="M382,275 L428,275 L428,395 L472,395" fill="none" stroke="#1B5E9E" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#aB)"/>
+    <text x="434" y="346" font-size="11" fill="#1B5E9E" font-weight="700">④ /collab</text>
+    <text x="434" y="360" font-size="10.5" fill="#1B5E9E">WebSocket</text>
+    <!-- Hocuspocus → FastAPI -->
+    <path d="M662,395 L800,395 L800,294" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+    <text x="730" y="414" text-anchor="middle" font-size="11" fill="#16202C" font-weight="700">권한 확인 · 초안 맡기기</text>
+    <text x="730" y="430" text-anchor="middle" font-size="10.5" fill="#65707E">/internal/collab/* + collab.key</text>
+    <!-- FastAPI → 저장소 -->
+    <g stroke="#2A4E7A" stroke-width="2" fill="none">
+      <line x1="888" y1="240" x2="916" y2="240"/>
+      <line x1="916" y1="99" x2="916" y2="333"/>
+      <line x1="916" y1="99" x2="940" y2="99" marker-end="url(#aN)"/>
+      <line x1="916" y1="177" x2="940" y2="177" marker-end="url(#aN)"/>
+      <line x1="916" y1="255" x2="940" y2="255" marker-end="url(#aN)"/>
+      <line x1="916" y1="333" x2="940" y2="333" marker-end="url(#aN)"/>
+    </g>
+    <text x="1024" y="390" text-anchor="middle" font-size="10.5" fill="#65707E">데이터 폴더는 소스 폴더 밖</text>
+    <text x="1024" y="405" text-anchor="middle" font-size="10.5" fill="#65707E">키는 데이터 폴더 밖</text>
+  </svg>
+  </div>
+  <div class="legend">
+    <span><i class="lg-web"></i>밖에서 오는 요청 (유일한 입구)</span>
+    <span><i class="lg-in"></i>서버 안 HTTP</span>
+    <span><i class="lg-ws"></i>계속 열려 있는 연결 (WebSocket)</span>
+    <span><i class="lg-box"></i>127.0.0.1 전용 구역</span>
+  </div>
+  <p class="src">번호 ①~④ 는 <a href="#s3">§3 요청 경로</a> 표의 번호다. 포트는 기본값이며 바꾸는 키는 <a href="#s7">§7</a>.</p>
+</section>
+
+<!-- 1-1 -->
+<section class="s" id="s1-1">
+  <div class="eyebrow">1-1. 서버에 올린다면</div>
+  <h2 class="t">VM 1대에 프로그램 4개(nginx · Next.js · FastAPI · 동기화 서버)를 하나씩 띄우고, nginx 만 밖으로 연다</h2>
+  <p class="sub">VM(가상 서버)은 4대가 아니라 <b>1대</b>다. 그 안에서 프로그램 4개가 각각 프로세스 하나로 뜬다 (<a href="#s1-2">§1-2</a>). 안쪽 구조는 <a href="#s1">§1</a> 과 같고, 바뀌는 것은 입구 · 인증서 · 백업 · 관리 통로다.</p>
+  <div class="rule"></div>
+  <div class="fig scroll">
+  <svg viewBox="0 0 1130 560" role="img" aria-label="서버 배포 구성도" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <defs>
+      <marker id="bN" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0B2340"/></marker>
+      <marker id="bO" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E8871A"/></marker>
+      <marker id="bB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1B5E9E"/></marker>
+      <marker id="bG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F7A4C"/></marker>
+    </defs>
+
+    <!-- VM -->
+    <rect x="196" y="14" width="924" height="436" rx="14" fill="#F7F9FC" stroke="#C8D0DA" stroke-width="1.5"/>
+    <text x="214" y="38" font-size="13" font-weight="800" fill="#16365C" letter-spacing="1">클라우드 VM 1대 (Linux) — 안에 프로그램 4개 · 데이터 디스크가 지워지지 않는 곳</text>
+    <!-- 방화벽 -->
+    <rect x="206" y="70" width="10" height="368" rx="3" fill="#A8392C"/>
+    <text x="206" y="62" font-size="11.5" font-weight="800" fill="#A8392C">방화벽 — 웹 포트 · SSH 만 열림</text>
+    <!-- 127.0.0.1 -->
+    <rect x="452" y="50" width="452" height="384" rx="12" fill="none" stroke="#9AA6B4" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="468" y="72" font-size="12" font-weight="700" fill="#65707E">127.0.0.1 전용</text>
+
+    <!-- 사용자 -->
+    <rect x="16" y="185" width="150" height="80" rx="10" fill="#0B2340"/>
+    <text x="91" y="216" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">사용자 브라우저</text>
+    <text x="91" y="236" text-anchor="middle" fill="#A9BED6" font-size="11.5">인터넷 · 여러 명</text>
+    <text x="91" y="252" text-anchor="middle" fill="#A9BED6" font-size="11">https://도메인:포트</text>
+    <!-- 관리자 -->
+    <rect x="16" y="350" width="150" height="64" rx="10" fill="#2A4E7A"/>
+    <text x="91" y="378" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">관리자 PC</text>
+    <text x="91" y="397" text-anchor="middle" fill="#A9BED6" font-size="11">SSH 키 로그인</text>
+
+    <!-- nginx -->
+    <rect x="240" y="165" width="160" height="120" rx="10" fill="#C2681C"/>
+    <text x="320" y="197" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">nginx</text>
+    <text x="320" y="217" text-anchor="middle" fill="#FFE2C2" font-size="12">0.0.0.0:3300 · 유일한 입구</text>
+    <text x="320" y="239" text-anchor="middle" fill="#FFE2C2" font-size="11">HTTPS — 공인 인증서</text>
+    <text x="320" y="255" text-anchor="middle" fill="#FFE2C2" font-size="11">키 폴더 tls.crt · tls.key</text>
+    <!-- SSH · 비상 도구 -->
+    <rect x="240" y="345" width="160" height="74" rx="10" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+    <text x="320" y="370" text-anchor="middle" fill="#0B2340" font-size="13" font-weight="800">SSH · 서버 명령</text>
+    <text x="320" y="388" text-anchor="middle" fill="#65707E" font-size="11">board-ctl.sh · wiki-admin.sh</text>
+    <text x="320" y="404" text-anchor="middle" fill="#65707E" font-size="11">기동 · 비상 복구</text>
+
+    <!-- 안쪽 셋 -->
+    <rect x="476" y="90" width="186" height="70" rx="10" fill="#16365C"/>
+    <text x="569" y="120" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">Next.js</text>
+    <text x="569" y="140" text-anchor="middle" fill="#A9BED6" font-size="11.5">127.0.0.1:3310 · 화면</text>
+    <rect x="476" y="340" width="186" height="70" rx="10" fill="#16365C"/>
+    <text x="569" y="370" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">동기화 서버</text>
+    <text x="569" y="390" text-anchor="middle" fill="#A9BED6" font-size="11.5">127.0.0.1:8310 · 동시 편집</text>
+    <rect x="712" y="185" width="176" height="90" rx="10" fill="#0B2340"/>
+    <text x="800" y="218" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">FastAPI</text>
+    <text x="800" y="238" text-anchor="middle" fill="#A9BED6" font-size="11.5">127.0.0.1:8300</text>
+    <text x="800" y="256" text-anchor="middle" fill="#A9BED6" font-size="11">판정 · 저장 · 주기 작업</text>
+
+    <!-- 저장소 -->
+    <g text-anchor="middle">
+      <rect x="944" y="70" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="95" font-weight="800" fill="#0B2340" font-size="13.5">SQLite</text>
+      <text x="1024" y="114" fill="#65707E" font-size="11">데이터 디스크</text>
+      <rect x="944" y="148" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="173" font-weight="800" fill="#0B2340" font-size="13.5">이미지 폴더</text>
+      <text x="1024" y="192" fill="#65707E" font-size="11">데이터 디스크</text>
+      <rect x="944" y="226" width="160" height="58" rx="9" fill="#FFF8EE" stroke="#E8871A" stroke-width="1.5"/>
+      <text x="1024" y="251" font-weight="800" fill="#8A4A0C" font-size="13.5">키</text>
+      <text x="1024" y="270" fill="#65707E" font-size="11">데이터 폴더 밖 · 0600</text>
+      <rect x="944" y="304" width="160" height="58" rx="9" fill="#fff" stroke="#2A4E7A" stroke-width="1.5"/>
+      <text x="1024" y="329" font-weight="800" fill="#0B2340" font-size="13.5">백업 (서버 안)</text>
+      <text x="1024" y="348" fill="#65707E" font-size="11">WIKI_BACKUP_DIR</text>
+      <!-- 서버 밖 -->
+      <rect x="930" y="478" width="188" height="70" rx="10" fill="#fff" stroke="#1F7A4C" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="1024" y="504" font-weight="800" fill="#1F7A4C" font-size="13.5">서버 밖 백업 저장소</text>
+      <text x="1024" y="522" fill="#65707E" font-size="11">다른 디스크 · 다른 곳</text>
+      <text x="1024" y="537" fill="#A8392C" font-size="10.5">옮기는 기능은 아직 없음</text>
+    </g>
+
+
+    <!-- 프로그램 번호 -->
+    <g font-size="10.5" font-weight="800" text-anchor="middle">
+      <rect x="240" y="146" width="96" height="16" rx="8" fill="#FFF1E0" stroke="#E8871A"/><text x="288" y="158" fill="#8A4A0C">프로그램 1/4</text>
+      <rect x="576" y="71" width="86" height="16" rx="8" fill="#EEF4FB" stroke="#C6D9EC"/><text x="619" y="83" fill="#1B5E9E">프로그램 2/4</text>
+      <rect x="708" y="166" width="84" height="16" rx="8" fill="#EEF4FB" stroke="#C6D9EC"/><text x="750" y="178" fill="#1B5E9E">프로그램 3/4</text>
+      <rect x="476" y="414" width="96" height="16" rx="8" fill="#EEF4FB" stroke="#C6D9EC"/><text x="524" y="426" fill="#1B5E9E">프로그램 4/4</text>
+    </g>
+    <!-- 선 -->
+    <line x1="166" y1="225" x2="236" y2="225" stroke="#FF9900" stroke-width="4" marker-end="url(#bO)"/>
+    <text x="186" y="215" text-anchor="middle" font-size="10.5" fill="#8A4A0C" font-weight="700">HTTPS</text>
+    <line x1="166" y1="382" x2="236" y2="382" stroke="#2A4E7A" stroke-width="2.5" marker-end="url(#bN)"/>
+    <text x="186" y="372" text-anchor="middle" font-size="10.5" fill="#16365C" font-weight="700">SSH</text>
+
+    <path d="M400,190 L436,190 L436,125 L472,125" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#bN)"/>
+    <path d="M662,125 L800,125 L800,181" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#bN)"/>
+    <line x1="400" y1="230" x2="708" y2="230" stroke="#0B2340" stroke-width="2" marker-end="url(#bN)"/>
+    <text x="555" y="222" text-anchor="middle" font-size="11" fill="#16202C" font-weight="700">큰 파일 업로드</text>
+    <path d="M400,265 L436,265 L436,375 L472,375" fill="none" stroke="#1B5E9E" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#bB)"/>
+    <text x="442" y="320" font-size="11" fill="#1B5E9E" font-weight="700">/collab</text>
+    <path d="M662,375 L800,375 L800,279" fill="none" stroke="#0B2340" stroke-width="2" marker-end="url(#bN)"/>
+
+    <g stroke="#2A4E7A" stroke-width="2" fill="none">
+      <line x1="888" y1="230" x2="916" y2="230"/>
+      <line x1="916" y1="99" x2="916" y2="333"/>
+      <line x1="916" y1="99" x2="940" y2="99" marker-end="url(#bN)"/>
+      <line x1="916" y1="177" x2="940" y2="177" marker-end="url(#bN)"/>
+      <line x1="916" y1="255" x2="940" y2="255" marker-end="url(#bN)"/>
+      <line x1="916" y1="333" x2="940" y2="333" marker-end="url(#bN)"/>
+    </g>
+    <line x1="1024" y1="362" x2="1024" y2="474" stroke="#1F7A4C" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#bG)"/>
+  </svg>
+  </div>
+  <div class="legend">
+    <span><i class="lg-web"></i>인터넷에서 오는 요청 (방화벽이 여는 유일한 웹 포트)</span>
+    <span><i class="lg-in"></i>서버 안 · 관리 통로</span>
+    <span><i class="lg-ws"></i>동시 편집 연결</span>
+  </div>
+
+  <h3>VM 안에 뜨는 프로그램 4개</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>번호</th><th>프로그램</th><th>실행되는 이름 (<code>ps</code> 에 보이는 것)</th><th>듣는 주소</th><th>밖에서</th></tr>
+    <tr><td class="k">1/4</td><td>nginx</td><td><code>nginx: master process</code> · <code>nginx: worker process</code></td><td><code>0.0.0.0:3300</code></td><td>닿는다 (유일)</td></tr>
+    <tr><td class="k">2/4</td><td>Next.js</td><td><code>next-server</code> (실행 명령은 <code>node server.js</code>)</td><td><code>127.0.0.1:3310</code></td><td>안 닿는다</td></tr>
+    <tr><td class="k">3/4</td><td>FastAPI</td><td><code>uvicorn app.main:create_app</code></td><td><code>127.0.0.1:8300</code></td><td>안 닿는다</td></tr>
+    <tr><td class="k">4/4</td><td>동기화 서버 (Hocuspocus)</td><td><code>node server.mjs</code></td><td><code>127.0.0.1:8310</code></td><td>안 닿는다</td></tr>
+  </table></div>
+  <p class="src">넷 다 <code>scripts/board-ctl.sh start</code> 한 번으로 함께 뜬다. 포트는 기본값 (<a href="#s7">§7</a>). SQLite 는 프로그램이 아니라 FastAPI 가 여는 파일이라 이 표에 없다.</p>
+
+  <h3>내 PC 전용과 무엇이 다른가</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>항목</th><th>지금 (내 PC 전용)</th><th>서버에 올리면</th><th>바꾸는 곳</th></tr>
+    <tr><td class="k">띄우는 스크립트</td><td><code>scripts/pwa-local.sh</code></td><td><code>scripts/board-ctl.sh</code></td><td>—</td></tr>
+    <tr><td class="k">nginx 가 여는 주소</td><td><code>127.0.0.1</code> (바꿀 수 없음)</td><td><code>0.0.0.0</code> — 모든 네트워크에서 받음. <b>최초 설정을 마친 뒤에</b> 연다</td><td><code>WIKI_WEB_HOST</code> · <a href="08.%20%EC%8B%A4%ED%96%89.md">08 §3-1</a> · <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §8-3</a></td></tr>
+    <tr><td class="k">HTTPS · 쿠키 Secure</td><td>둘 다 꺼짐</td><td>둘 다 켜짐 (기본값)</td><td><code>WIKI_TLS</code> · <code>WIKI_COOKIE_SECURE</code></td></tr>
+    <tr><td class="k">인증서</td><td>없음</td><td>자체 서명이 기본이라 사용자마다 경고가 뜬다. 경고 없이 쓰려면 도메인과 공인 인증서를 넣는다</td><td>키 폴더의 <code>tls.crt</code> · <code>tls.key</code> 를 바꿔 넣고 <code>WIKI_TLS_CERT_MODE=rsa</code> 으로 기동한다</td></tr>
+    <tr><td class="k">허용 출처</td><td>그대로</td><td>사용자가 여는 주소가 Next.js 가 받는 Host 와 다르면 추가한다</td><td><code>WIKI_ALLOWED_ORIGINS</code></td></tr>
+    <tr><td class="k">방화벽</td><td>필요 없음</td><td>웹 포트(기본 3300)와 SSH 만 연다. 3310 · 8300 · 8310 은 열지 않는다</td><td>클라우드 콘솔의 보안 규칙</td></tr>
+    <tr><td class="k">백업</td><td>같은 디스크의 <code>backups/</code></td><td>서버 밖에 있어야 서버를 잃어도 남는다</td><td><code>WIKI_BACKUP_DIR</code> 은 경로만 바꾼다. 서버 밖으로 보내는 기능은 없다</td></tr>
+    <tr><td class="k">관리 · 비상 복구</td><td>이 PC 터미널</td><td>SSH 로 접속해 같은 스크립트를 쓴다</td><td><code>scripts/wiki-admin.sh</code></td></tr>
+  </table></div>
+
+  <div class="kbox red"><b>앞에 장비를 두지 않는다.</b> 로드밸런서 · CDN · 클라우드 프록시를 nginx 앞에 두면 nginx 가 받는 접속 주소가 그 장비의 주소가 된다. 그러면 모든 사용자가 같은 주소로 보여 IP 차단 · 감사 로그 · 주소별 상한이 틀어진다 (<a href="#s6">§6</a>). 그래서 그림에서도 사용자가 nginx 에 바로 닿는다.</div>
+  <div class="kbox"><b>아직 해 보지 않은 것.</b> 이 위키를 Linux 서버에 설치해 띄운 적이 없다 (배포본 <code>scripts/dist.sh</code> 는 macOS arm64 용만 만든다). <code>board-ctl.sh</code> 서버 방식도 2026-11-26 작업에서는 실행하지 않았다. 웹 포트를 443 으로 바꿔 주소 끝의 <code>:3300</code> 을 없애는 것도 시험하지 않았다.</div>
+</section>
+
+<!-- 1-2 -->
+<section class="s" id="s1-2">
+  <div class="eyebrow">1-2. VM 하나에 몇 개가 뜨나</div>
+  <h2 class="t">프로그램마다 하나씩, 모두 넷이다</h2>
+  <p class="sub">같은 프로그램을 여러 개 띄우지 않는다. 넷은 한 묶음으로 움직여, 하나라도 꺼지면 <code>board-ctl.sh</code> 가 나머지도 멈춘다 (1초마다 확인).</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>프로그램</th><th>몇 개</th><th>근거</th></tr>
+    <tr><td class="k">nginx</td><td>1개 — 관리 프로세스 1 + 요청 처리 프로세스 1</td><td><code>scripts/lib/nginx.conf.template</code> 의 <code>worker_processes 1;</code></td></tr>
+    <tr><td class="k">Next.js</td><td>1개</td><td><code>scripts/board-ctl.sh</code> — <code>node server.js</code></td></tr>
+    <tr><td class="k">FastAPI</td><td>1개 — uvicorn 을 <code>--workers</code> 없이 실행해 프로세스 하나</td><td><code>scripts/board-ctl.sh</code> — <code>uvicorn app.main:create_app --factory</code></td></tr>
+    <tr><td class="k">동기화 서버</td><td>1개</td><td><code>scripts/board-ctl.sh</code> — <code>node server.mjs</code></td></tr>
+  </table></div>
+
+  <h3>왜 하나씩만 띄우나</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>무엇이</th><th>어디에 있나</th><th>두 개를 띄우면</th></tr>
+    <tr><td class="k">회원가입 요청 상한 · IP 차단 설정 캐시</td><td>FastAPI 프로세스의 메모리</td><td>두 FastAPI 가 서로의 값을 모른다. 상한이 두 배로 풀리고, 설정을 바꾼 직후 한쪽만 새 값을 쓴다</td></tr>
+    <tr><td class="k">주기 작업 (백업 · 휴지통 · 세션 정리 · 장기 미사용 잠금)</td><td>FastAPI 프로세스 안</td><td>같은 작업이 두 번 돈다. <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md §5</a> 는 "서버가 1대라 겹쳐 돌 일이 없다" 는 전제로 쓰여 있다</td></tr>
+    <tr><td class="k">동시 편집 중인 문서 상태</td><td>동기화 서버의 메모리</td><td>같은 문서를 연 사람들이 서로 다른 동기화 서버에 붙어, 편집 내용이 서로에게 가지 않는다</td></tr>
+    <tr><td class="k">데이터 전체</td><td>SQLite — 그 VM 디스크의 파일 하나</td><td>VM 을 두 대로 늘리면 각자 다른 파일을 갖는다</td></tr>
+  </table></div>
+  <div class="kbox blue"><b>그래서 늘리는 방법은 VM 을 키우는 것뿐이다.</b> 이 구조에서는 VM 을 두 대 이상으로 늘리는 것도, 한 VM 안에서 같은 프로그램을 여러 개 띄우는 것도 그대로는 되지 않는다. 더 많은 사용자를 받으려면 같은 VM 의 CPU · 메모리를 키운다.</div>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 왜 4개인가</div>
+  <h2 class="t">하는 일과 만든 언어가 달라 한 프로그램으로 합칠 수 없다</h2>
+  <p class="sub">넷 중 어느 하나라도 빠지면 그 일을 맡을 곳이 없다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>프로그램</th><th>맡는 일</th><th>맡지 않는 일</th><th>따로 있는 이유</th></tr>
+    <tr><td class="k">nginx</td><td>브라우저가 닿는 유일한 입구. HTTPS 처리, 실제 접속 주소를 <code>X-Forwarded-For</code> 에 덮어써 넘김, 너무 큰 업로드를 먼저 끊음</td><td>로그인 · 권한 판정</td><td>Next.js 는 사용자가 보낸 주소 헤더를 그대로 넘긴다. 덮어쓰는 앞단이 없으면 감사 로그 · IP 차단의 접속 주소를 믿을 수 없다 (<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §2-5</a>, 재현 기록 있음)</td></tr>
+    <tr><td class="k">Next.js <span class="dim">(Node)</span></td><td>화면 그리기, <code>/api/*</code> 를 FastAPI 로 넘기기</td><td>데이터 저장 · DB 접근 · 권한 판정</td><td>화면은 React 로 만든다. 화면과 API 가 같은 주소라 쿠키 · CORS 문제가 없다 (<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §2-1</a>)</td></tr>
+    <tr><td class="k">FastAPI <span class="dim">(Python)</span></td><td>모든 데이터 · 파일 처리, 로그인 · 권한, 감사 로그, IP 차단, 주기 작업(휴지통 · 백업 · 세션 정리 · 장기 미사용 잠금)</td><td>화면</td><td>서버 기능은 파이썬으로 만들기로 처음에 정했다. 그때 "프로세스가 2개가 된다" 는 대가를 적어 두었다 (<a href="02.%20%EA%B2%B0%EC%A0%95%20%EA%B8%B0%EB%A1%9D.md">02 D-01</a>)</td></tr>
+    <tr><td class="k">동기화 서버 <span class="dim">(Node · Hocuspocus)</span></td><td>같은 문서를 연 화면끼리 편집 내용을 실시간으로 주고받음. 초안을 FastAPI 에 맡김</td><td>로그인 · 권한 판정 · 버전 저장 (FastAPI 에 묻는다)</td><td>연결을 계속 열어 두는 전용 서버가 필요하다. FastAPI 안에서 하는 방식(pycrdt-websocket)과 견주어 이것을 골랐다 (<a href="02.%20%EA%B2%B0%EC%A0%95%20%EA%B8%B0%EB%A1%9D.md">02 D-28</a>, 2026-11-17)</td></tr>
+  </table></div>
+  <div class="kbox blue"><b>판정은 FastAPI 한 곳에서만 한다.</b> Next.js 는 버튼을 보이고 숨기는 안내만 하고, 동기화 서버는 연결할 때 FastAPI 에 권한을 묻는다. 판정이 두 곳에 있으면 실제로 어느 쪽이 지켜지는지 증명할 수 없기 때문이다 (<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §2-3</a>).</div>
+</section>
+
+<!-- 2-1 -->
+<section class="s" id="s2-1">
+  <div class="eyebrow">2-1. 동기화 서버 (Hocuspocus)</div>
+  <h2 class="t">여러 사람이 같은 문서를 동시에 고치게 해 주는 중계소</h2>
+  <p class="sub">A 가 친 글자를 B 의 화면에 바로 보내고, 둘이 같은 곳을 동시에 고쳐도 내용이 깨지지 않게 합친다. 로그인 · 권한 · 버전 저장은 하지 않고 FastAPI 에 묻는다.</p>
+  <div class="rule"></div>
+
+  <h3>무엇으로 만들었나</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>구성</th><th>무엇인가</th><th>버전 · 근거</th></tr>
+    <tr><td class="k">Hocuspocus</td><td>Tiptap 편집기를 만든 곳(ueberdosis)이 내놓은 동시 편집용 서버 라이브러리. 오픈소스(MIT). 패키지 설명은 "plug &amp; play collaboration backend"
+      (<a href="https://hocuspocus.dev" target="_blank" rel="noopener noreferrer">hocuspocus.dev</a> · <a href="https://github.com/ueberdosis/hocuspocus" target="_blank" rel="noopener noreferrer">GitHub</a>)</td><td><code>@hocuspocus/server</code> — <code>collab/package.json</code></td></tr>
+    <tr><td class="k">Yjs</td><td>CRDT(여러 곳에서 동시에 고친 내용을 서버 판단 없이도 같은 결과로 합치는 자료 구조) 라이브러리. 편집 내용이 이 형식으로 오간다</td><td><code>yjs</code> — <code>collab/package.json</code> · <code>frontend/package.json</code></td></tr>
+    <tr><td class="k">화면 쪽 짝</td><td>편집 화면이 동기화 서버에 붙는 연결 도구와, Tiptap 의 동시 편집 · 남의 커서 표시 확장</td><td><code>@hocuspocus/provider</code> · <code>@tiptap/extension-collaboration</code> · <code>-collaboration-caret</code> — <code>frontend/package.json</code></td></tr>
+    <tr><td class="k">이 위키의 코드</td><td>Hocuspocus 를 설정하고 FastAPI 와 잇는 파일 하나. 문서 이름은 <code>page-&lt;페이지 id&gt;</code></td><td><code>collab/server.mjs</code> · 실행은 <code>node server.mjs</code></td></tr>
+  </table></div>
+
+  <h3>언제 무엇을 하나</h3>
+  <p>Hocuspocus 는 정해진 때에 이 위키의 코드를 부른다(훅). <code>collab/server.mjs</code> 가 채운 훅은 아래와 같다.</p>
+  <div class="scroll"><table class="tb">
+    <tr><th>때</th><th>훅</th><th>하는 일</th></tr>
+    <tr><td class="k">화면이 연결할 때</td><td><code>onAuthenticate</code></td><td>브라우저의 쿠키 · Origin 을 FastAPI(<code>/internal/collab/auth</code>)에 넘겨 편집 권한을 묻는다. 없으면 연결을 끊는다</td></tr>
+    <tr><td class="k">문서를 처음 열 때</td><td><code>onLoadDocument</code></td><td>FastAPI 에 맡겨 둔 초안을 받아 온다. 초안이 없으면 처음 물은 한 화면만 마지막 저장 버전으로 채우게 한다 (둘이 채우면 내용이 두 번 들어간다)</td></tr>
+    <tr><td class="k">누가 고칠 때</td><td><code>onChange</code></td><td>고친 사람을 기억한다 — 저장할 때 버전 감사 로그의 참여자 목록이 된다</td></tr>
+    <tr><td class="k">고친 뒤 2초 (계속 고쳐도 최대 10초)</td><td><code>onStoreDocument</code></td><td>초안을 FastAPI 의 <code>page_collab</code> 에 맡긴다. 창을 닫아도 초안이 남는다</td></tr>
+    <tr><td class="k">화면끼리 알릴 때</td><td><code>onStateless</code></td><td>누가 저장 중인지, 새 버전이 몇 번으로 저장됐는지 함께 편집 중인 화면에 알린다</td></tr>
+    <tr><td class="k">연결이 끊길 때</td><td><code>onDisconnect</code></td><td>저장하던 사람이 끊기면 기다리던 화면에 알린다</td></tr>
+    <tr><td class="k">FastAPI 가 부를 때</td><td><code>onRequest</code></td><td><code>/healthz</code> — 살아 있는지 답한다 (로그인 화면의 서버 상태). <code>/kick</code> — 가져오기 · 내보내기 중인 페이지나 다른 기기 로그인에 밀린 세션의 연결을 끊는다. 비밀값(<code>collab.key</code>)이 맞을 때만</td></tr>
+  </table></div>
+
+  <div class="kbox blue"><b>메모리에 있는 것.</b> 지금 열려 있는 문서의 편집 상태, 고친 사람 목록, 문서별 버전 번호(epoch)는 이 프로세스의 메모리에 있다. 초안은 2~10초마다 FastAPI 에 맡기므로 프로세스가 꺼져도 마지막으로 맡긴 데까지는 남는다. 같은 이유로 동기화 서버는 하나만 띄운다 (<a href="#s1-2">§1-2</a>).</div>
+  <p class="src">설계 결정과 규칙: <a href="02.%20%EA%B2%B0%EC%A0%95%20%EA%B8%B0%EB%A1%9D.md">02. 결정 기록.md D-28</a> · <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md §10</a>.</p>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 요청 경로</div>
+  <h2 class="t">요청은 네 길로 나뉜다</h2>
+  <p class="sub">nginx 가 주소(경로)를 보고 어디로 보낼지 정한다. 설정은 <code>scripts/lib/nginx.conf.template</code>.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>번호</th><th>경로</th><th>거치는 곳</th><th>왜 이 길인가</th></tr>
+    <tr><td class="k">①</td><td>모든 요청</td><td>브라우저 → nginx</td><td>입구를 하나로 줄인다. IP 차단(FR-165)은 여기서 넘겨받은 접속 주소로 FastAPI 가 판정한다</td></tr>
+    <tr><td class="k">②</td><td><code>/</code> (화면) · <code>/api/*</code></td><td>nginx → Next.js → FastAPI</td><td>보통 길. 화면은 Next.js 가 그리고, 데이터는 브라우저가 <code>/api/*</code> 로 받아 온다</td></tr>
+    <tr><td class="k">③</td><td><code>/api/projects/import</code> · <code>/api/ip-location/upload</code></td><td>nginx → FastAPI</td><td>Next.js 는 넘겨줄 요청 본문을 10MB 까지만 받는다. 큰 파일은 Next.js 를 건너뛴다. 로그인 · 권한 · Origin 판정은 FastAPI 가 그대로 한다 (<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §2-7</a>)</td></tr>
+    <tr><td class="k">④</td><td><code>/collab</code> (WebSocket)</td><td>nginx → 동기화 서버 → FastAPI</td><td>동시 편집. 동기화 서버는 <code>/internal/collab/*</code> 로 FastAPI 에 권한을 묻고 초안을 맡긴다. 이 내부 주소는 nginx 로 오면 404 이고, 비밀값(키 폴더의 <code>collab.key</code>)도 확인한다 (<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03 §10</a>)</td></tr>
+  </table></div>
+  <div class="kbox red"><b>알려진 한계.</b> ④ 의 WebSocket 연결은 FastAPI 의 IP 차단 판정을 거치지 않는다. IP 차단은 FastAPI 로 들어오는 HTTP 요청에서만 판정한다.</div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. 데이터 · 키 위치</div>
+  <h2 class="t">데이터는 소스 밖, 키는 데이터 밖</h2>
+  <p class="sub">데이터 폴더를 통째로 가져간 사람이 키까지 갖지 않게 나눠 둔다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>무엇</th><th>기본 위치</th><th>담긴 것</th></tr>
+    <tr><td class="k">DB</td><td><code>wiki-bulletin-board-data/db/wiki.sqlite3</code></td><td>사용자 · 페이지 · 버전 · 세션 · 감사 로그 · 설정 · IP 차단 목록</td></tr>
+    <tr><td class="k">이미지</td><td><code>wiki-bulletin-board-data/uploads/</code></td><td>올린 파일 (무작위 이름)</td></tr>
+    <tr><td class="k">백업</td><td><code>wiki-bulletin-board-data/backups/</code></td><td>정기 백업. 운영에서는 서버 밖 저장소로 바꾼다</td></tr>
+    <tr><td class="k">동기화 비밀값</td><td>키 폴더 <code>collab.key</code></td><td>동기화 서버 ↔ FastAPI 내부 호출 확인용</td></tr>
+    <tr><td class="k">감사 로그 키 · 페퍼 키</td><td><code>~/.config/wiki-bulletin-board/</code></td><td>감사 로그 위조 방지 키, 비밀번호 페퍼. 데이터 · 백업 폴더 안을 지정하면 기동을 멈춘다</td></tr>
+  </table></div>
+  <p class="src">경로를 바꾸는 환경변수와 규칙은 <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md §9</a>.</p>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 실행 방식 두 가지</div>
+  <h2 class="t">같은 네 프로그램, 여는 범위만 다르다</h2>
+  <p class="sub">둘 다 <code>scripts/board-ctl.sh</code> 가 띄운다. <code>pwa-local.sh</code> 는 환경변수만 바꿔 board-ctl 을 부른다.</p>
+  <div class="rule"></div>
+  <div class="grid g2">
+    <div class="card o"><h4>내 PC 전용 — <code>scripts/pwa-local.sh</code> <span class="dim">(지금 운영)</span></h4>
+      <p>입구가 <code>127.0.0.1</code> 에서만 듣는다. HTTPS 를 끄고(<code>WIKI_TLS=0</code>) 쿠키 Secure 도 끈다(<code>WIKI_COOKIE_SECURE=0</code>). 주소를 바꾸는 값은 받지 않는다. 접속 주소는 늘 이 PC(127.0.0.1)로 들어온다. 설명: <a href="08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md §7</a></p></div>
+    <div class="card"><h4>서버 — <code>scripts/board-ctl.sh</code></h4>
+      <p>HTTPS 가 기본이고, 인증서가 없으면 처음 기동할 때 자체 서명 인증서를 만든다. <code>WIKI_WEB_HOST</code> 로 여는 주소를 정한다. 다른 PC 에서 접속하는 절차는 <a href="08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md §3-1</a>. 이번(2026-11-26) 작업에서는 이 방식으로 띄워 보지 않았다.</p></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. 다른 서버로 옮길 때</div>
+  <h2 class="t">이 구조가 전제하는 것</h2>
+  <p class="sub">아래 넷 중 하나라도 없는 곳에서는 그대로 돌지 않는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>전제</th><th>왜 필요한가</th><th>없으면</th></tr>
+    <tr><td class="k">계속 떠 있는 프로세스 넷</td><td>동시 편집 연결 유지, 주기 작업(백업 · 잠금)</td><td>동시 편집이 끊기고, 주기 작업이 돌지 않는다</td></tr>
+    <tr><td class="k">지워지지 않는 디스크</td><td>SQLite 파일 DB · 이미지 폴더</td><td>데이터와 올린 파일이 사라진다</td></tr>
+    <tr><td class="k">서버 한 대</td><td>회원가입 요청 상한 · IP 차단 설정 캐시가 프로세스 메모리에 있다. SQLite 는 한 서버의 파일이다</td><td>서버가 여러 대면 서로의 값을 모른다</td></tr>
+    <tr><td class="k">nginx 가 직접 받는 접속</td><td>nginx 가 받은 접속 주소(<code>$remote_addr</code>)를 사용자 주소로 쓴다</td><td>앞에 로드밸런서 · 프록시가 있으면 모든 사용자가 그 장비의 주소로 보인다 — IP 차단 · 감사 로그 · 주소별 상한이 틀어진다</td></tr>
+  </table></div>
+  <div class="kbox">
+    <b>예: Vercel.</b> 서버 기능의 파일 시스템이 읽기 전용이고 <code>/tmp</code> 도 인스턴스가 멈추면 사라져 "SQLite 같은 파일 DB 는 데이터를 보관할 수 없다" 고 공식 문서에 적혀 있다
+    (<a href="https://vercel.com/docs/functions/runtimes" target="_blank" rel="noopener noreferrer">Vercel — Runtimes · File system support</a>).
+    WebSocket 은 되지만 함수 실행 시간 제한을 따라 끊긴다
+    (<a href="https://vercel.com/docs/frameworks/backend" target="_blank" rel="noopener noreferrer">Vercel — Backend · WebSockets</a>).
+    가상 서버(VM)를 통째로 주는 곳이어야 이 구조가 그대로 들어간다. 이 위키를 Linux 서버에 설치해 띄워 본 적은 아직 없다.
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7">
+  <div class="eyebrow">7. 값</div>
+  <h2 class="t">포트는 여기 적은 것이 기본값일 뿐이다</h2>
+  <p class="sub">값은 그것을 정하는 곳 한 군데에만 있다. 이 문서는 키와 소유 위치만 가리킨다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>값</th><th>바꾸는 키</th><th>소유</th></tr>
+    <tr><td class="k">nginx 포트 · 여는 주소</td><td><code>WIKI_WEB_PORT</code> · <code>WIKI_WEB_HOST</code></td><td rowspan="4"><code>scripts/board-ctl.sh</code> 머리 주석 · <a href="08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md §5</a></td></tr>
+    <tr><td class="k">Next.js 포트</td><td><code>WIKI_NEXT_PORT</code></td></tr>
+    <tr><td class="k">FastAPI 포트</td><td><code>WIKI_API_PORT</code></td></tr>
+    <tr><td class="k">동기화 서버 포트</td><td><code>WIKI_COLLAB_PORT</code></td></tr>
+    <tr><td class="k">HTTPS 켜기 · 끄기</td><td><code>WIKI_TLS</code></td><td><code>scripts/board-ctl.sh</code></td></tr>
+    <tr><td class="k">데이터 · 백업 · 키 경로</td><td><code>WIKI_DATA_DIR</code> · <code>WIKI_BACKUP_DIR</code> · <code>WIKI_KEY_DIR</code> (<code>conf/keys.env</code>)</td><td><a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md §9</a></td></tr>
+    <tr><td class="k">업로드 크기 상한</td><td><code>IMPORT_MAX_BYTES</code> 등</td><td><code>backend/app/policy.py</code></td></tr>
+  </table></div>
+  <p class="src">지금 네 프로그램이 떠 있는지 보는 명령: <code>./scripts/pwa-local.sh status</code> — 3300 · 3310 · 8300 · 8310 네 줄이 <code>열림</code> 이고 마지막에 <code>{"status":"ok", …}</code> 가 나온다 (2026-11-26 실행 확인).</p>
+</section>
+
+</div>
+</body></html>

@@ -1,0 +1,282 @@
+{
+  "edit": {
+    "sessionEnded": "로그인이 끝났습니다. 쓰던 내용은 공동 초안에 남아 있습니다. 다시 로그인한 뒤 편집 화면을 여세요.",
+    "uploadFailed": "이미지를 올리지 못했습니다.",
+    "loadFailed": "불러오지 못했습니다.",
+    "imageTypesOnly": "PNG · JPEG · GIF · WebP 이미지만 넣을 수 있습니다.",
+    "bodyLabel": "본문",
+    "draftReset": "이 페이지의 초안이 방금 버려졌거나 되돌려졌습니다. 화면을 다시 엽니다.",
+    "droppedImages": "저장할 수 없는 이미지 {count}개(주소 없음)를 빼고 저장했습니다.",
+    "versionConflict": "다른 사람이 방금 저장했습니다. 지금 화면의 내용으로 새 버전을 만들려면 다시 저장하세요.",
+    "saveFailed": "저장하지 못했습니다.",
+    "discardFailed": "초안을 버리지 못했습니다.",
+    "mapMoved": "지도 위치가 바뀌었습니다. 지도를 다시 고르고 바꾸세요.",
+    "noPermission": "이 페이지를 편집할 권한이 없습니다.",
+    "deniedWithReason": "{reason} 쓰던 내용은 공동 초안에 남아 있습니다.",
+    "collabDenied": "공동 편집 서버가 연결을 거부했습니다. 편집 권한이 바뀌었거나 로그인이 끝났을 수 있습니다. 다시 로그인한 뒤 열어 보세요.",
+    "sessionWarning": "로그인 유지 시간이 {minutes}분 남았습니다. 지금 저장한 뒤 다시 로그인하세요.",
+    "titleLabel": "제목",
+    "titleRequired": "제목을 입력하세요.",
+    "statusConnected": "공동 편집 연결됨",
+    "statusConnecting": "연결하는 중…",
+    "statusDisconnected": "연결 끊김 — 다시 연결하는 중",
+    "peers": "· 함께 편집 중: {names}",
+    "mdImported": "‘{file}’ 내용을 넣었습니다. 아직 저장하지 않았습니다 — 확인하고 고친 뒤 저장하세요. 저장하지 않고 나가면 페이지는 빈 채로 남습니다.",
+    "closeNotice": "안내 닫기",
+    "closeError": "오류 알림 닫기",
+    "uploading": "이미지 올리는 중… ({count})",
+    "draftHint": "고친 내용은 공동 초안에 바로 남습니다. 버전은 ‘저장’ 할 때 생깁니다.",
+    "discardDraft": "초안 버리기",
+    "leave": "나가기",
+    "discardTitle": "저장하지 않은 공동 초안을 버릴까요?",
+    "discardBody": "함께 편집 중인 모든 사람의 저장하지 않은 변경이 사라지고, 마지막 저장 버전으로 돌아갑니다."
+  },
+  "saveNotice": {
+    "titleSaving": "다른 편집자가 저장하고 있습니다",
+    "titleDone": "다른 편집자가 저장했습니다",
+    "titleFailed": "다른 편집자의 저장이 끝나지 않았습니다",
+    "saving": "<b>{name}</b> 님이 저장을 눌렀습니다. 지금까지 함께 쓴 내용이 새 버전으로 저장됩니다. 저장하는 동안 입력을 잠급니다.",
+    "done": "<b>{name}</b> 님이 지금까지 함께 쓴 내용을 <b>v{version}</b> 로 저장했습니다. 내가 쓴 내용도 들어갔습니다. 이어서 쓰면 다시 저장하지 않은 초안이 됩니다.",
+    "failed": "<b>{name}</b> 님의 저장이 {reason, select, disconnected {연결이 끊겨 끝났는지 알 수 없습니다} other {실패했습니다}}. 쓰던 내용은 공동 초안에 그대로 있습니다. 저장됐는지는 버전 이력에서 확인하세요.",
+    "timeout": "<b>{name}</b> 님의 저장 결과를 {seconds}초 동안 받지 못했습니다. 쓰던 내용은 공동 초안에 그대로 있습니다. 저장됐는지는 버전 이력에서 확인하세요.",
+    "at": "알림 시각 {time} · 이 알림을 닫으면 다시 입력할 수 있습니다.",
+    "closeAndContinue": "닫고 계속 쓰기"
+  },
+  "toolbar": {
+    "format": "서식",
+    "blockType": "문단 형식",
+    "paragraph": "본문",
+    "heading1": "제목 1",
+    "heading2": "제목 2",
+    "heading3": "제목 3",
+    "bold": "굵게",
+    "italic": "기울임",
+    "underline": "밑줄",
+    "strike": "취소선",
+    "fontSize": "글자 크기",
+    "defaultSize": "기본 크기",
+    "textColor": "글자색",
+    "highlight": "형광펜",
+    "resetColor": "기본으로",
+    "swatch": "{menu} {color}",
+    "alignLeft": "왼쪽 정렬",
+    "alignCenter": "가운데 정렬",
+    "alignRight": "오른쪽 정렬",
+    "bulletList": "글머리 목록",
+    "orderedList": "번호 목록",
+    "quote": "인용",
+    "callout": "메모 넣기 (일반 · 중요 · 경고 · 위험 · 팁)",
+    "inlineCode": "인라인 코드",
+    "codeBlock": "코드 블록",
+    "link": "링크",
+    "image": "이미지 (고른 이미지 옆에 붙는다 · Enter 로 아래 줄)",
+    "externalImage": "외부 이미지 (주소로 연결)",
+    "table": "표 넣기",
+    "horizontalRule": "구분선",
+    "childPages": "하위 페이지 목록 넣기",
+    "childPagesShort": "하위 목록",
+    "undo": "되돌리기",
+    "redo": "다시 하기"
+  },
+  "imageBar": {
+    "label": "이미지 테두리",
+    "border": "테두리",
+    "none": "테두리 없음",
+    "noneShort": "없음",
+    "colorBorder": "{color} 테두리",
+    "width": "테두리 두께 {label} ({px}px)",
+    "alignLeft": "이미지 왼쪽 정렬",
+    "alignCenter": "이미지 가운데 정렬",
+    "alignRight": "이미지 오른쪽 정렬",
+    "left": "왼쪽",
+    "center": "가운데",
+    "right": "오른쪽"
+  },
+  "calloutBar": {
+    "label": "메모",
+    "changeTo": "{kind} 메모로 바꾸기",
+    "remove": "메모 해제 (내용은 남긴다)",
+    "removeShort": "메모 해제"
+  },
+  "tableBar": {
+    "label": "표",
+    "rowAbove": "위에 행 추가",
+    "rowAboveShort": "위 행",
+    "rowBelow": "아래에 행 추가",
+    "rowBelowShort": "아래 행",
+    "colLeft": "왼쪽에 열 추가",
+    "colLeftShort": "왼쪽 열",
+    "colRight": "오른쪽에 열 추가",
+    "colRightShort": "오른쪽 열",
+    "deleteRow": "이 행 삭제",
+    "deleteRowShort": "행 삭제",
+    "deleteCol": "이 열 삭제",
+    "deleteColShort": "열 삭제",
+    "merge": "고른 칸 합치기",
+    "mergeHint": "셀 합치기 — 여러 칸을 끌어서 고르세요",
+    "mergeShort": "셀 합치기",
+    "split": "합친 칸 나누기",
+    "splitHint": "셀 나누기 — 합친 칸에 커서를 두세요",
+    "splitShort": "셀 나누기",
+    "header": "고른 칸을 머리글로 켜고 끄기 (여러 칸은 끌어서 고른다)",
+    "headerShort": "머리글",
+    "deleteTable": "표 삭제"
+  },
+  "colors": {
+    "red": "빨강",
+    "orange": "주황",
+    "green": "초록",
+    "blue": "파랑",
+    "purple": "보라",
+    "gray": "회색",
+    "yellow": "노랑",
+    "pink": "분홍",
+    "black": "검정"
+  },
+  "fontSizes": {
+    "small": "작게",
+    "large": "크게",
+    "larger": "더 크게",
+    "huge": "아주 크게"
+  },
+  "borderWidths": {
+    "thin": "얇게",
+    "medium": "보통",
+    "thick": "굵게"
+  },
+  "callout": {
+    "kinds": {
+      "info": "일반",
+      "important": "중요",
+      "warning": "경고",
+      "danger": "위험",
+      "tip": "팁"
+    }
+  },
+  "linkDialog": {
+    "title": "링크",
+    "tabUrl": "URL",
+    "tabPage": "위키 페이지",
+    "urlOnly": "http:// 또는 https:// 주소만 넣을 수 있습니다.",
+    "asCard": "미리보기 카드로 넣기",
+    "asCardHint": "사이트의 제목 · 설명 · 대표 이미지를 카드로 보여 줍니다. 서버가 그 주소에 접속해 가져옵니다.",
+    "remove": "링크 제거",
+    "apply": "적용",
+    "searchPlaceholder": "제목으로 찾기",
+    "searchLabel": "페이지 제목 검색",
+    "noMatches": "찾는 페이지가 없습니다."
+  },
+  "linkMenu": {
+    "label": "링크 보기 방식",
+    "url": "URL",
+    "urlHint": "주소 글자 그대로",
+    "inline": "인라인",
+    "inlineHint": "글줄 안에 사이트 제목",
+    "card": "카드",
+    "cardHint": "제목 · 설명 · 대표 이미지",
+    "open": "열기"
+  },
+  "linkCard": {
+    "loading": "미리보기를 불러오는 중…"
+  },
+  "externalImage": {
+    "title": "외부 이미지 넣기",
+    "invalidUrl": "공개된 https:// 이미지 주소만 넣을 수 있습니다. IP 주소와 사내 주소는 넣을 수 없습니다.",
+    "urlLabel": "이미지 주소",
+    "altPlaceholder": "이미지 설명 (선택)",
+    "altLabel": "이미지 설명",
+    "previewAlt": "미리보기",
+    "loadFailed": "이미지를 불러오지 못했습니다. 주소가 이미지 파일인지, 그 사이트가 외부 표시를 허용하는지 확인하세요.",
+    "note": "파일을 복사하지 않고 연결합니다. 글을 보는 사람의 브라우저가 그 사이트에 직접 접속하며, 원본이 바뀌거나 지워지면 위키에서도 바뀌거나 보이지 않습니다.",
+    "insert": "넣기",
+    "preview": "미리보기"
+  },
+  "find": {
+    "position": "{total}곳 중 {current}",
+    "prev": "이전 찾은 곳",
+    "prevShort": "이전",
+    "next": "다음 찾은 곳",
+    "nextShort": "다음",
+    "close": "찾기 닫기"
+  },
+  "childPages": {
+    "title": "하위 페이지",
+    "empty": "하위 페이지가 없습니다."
+  },
+  "pageWidth": {
+    "label": "페이지 가로 폭",
+    "narrow": "좁게",
+    "narrowTitle": "읽기 좋은 폭 (896px)",
+    "wide": "넓게",
+    "wideTitle": "화면 전체 폭",
+    "failed": "페이지 폭을 바꾸지 못했습니다."
+  },
+  "contentSection": {
+    "label": "콘텐츠",
+    "create": "콘텐츠 만들기",
+    "where": "이 스페이스 맨 위에"
+  },
+  "map": {
+    "errors": {
+      "empty": "장소 이름이나 주소를 입력하세요.",
+      "badUrl": "주소 형식이 올바르지 않습니다.",
+      "shortUrl": "짧은 주소(goo.gl)는 풀 수 없습니다. 구글 지도에서 장소 이름이나 주소를 복사해 넣으세요.",
+      "notGoogle": "구글 지도 주소가 아닙니다. 장소 이름이나 주소를 입력하세요.",
+      "notFound": "이 주소에서 장소를 찾지 못했습니다. 장소 이름이나 주소를 입력하세요."
+    },
+    "label": "지도: {q}",
+    "blockHint": "지도 블록 — 고른 뒤 툴바의 '지도' 로 바꿀 수 있습니다",
+    "openInGoogle": "구글 지도에서 열기",
+    "edit": "지도 바꾸기",
+    "insert": "지도 넣기",
+    "imageMissing": "지도 캡처 이미지가 삭제되었거나 볼 수 없습니다."
+  },
+  "mapDialog": {
+    "zoomBuilding": "건물",
+    "zoomNeighborhood": "동네",
+    "zoomCity": "도시",
+    "zoomRegion": "지역",
+    "noAddress": "이 장소의 주소를 찾지 못했습니다. 직접 입력하세요.",
+    "findFailed": "주소를 찾지 못했습니다.",
+    "nameFirst": "장소 이름을 먼저 입력하세요 — 이미지 아래에 보인다.",
+    "queryLabel": "장소 이름 · 주소 · 구글 지도 주소",
+    "queryPlaceholder": "예) 서울시청, 서울 중구 세종대로 110 — Enter 로 검색",
+    "search": "검색",
+    "addressLabel": "주소",
+    "addressHint": "(선택 — 지도 아래 장소 이름 밑에 보인다)",
+    "addressFinding": "주소를 찾는 중…",
+    "addressAuto": "검색하면 자동으로 채워집니다",
+    "addressPlaceholder": "예) 서울 중구 세종대로 110",
+    "finding": "찾는 중…",
+    "findAddress": "주소 찾기",
+    "zoom": "확대",
+    "empty": "장소를 입력하고 Enter 를 누르면 지도가 여기에 보입니다",
+    "noMapTitle": "지도가 보이지 않나요?",
+    "noMapBody": "(인터넷이 막힌 망 등) 다른 곳에서 지도 화면을 캡처해 올리면, 이 지도 칸에 그 이미지가 들어갑니다 — 장소 이름 · 테두리는 지도와 같게 보입니다.",
+    "uploadCapture": "캡처한 지도 이미지 올리기",
+    "apply": "바꾸기",
+    "insert": "넣기"
+  },
+  "caption": {
+    "placeholder": "이미지 설명을 입력하세요",
+    "label": "이미지 설명",
+    "keys": "Enter 넣기 · Esc 취소"
+  },
+  "tableResize": {
+    "barTitle": "표 전체 크기 조절",
+    "col": "칸 너비",
+    "last": "마지막 칸",
+    "table": "표 전체"
+  },
+  "imageRow": {
+    "tooMany": "한 줄에는 이미지를 {max}장까지 넣을 수 있습니다. 이미지를 고른 채 Enter 를 눌러 아래 줄에 넣으세요.",
+    "insertFailed": "이미지를 넣지 못했습니다."
+  },
+  "mdImport": {
+    "image": "이미지",
+    "imagePlaceholder": "[이미지: {name}]"
+  },
+  "chunkRead": {
+    "cancelled": "취소했습니다."
+  }
+}

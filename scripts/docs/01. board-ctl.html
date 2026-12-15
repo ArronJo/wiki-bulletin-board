@@ -1,0 +1,77 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>board-ctl — 위키 서버 제어</title>
+<!-- scripts/board-ctl.sh · board-ctl.bat 설명. 틀: scripts/docs/assets/report.css (ref-report-vertical). .bat 은 ASCII 만 쓰므로 한글 설명은 여기에 둔다 -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 01 · BOARD-CTL.SH / .BAT</div>
+  <h1>서버 넷을 <em>한 묶음</em>으로 띄우고 내린다</h1>
+  <div class="meta">기준 2026-11-29 · <a href="../board-ctl.sh" style="color:#D6E3F0">scripts/board-ctl.sh</a> · <a href="../board-ctl.bat" style="color:#D6E3F0">scripts/board-ctl.bat</a> → <a href="../lib/board_ctl_win.py" style="color:#D6E3F0">lib/board_ctl_win.py</a></div>
+  <nav class="toc"><a href="#s1">1. 명령</a><a href="#s2">2. 띄우는 것</a><a href="#s3">3. start 가 하는 일</a><a href="#s4">4. 실패하면</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 명령</div>
+  <h2 class="t">start · stop · status</h2>
+  <div class="rule"></div>
+<pre class="cmd">./scripts/board-ctl.sh start          # Windows: scripts\board-ctl.bat start
+./scripts/board-ctl.sh status; echo $?
+
+  start [dev]      백그라운드로 띄운다. dev: Next.js 를 빌드본 대신 next dev 로 (고친 코드가 빌드 없이 반영, 운영 금지)
+  stop             넷을 함께 멈춘다
+  restart [dev]    stop 후 start
+  status           네 포트와 상태. 종료코드 0 돌고 있음 · 3 멈춤 · 1 일부만 · 이상
+  tail [줄수]      콘솔 출력(run/console.log)을 따라 본다. Ctrl+C 로 빠져나와도 서버는 계속 돈다
+  (없음) · help    사용법 (없음은 종료코드 1)
+
+  - 터미널 · 창을 닫아도 서버는 돈다. 넷 중 하나가 멈추면 나머지도 멈춘다
+  - 포트 · 주소 · 데이터 폴더는 환경변수로 바꾼다 — 값 표: docs/design/08. 실행.md §5</pre>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 띄우는 것</div>
+  <h2 class="t">브라우저는 nginx 하나에만 닿는다</h2>
+  <div class="rule"></div>
+<pre class="cmd">브라우저 ─HTTPS 3300→ nginx ─→ Next.js 3310 ─/api→ FastAPI 8300
+                        └─/collab→ 동기화 서버 8310 ─→ FastAPI</pre>
+  <p>3310 · 8300 · 8310 은 127.0.0.1 에서만 듣는다. nginx 가 없으면 기동하지 않는다 — 앞단이 없으면 감사 로그의 접속 IP 를 믿을 수 없다 (<a href="../../docs/design/03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">design/03</a> §2-5).</p>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. start 가 하는 일</div>
+  <h2 class="t">확인 → 분리해 띄우기 → 응답 기다리기</h2>
+  <div class="rule"></div>
+<pre class="cmd">1. 확인       이미 돌고 있나 · 포트가 비었나 · 빌드 · nginx 가 있나 · 키 폴더를 정할 수 있나
+2. 분리       관리 프로세스를 새 세션(Windows 는 창 없는 분리 프로세스)으로 띄운다 → run/board.pid
+3. 인증서     키 폴더에 tls.crt 가 없으면 옛 위치(데이터 폴더 tls/)에서 옮기거나 새로 만든다. 양자내성 tls-mldsa.crt 도 없으면 만든다 — 둘 다 nginx 에 건다 (backend/app/keygen.py). 모드 WIKI_TLS_CERT_MODE — both(기본) · rsa · mldsa, 모드가 쓰는 쌍만 만든다
+4. nginx      lib/nginx.conf.template 로 run/nginx.conf 를 만들고 nginx -t 로 검사
+5. 넷 기동    FastAPI → Next.js → 동기화 → nginx. 1초마다 넷이 살아 있는지 본다
+6. 응답       /api/health 가 될 때까지 기다린다 → nginx 버전 · 감사 로그 키 · (첫 기동이면) 최초 등록 토큰 · 접속 주소를 찍는다</pre>
+  <p>Windows 판은 stop 을 신호 대신 <code>run/stop.request</code> 파일로 알린다. 내 PC 전용 PWA 모드(<a href="02.%20pwa-local.html">02. pwa-local</a>)는 Windows 에 없다 — nginx for Windows 가 unix 소켓을 받지 않는다.</p>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">4. 실패하면</div>
+  <h2 class="t">찍는 말과 할 일</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>메시지</th><th>할 일</th></tr>
+    <tr><td class="k">이미 돌고 있습니다</td><td><code>restart</code></td></tr>
+    <tr><td class="k">포트가 이미 쓰이고 있어</td><td>함께 찍힌 PID 확인 (다른 프로그램 · 다른 OS 에서 띄운 위키)</td></tr>
+    <tr><td class="k">frontend 빌드가 없습니다</td><td><code>build.sh</code> · <code>build.bat</code></td></tr>
+    <tr><td class="k">nginx 를 찾을 수 없습니다</td><td>설치하거나 <code>WIKI_NGINX=&lt;경로&gt;</code></td></tr>
+    <tr><td class="k">키 폴더를 정하지 못했습니다</td><td>위에 찍힌 설정 오류 확인 — <code>conf/keys.env</code> (<a href="06.%20keys.html">06. keys</a>)</td></tr>
+    <tr><td class="k">기동에 실패했습니다</td><td>함께 찍힌 콘솔 30줄 · <code>logs/nginx-error.log</code></td></tr>
+    <tr><td class="k">N초 안에 응답이 없습니다</td><td><code>tail</code> 로 콘솔 확인</td></tr>
+    <tr><td class="k">서버 하나가 멈춰 나머지도 멈춥니다</td><td>콘솔의 "멈춘 것:" 다음 이름 확인 후 <code>start</code></td></tr>
+  </table></div>
+  <p>더 많은 사례: <a href="../../docs/10.%20%EB%AC%B8%EC%A0%9C%20%ED%95%B4%EA%B2%B0.md">docs/10. 문제 해결</a></p>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 다음 <a href="02.%20pwa-local.html">02. pwa-local.sh</a></p>
+</section>
+
+</div>
+</body></html>

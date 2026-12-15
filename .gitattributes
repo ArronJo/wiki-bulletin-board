@@ -1,0 +1,3 @@
+# cmd.exe 는 LF 줄바꿈의 .bat 에서 레이블 · goto 를 잘못 읽을 수 있다 — 저장소에도 CRLF 로 둔다
+*.bat text eol=crlf
+*.cmd text eol=crlf

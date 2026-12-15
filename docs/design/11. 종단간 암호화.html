@@ -1,0 +1,303 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>종단간 암호화</title>
+<!--
+  종단간(end-to-end) 데이터 암호화 — 비밀번호 봉투(ML-KEM-768 → HKDF-SHA256 → AES-256-GCM)의 처리 순서와 적용 범위.
+  템플릿: projects-llm-report/ref/ref-report-vertical (세로 문서). 외부 요청 없음 (망분리).
+  순서 그림: assets/e2e-password-envelope.html (archify 로 만든 것, 원본 .archify/sequence-pwenv-20261120-0905/candidate.json).
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --warn:#9A5B00; --warnbg:#FFF7E6; --warnbd:#F0D6A4;
+  --red:#A8392C; --redbg:#FBEFED; --redbd:#EBC7C1;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,
+    'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;text-decoration:none;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.dim{color:var(--mute);font-weight:400}
+
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;
+  border-radius:20px;white-space:nowrap;vertical-align:middle}
+.t-ok{background:var(--okbg);color:var(--ok);border:1px solid var(--okbd)}
+.t-warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warnbd)}
+.t-red{background:var(--redbg);color:var(--red);border:1px solid var(--redbd)}
+.t-fact{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.grid>*,.step>*{min-width:0}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:#fff}
+.card h4{font-size:15.5px;color:var(--navy);font-weight:800;margin:0 0 6px}
+.card p{font-size:14px;margin:0}
+.card.o{border-top:3px solid var(--aws)} .card.r{border-top:3px solid var(--red)} .card.g{border-top:3px solid var(--ok)}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)} .kbox.blue b{color:var(--fact)}
+.kbox.red{border-left-color:var(--red);background:var(--redbg)} .kbox.red b{color:var(--red)}
+
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:620px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td:first-child{white-space:nowrap}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+
+.fig{border:1px solid var(--line);border-radius:12px;background:#FBFCFD;padding:10px 8px}
+.fig svg{display:block;width:100%;height:auto}
+.fig.wide svg{min-width:820px}
+.fig.mid svg{min-width:620px}
+
+.hflow{display:flex;align-items:stretch;gap:0}
+.hflow .fnode{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff}
+.hflow .fnode .n{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.hflow .fnode .h{font-size:14.5px;font-weight:800;color:var(--navy);margin:3px 0 5px;line-height:1.3}
+.hflow .fnode .d{font-size:12.5px;color:#5D6977;line-height:1.5}
+.hflow .fnode.hi{border-color:var(--aws);background:#FFFBF4}
+.hflow .arr{display:flex;align-items:center;justify-content:center;width:26px;flex:none;color:var(--aws);font-weight:800}
+
+.steps{display:flex;flex-direction:column;gap:12px}
+.step{display:grid;grid-template-columns:64px 1fr;gap:16px;border:1px solid var(--line);
+  border-radius:10px;padding:16px 18px;background:#fff}
+.step.hi{border-color:var(--aws);background:#FFFBF4}
+.step .no{min-width:44px;height:44px;padding:0 9px;justify-self:start;border-radius:22px;background:var(--navy);color:#fff;font-weight:800;
+  display:flex;align-items:center;justify-content:center;font-size:15px}
+.step.hi .no{background:linear-gradient(145deg,#FFA724,#E8871A)}
+.step h4{margin:0 0 4px;font-size:16px;color:var(--navy);font-weight:800}
+.step p{font-size:14px;margin:0 0 6px}
+.step .where{font-size:12.5px;color:var(--mute)}
+pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF7;border-radius:8px;
+  padding:10px 14px;margin:6px 0 4px;overflow-x:auto;white-space:pre}
+
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+  .g3{grid-template-columns:1fr}
+  .hflow{flex-direction:column}
+  .hflow .arr{width:100%;height:22px;transform:rotate(90deg)}
+  .step{grid-template-columns:1fr;gap:8px}
+}
+@media print{
+  body{background:#fff} body::before{display:none}
+  section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+.flow{display:flex;flex-direction:column;gap:0;max-width:880px}
+.frow{display:grid;grid-template-columns:1fr 46px 320px;align-items:center}
+.fnode2{border:1.5px solid var(--line);border-radius:10px;padding:12px 16px;background:#fff}
+.fnode2 .n{font-size:11px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.fnode2 .h{font-size:15px;font-weight:800;color:var(--navy);margin:2px 0 3px}
+.fnode2 .d{font-size:13px;color:#5D6977;line-height:1.5}
+.fnode2.ok{border-color:var(--ok);background:var(--okbg)} .fnode2.ok .h{color:var(--ok)}
+.fno{border:1px solid var(--redbd);background:var(--redbg);border-radius:8px;padding:9px 12px;font-size:12.8px;color:#7A2E24;line-height:1.5}
+.fno b{color:var(--red)} .fno.none{border:none;background:none}
+.harr{color:var(--red);font-weight:800;text-align:center;font-size:18px}
+.down{height:24px;display:flex;justify-content:center;align-items:center;color:var(--aws);font-weight:800;width:calc(100% - 366px)}
+@media (max-width:760px){.frow{grid-template-columns:1fr}.harr{display:none}.fno{margin-top:6px}.fno.none{display:none}.down{width:100%}}
+
+.fig + .scroll{margin-top:16px}
+.embed{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.embed iframe{display:block;width:100%;height:1500px;border:0}
+.band{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:700}
+.b-env{background:#FFF1DE;color:#8A4A0C;border:1px solid #F0D6B4}
+.b-tls{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+.b-plain{background:var(--redbg);color:var(--red);border:1px solid var(--redbd)}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">WIKI · 종단간 암호화</div>
+  <h1>비밀번호는 <em>봉투</em>에 넣어 보낸다<br>— TLS 가 풀려도 서버 함수까지 암호문</h1>
+  <div class="cs">ML-KEM-768 로 키를 나눠 갖고, 그 키로 AES-256-GCM 암호화. 어디에 쓰고 어디에는 안 쓰는지.</div>
+  <div class="kw"><a href="#s1">결론</a><a href="#s2">구간별 보호</a><a href="#s3">처리 순서</a><a href="#s4">암호 방식</a><a href="#s6">적용 범위</a><a href="#s7">한계</a></div>
+  <div class="meta">기준 2026-11-20 · 코드 대조 <code style="background:none;border:none;color:#A9BED6">frontend/src/lib/passwordEnvelope.ts</code> · <code style="background:none;border:none;color:#A9BED6">backend/app/password_transport.py</code> (FR-134, D-53)</div>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 결론</div>
+  <h2 class="t">종단간 암호화는 비밀번호 필드 세 곳에만 있다</h2>
+  <p class="sub">종단간 암호화(end-to-end encryption) — 보내는 쪽(브라우저)에서 잠그고 받는 쪽(서버의 그 함수)에서만 연다. 중간에 TLS 를 푸는 장비가 있어도 내용을 볼 수 없다.</p>
+  <div class="rule"></div>
+  <div class="grid g3">
+    <div class="card g"><h4>봉투로 보낸다</h4><p>최초 설정 · 로그인 · 비밀번호 변경의 비밀번호. 서버는 평문 비밀번호 필드를 받지 않는다 (<code>400 INVALID_INPUT</code>).</p></div>
+    <div class="card o"><h4>TLS 로만 보낸다</h4><p>그 밖의 모든 요청 · 응답 — 페이지 본문, 검색, 사용자 목록, 감사 로그, 내보내기 파일, 동시 편집, 세션 쿠키.</p></div>
+    <div class="card r"><h4>암호화 없이 흐른다</h4><p>nginx 뒤 서버 안 구간(<code>127.0.0.1</code> HTTP). 봉투가 아닌 데이터는 여기서 평문이다.</p></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 구간별 보호</div>
+  <h2 class="t">요청이 지나는 구간마다 무엇이 지키나</h2>
+  <p class="sub">위: 비밀번호. 아래: 그 밖의 데이터. 주황 띠가 봉투가 살아 있는 구간이다.</p>
+  <div class="rule"></div>
+  <div class="fig wide scroll">
+  <svg viewBox="0 0 1000 300" role="img" aria-label="구간별 보호 지도" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <g text-anchor="middle" font-size="12">
+      <rect x="10" y="20" width="150" height="64" rx="10" fill="#0B2340"/><text x="85" y="49" fill="#fff" font-size="14" font-weight="800">브라우저</text><text x="85" y="68" fill="#A9BED6">봉인 (passwordEnvelope.ts)</text>
+      <rect x="280" y="20" width="150" height="64" rx="10" fill="#16365C"/><text x="355" y="49" fill="#fff" font-size="14" font-weight="800">nginx</text><text x="355" y="68" fill="#A9BED6">TLS 를 푼다</text>
+      <rect x="550" y="20" width="150" height="64" rx="10" fill="#16365C"/><text x="625" y="49" fill="#fff" font-size="14" font-weight="800">Next.js</text><text x="625" y="68" fill="#A9BED6">/api 전달</text>
+      <rect x="820" y="20" width="170" height="64" rx="10" fill="#C2681C"/><text x="905" y="49" fill="#fff" font-size="14" font-weight="800">FastAPI</text><text x="905" y="68" fill="#FFE2C2">봉투를 연다</text>
+
+      <text x="220" y="112" fill="#1B5E9E" font-weight="700">TLS 1.3 · X25519MLKEM768</text>
+      <text x="490" y="112" fill="#A8392C" font-weight="700">HTTP 127.0.0.1</text>
+      <text x="760" y="112" fill="#A8392C" font-weight="700">HTTP 127.0.0.1</text>
+
+      <text x="40" y="150" fill="#0B2340" font-weight="800" text-anchor="start">비밀번호</text>
+      <rect x="85" y="160" width="820" height="26" rx="6" fill="#FFE2C2" stroke="#E8871A"/>
+      <text x="495" y="178" fill="#8A4A0C" font-weight="800">ML-KEM-768 봉투 — 브라우저에서 잠가 FastAPI 의 PasswordTransport.open() 에서만 연다</text>
+      <rect x="85" y="192" width="270" height="10" rx="3" fill="#C6D9EC"/>
+      <text x="220" y="216" fill="#1B5E9E">+ TLS (겹으로)</text>
+
+      <text x="40" y="250" fill="#0B2340" font-weight="800" text-anchor="start">그 밖</text>
+      <rect x="85" y="260" width="270" height="26" rx="6" fill="#EEF4FB" stroke="#C6D9EC"/>
+      <text x="220" y="278" fill="#1B5E9E" font-weight="700">TLS 만</text>
+      <rect x="355" y="260" width="550" height="26" rx="6" fill="#FBEFED" stroke="#EBC7C1"/>
+      <text x="630" y="278" fill="#A8392C" font-weight="700">평문 — 서버 안에서 읽을 수 있다</text>
+    </g>
+  </svg>
+  </div>
+  <div class="scroll"><table class="tb">
+    <tr><th>구간</th><th>비밀번호</th><th>그 밖의 데이터</th><th>확인한 방법</th></tr>
+    <tr><td class="k">브라우저 → nginx</td><td><span class="band b-env">봉투</span> + <span class="band b-tls">TLS</span></td><td><span class="band b-tls">TLS</span></td><td>OpenSSL 4.1.0 <code>s_client -tls1_3</code> → <code>Negotiated TLS1.3 group: X25519MLKEM768</code>, <code>TLS_AES_256_GCM_SHA384</code> (2026-11-20, 운영 <code>127.0.0.1:3300</code>)</td></tr>
+    <tr><td class="k">nginx → Next.js → FastAPI</td><td><span class="band b-env">봉투</span></td><td><span class="band b-plain">평문</span></td><td><code>scripts/lib/nginx.conf.template</code> <code>proxy_pass http://127.0.0.1:…</code> · <code>frontend/next.config.ts</code> rewrites</td></tr>
+    <tr><td class="k">FastAPI 안</td><td>열린 뒤 메모리에서만 쓰고 Argon2id(페퍼) 해시로 저장</td><td>—</td><td><code>auth_api.py</code> <code>_open</code> → <code>passwords.hasher</code></td></tr>
+  </table></div>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 처리 순서</div>
+  <h2 class="t">공개 키를 받고, 봉인해 보내고, 서버가 연다</h2>
+  <p class="sub">로그인 기준. 최초 설정 · 비밀번호 변경도 같고 용도(<code>setup</code> · <code>change</code>)만 다르다. 그림은 archify 로 만들었다 — 확대 · 내보내기는 <a href="assets/e2e-password-envelope.html">그림만 열기</a>.</p>
+  <div class="rule"></div>
+  <div class="embed"><iframe src="assets/e2e-password-envelope.html" title="비밀번호 봉투 — 종단간 암호화 순서" loading="lazy"></iframe></div>
+
+  <h3>단계와 코드 위치</h3>
+  <div class="steps">
+    <div class="step"><div class="no">0</div><div><h4>서버가 뜰 때 키 쌍을 만든다</h4><p>ML-KEM-768 비밀 키 · 공개 키와 <code>key_id</code>(무작위 16자리). 메모리에만 두고 파일로 쓰지 않는다. 기동 확인에서 ML-KEM 을 실제로 한 번 돌려 보고, 안 되면 서버가 뜨지 않는다.</p><div class="where"><code>backend/app/main.py:90</code> · <code>password_transport.py:84-90</code> · <code>startup_checks.py:40-53</code></div></div></div>
+    <div class="step"><div class="no">1</div><div><h4>공개 키 · challenge 받기</h4><p><code>GET /api/auth/password-key</code> — 공개 키와 일회용 challenge(32바이트 = 난수 12 + 만료 4 + HMAC-SHA256 16). 서버는 내줄 때 아무것도 기억하지 않고, 봉투를 받을 때 서명 · 만료를 확인한 뒤 쓴 challenge 만 만료까지 기억한다. 그래서 발급 횟수에 상한이 없다 — 같은 주소의 누가 많이 받아 가도 다른 사람의 로그인이 막히지 않는다.</p><div class="where"><code>auth_api.py:36</code> · <code>password_transport.py:92-101</code> · 값: <code>policy.py</code> <code>PASSWORD_CHALLENGE_TTL_SECONDS</code> · <code>PASSWORD_CHALLENGE_USED_MAX</code></div></div></div>
+    <div class="step hi"><div class="no">2</div><div><h4>브라우저 안에서 봉인</h4><p>① 공개 키로 ML-KEM-768 캡슐화 → 공유 비밀 + 캡슐 암호문(1088바이트) ② HKDF-SHA256 으로 AES 키 유도 — salt = challenge, info = <code>wiki-pwenv-v1|용도</code> ③ AES-256-GCM 으로 <code>{password}</code> 를 잠근다 — 12바이트 무작위 IV, AAD = <code>wiki-pwenv-v1|key_id|용도</code> ④ 공유 비밀을 0 으로 지운다.</p><div class="where"><code>frontend/src/lib/passwordEnvelope.ts:25-48</code> (<code>seal</code>)</div></div></div>
+    <div class="step hi"><div class="no">3</div><div><h4>봉투를 보낸다</h4><p><code>{v, key_id, challenge, kem_ct, iv, ct}</code>(모두 base64)를 <code>password_envelope</code> 필드로. 아이디처럼 비밀이 아닌 값은 봉투 밖 평문 필드로 함께. nginx · Next.js 는 봉투를 열 수 없다.</p><div class="where"><code>passwordEnvelope.ts:58-85</code> (<code>postWithPassword</code> · <code>send</code>)</div></div></div>
+    <div class="step hi"><div class="no">4</div><div><h4>서버가 연다</h4><p>버전 → <code>key_id</code> 확인(다르면 만료) → 길이 확인 → challenge 소비(맞든 틀리든 한 번 쓰면 끝) → 복원(decapsulate) → HKDF 로 같은 키 유도 → AES-GCM 복호 · 태그 확인 → JSON 의 필드 이름이 용도와 정확히 같은지. 어디서 틀렸는지는 알려 주지 않는다.</p><div class="where"><code>backend/app/password_transport.py:110-138</code> (<code>open</code>) · 부르는 곳 <code>auth_api.py:121</code>(설정) · <code>:233</code>(로그인) · <code>:338</code>(변경)</div></div></div>
+    <div class="step"><div class="no">5</div><div><h4>확인 · 저장</h4><p>꺼낸 비밀번호는 메모리에서만 쓰고, Argon2id(HMAC-SHA256 페퍼) 해시와 비교하거나 새 해시로 저장한다. 로그 · 감사 로그에 남기지 않는다.</p><div class="where"><code>backend/app/passwords.py</code> (FR-135)</div></div></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. 암호 방식</div>
+  <h2 class="t">무엇으로 잠그나</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>단계</th><th>방식</th><th>서버 구현</th><th>브라우저 구현</th></tr>
+    <tr><td class="k">키 나눠 갖기</td><td>ML-KEM-768 (FIPS 203 — 양자 컴퓨터로도 풀기 어렵게 만든 키 교환)</td><td rowspan="3"><code>cryptography</code> 50.0.2 (OpenSSL 4.0.3)</td><td><code>@noble/post-quantum</code> 0.7.1</td></tr>
+    <tr><td class="k">키 유도</td><td>HKDF-SHA256 — salt = challenge, info = 버전 · 용도</td><td rowspan="2">WebCrypto (<code>crypto.subtle</code>)</td></tr>
+    <tr><td class="k">암호화</td><td>AES-256-GCM — IV 12바이트, AAD = 버전 · key_id · 용도</td></tr>
+    <tr><td class="k">난수</td><td>challenge · key_id · IV</td><td>Python <code>secrets</code></td><td><code>crypto.getRandomValues</code></td></tr>
+  </table></div>
+  <p class="src">암호 구현은 이 두 파일에만 있다 — 검증필 암호모듈(KCMVP)로 바꿀 때 <code>password_transport.py</code> · <code>passwordEnvelope.ts</code> 만 고친다. 기동 로그 확인: <code>startup check password_transport = ML-KEM-768+HKDF-SHA256+AES-256-GCM · cryptography 50.0.2 (OpenSSL 4.0.3 …)</code> (<a href="07.%20%ED%8C%A8%ED%82%A4%EC%A7%80.md"><code>07. 패키지.md §4</code></a>).</p>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 실패하면</div>
+  <h2 class="t">두 가지로만 답한다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>응답</th><th>언제</th><th>화면</th></tr>
+    <tr><td class="k"><code>400 PASSWORD_KEY_EXPIRED</code></td><td>서버를 재기동해 <code>key_id</code> 가 바뀌었다 · challenge 가 없거나 지났다</td><td>새 키를 받아 <b>한 번만</b> 다시 보낸다 (<code>passwordEnvelope.ts:81</code>)</td></tr>
+    <tr><td class="k"><code>400 PASSWORD_ENVELOPE_INVALID</code></td><td>버전 · 길이 · base64 · 복원 · 태그 · 필드 중 하나라도 틀림 (어디인지는 말하지 않는다)</td><td>"화면을 새로 고친 뒤 다시" 안내</td></tr>
+    <tr><td class="k"><code>400 INVALID_INPUT</code></td><td>봉투 없이 평문 <code>password</code> 필드를 보냈다</td><td>— (정상 화면은 보내지 않는다)</td></tr>
+  </table></div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. 적용 범위</div>
+  <h2 class="t">봉투를 쓰는 API 는 셋</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>API</th><th>용도(purpose)</th><th>봉투 안 필드</th></tr>
+    <tr><td class="k"><code>POST /api/setup</code></td><td><code>setup</code></td><td><code>password</code></td></tr>
+    <tr><td class="k"><code>POST /api/auth/login</code></td><td><code>login</code></td><td><code>password</code></td></tr>
+    <tr><td class="k"><code>POST /api/auth/password</code></td><td><code>change</code></td><td><code>current_password</code> · <code>new_password</code></td></tr>
+    <tr><td class="k">그 밖의 모든 API · 동시 편집 WebSocket</td><td colspan="2">봉투 없음 — TLS 만 (<a href="#s2">§2</a>)</td></tr>
+  </table></div>
+  <p class="src">필드 이름은 <code>password_transport.py:44-48</code> <code>FIELDS</code>. 용도가 키와 AAD 에 묶여 있어 로그인 봉투를 비밀번호 변경에 쓸 수 없다.</p>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7">
+  <div class="eyebrow">7. 한계</div>
+  <h2 class="t">지금 성립하지 않는 것</h2>
+  <p class="sub">2026-11-20 코드 · 운영 기준. 무엇이 문제이고 어떤 상황에서 드러나는지만 적는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>한계</th><th>드러나는 상황</th><th>근거</th></tr>
+    <tr><td class="k">비밀번호 밖은 종단간이 아니다</td><td>nginx 뒤 구간이나 회사 TLS 검사 장비에서 페이지 본문 · 사용자 정보 · 세션 쿠키가 평문으로 보인다</td><td><a href="#s2">§2</a></td></tr>
+    <tr><td class="k">TLS 1.2 도 받는다</td><td>ML-KEM 을 모르는 브라우저 · 장비는 TLS 1.2 ECDHE 로 붙는다 — TLS 구간의 양자 내성이 없어진다 (봉투는 그대로)</td><td><code>s_client -tls1_2</code> → <code>ECDHE-RSA-CHACHA20-POLY1305</code>, X25519 (2026-11-20) · <code>board-ctl.sh</code> <code>ssl_protocols TLSv1.2 TLSv1.3</code></td></tr>
+    <tr><td class="k">키 쌍이 서버 한 대의 메모리에 있다</td><td>서버를 두 대 이상 띄우면 공개 키를 준 서버와 봉투를 받은 서버가 다를 때 <code>PASSWORD_KEY_EXPIRED</code> 가 난다. 재기동하면 받아 둔 키가 모두 무효</td><td><code>main.py:90</code></td></tr>
+    <tr><td class="k">challenge 를 대량으로 받아 가면 앞의 것이 밀려난다</td><td>로그인 전 경로라 누구나 부를 수 있다. 상한을 넘기도록 부르면 정상 사용자의 challenge 가 버려져 한 번 재시도한다</td><td><code>password_transport.py:96-99</code></td></tr>
+    <tr><td class="k">브라우저 ML-KEM 라이브러리 감사</td><td><code>@noble/post-quantum</code> 은 독립 감사를 받지 않았다 (0.6.1 자체 감사뿐)</td><td>패키지 README · <a href="07.%20%ED%8C%A8%ED%82%A4%EC%A7%80.md"><code>07. 패키지.md</code></a></td></tr>
+    <tr><td class="k">검증필 암호모듈(KCMVP) 여부</td><td>두 구현 모두 KCMVP 검증필인지 <b>미확인 — 확인 필요</b></td><td>—</td></tr>
+  </table></div>
+</section>
+
+<!-- 8 -->
+<section class="s" id="s8">
+  <div class="eyebrow">8. 확인 방법</div>
+  <h2 class="t">다시 해 볼 수 있는 것</h2>
+  <div class="rule"></div>
+  <pre class="cmd">cd backend && .venv-test/bin/python -m pytest -q tests/test_password_transport.py</pre>
+  <p class="src">기대 결과: 마지막 줄이 <code>N passed</code> (실패 0). 봉인 · 열기, 재전송 거부, 용도 바꿔치기 거부, 다른 키 · 만료, 평문 필드 거부를 본다.</p>
+  <pre class="cmd">/opt/homebrew/opt/openssl@4/bin/openssl s_client -connect 127.0.0.1:3300 -tls1_3 &lt;/dev/null 2&gt;/dev/null | grep "Negotiated TLS1.3 group"</pre>
+  <p class="src">기대 결과: <code>Negotiated TLS1.3 group: X25519MLKEM768</code>. macOS 기본 <code>openssl</code>(LibreSSL)은 이 줄을 찍지 않는다.</p>
+</section>
+
+</div>
+</body></html>

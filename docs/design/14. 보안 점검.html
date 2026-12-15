@@ -1,0 +1,265 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>위키 보안 점검 보고서 (2026-12-07)</title>
+<!--
+  위키(wiki-bulletin-board) 소스 코드 · 시스템 보안 점검 결과. 세로 보고서 템플릿
+  (projects-llm-report/ref/ref-report-vertical) 의 구성 · 색을 따른다.
+  외부 요청이 없다 — CDN · 외부 글꼴을 부르지 않는다 (망분리 전제).
+  모든 지적은 자체 판정이다. 근거는 각 항목의 위치(파일:줄) · 재현 절차 · 측정값으로 남긴다.
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A; --aws:#FF9900;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --crit:#7A1020; --critbg:#FBE9EC; --high:#B3261E; --highbg:#FDEDEB;
+  --mid:#B4560F; --midbg:#FDF4EA; --low:#1B5E9E; --lowbg:#EEF4FB;
+  --font:'Pretendard Variable',Pretendard,'Noto Sans KR',-apple-system,BlinkMacSystemFont,
+    system-ui,Roboto,'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.86em;background:#EEF1F5;border:1px solid #E1E6EC;border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--navy3)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:38px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600;text-decoration:none}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;padding:36px 40px 34px;margin-top:22px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:27px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.scroll{overflow-x:auto}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.sev{display:inline-block;font-size:12px;font-weight:800;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.sev.c{background:var(--critbg);color:var(--crit);border:1px solid #E7B9C1}
+.sev.h{background:var(--highbg);color:var(--high);border:1px solid #F0C3BE}
+.sev.m{background:var(--midbg);color:var(--mid);border:1px solid #F0D6B4}
+.sev.l{background:var(--lowbg);color:var(--low);border:1px solid #C6D9EC}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff}
+.stat .n{font-size:40px;font-weight:800;line-height:1}
+.stat .l{font-size:13px;color:var(--mute);margin-top:6px}
+.stat.c .n{color:var(--crit)} .stat.h .n{color:var(--high)} .stat.m .n{color:var(--mid)} .stat.l .n{color:var(--low)}
+.f{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-top:14px;background:#fff}
+.f.m{border-left:5px solid var(--mid)} .f.l{border-left:5px solid var(--low)}
+.f h4{margin:0 0 8px;font-size:16px;color:var(--navy);font-weight:800;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.f .id{font-family:var(--mono);font-size:13px;color:var(--mute)}
+.f dl{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;margin:0;font-size:14px}
+.f dt{color:var(--mute);font-weight:700}
+.f dd{margin:0;color:var(--ink2)}
+.f pre{margin:6px 0 0;background:#0F1B2B;color:#D6E3F0;border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:12.5px;overflow-x:auto;white-space:pre}
+.conf{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border:1px solid var(--okbd);border-radius:20px;padding:2px 9px}
+.conf.code{color:var(--navy3);background:#EEF4FB;border-color:#C6D9EC}
+ul.ok{margin:0;padding-left:20px;font-size:14.5px;color:var(--ink2)}
+ul.ok li{margin:4px 0}
+@media (max-width:760px){section.s{padding:26px 20px}.stats{grid-template-columns:1fr 1fr}.f dl{grid-template-columns:1fr}}
+</style></head><body><div class="doc">
+
+<header class="cover">
+  <div class="kicker">SECURITY REVIEW · 2026-12-07</div>
+  <h1>위키 보안 점검 — <em>Critical · High 없음</em>, Medium 6건 · Low 19건</h1>
+  <div class="cs">소스 코드(백엔드 · 화면 · 공동 편집 서버 · 스크립트), 운영 중인 시스템(포트 · 권한 · 헤더), 외부 패키지 알려진 취약점을 점검했다.</div>
+  <div class="kw">
+    <a href="#s1">1. 요약</a><a href="#s2">2. 범위와 방법</a><a href="#s3">3. 등급 기준</a><a href="#s4">4. Medium</a>
+    <a href="#s5">5. Low</a><a href="#s6">6. 외부 패키지</a><a href="#s7">7. 문제 없던 항목</a><a href="#s8">8. 한계</a>
+  </div>
+  <div class="meta">대상: wiki-bulletin-board 운영본 (127.0.0.1:3300, DB 버전 46) · 모든 지적은 자체 판정이며 근거(파일:줄 · 재현 절차 · 측정값)를 함께 적었다</div>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">01 · SUMMARY</div>
+  <h2 class="t">요약</h2>
+  <div class="rule"></div>
+  <div class="stats">
+    <div class="stat c"><div class="n">0</div><div class="l">Critical</div></div>
+    <div class="stat h"><div class="n">0</div><div class="l">High</div></div>
+    <div class="stat m"><div class="n">6</div><div class="l">Medium</div></div>
+    <div class="stat l"><div class="n">19</div><div class="l">Low</div></div>
+  </div>
+  <div class="kbox"><b>먼저 볼 것:</b> Medium 6건 중 3건이 공동 편집 서버(<code>collab/server.mjs</code>)에 있다. 이 서버는 연결할 때 한 번만 권한을 확인하고, 웹소켓 메시지 크기 상한이 없으며, IP 차단을 거치지 않는다 (<a href="#M1">M1</a> · <a href="#M2">M2</a> · <a href="#M3">M3</a>). 나머지는 휴지통 복구의 개인 스페이스 경계(<a href="#M4">M4</a>), 링크 미리보기를 켰을 때의 서버 멈춤(<a href="#M5">M5</a>), 데이터 폴더 권한(<a href="#M6">M6</a>)이다.</div>
+  <p style="margin-top:16px">위키 서버(nginx · Next.js · FastAPI · 동기화 서버)는 모두 127.0.0.1 에서만 듣는다. 그래서 다른 PC 에서 바로 닿는 경로는 없다. 대부분의 지적은 <b>로그인한 사용자</b> 또는 <b>이 PC 의 다른 계정</b>이 할 수 있는 일이다. 외부 패키지 알려진 취약점 29건은 모두 개발 · 빌드 도구에 있고, 운영 중인 서버는 그 패키지를 읽지 않는다 (<a href="#s6">§6</a>).</p>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">02 · SCOPE</div>
+  <h2 class="t">범위와 방법</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>영역</th><th>본 것</th><th>방법</th></tr>
+    <tr><td class="k">인증 · 세션 · 암호</td><td><code>auth_api</code> · <code>sessions</code> · <code>passwords</code> · <code>password_transport</code> · <code>users_api</code> · <code>signup_api</code> · <code>setup_token</code> · <code>cli</code> · <code>secret_store</code> · <code>file_store</code> · <code>key_backup</code> · <code>audit</code> · <code>ip_block</code> · <code>request_guard</code> · <code>deps</code></td><td>코드 경로 추적 + 판정 함수 직접 호출</td></tr>
+    <tr><td class="k">입력 · 권한 · 파일</td><td>페이지 · 댓글 · 이미지 · 파일 · 타임라인 · 가져오기/내보내기 · DB 백업 · 휴지통 · 검색 · 링크 미리보기 · 지도 · 시스템 설정 (24개 파일)</td><td>문자열로 만든 SQL 전수 확인, 재현 시험 2건</td></tr>
+    <tr><td class="k">화면 · 공동 편집 · 설정</td><td><code>frontend/src</code> 위험 패턴, <code>next.config.ts</code> · <code>proxy.ts</code>(CSP), <code>collab/server.mjs</code>, nginx 템플릿, <code>scripts/*.sh</code>, <code>conf/</code> · <code>.gitignore</code></td><td>코드 경로 추적 + 임시 서버(빈 포트)로 실측</td></tr>
+    <tr><td class="k">시스템</td><td>듣는 주소, 데이터 · 키 폴더 권한, 응답 헤더, 버전, 디스크 암호화, 방화벽</td><td><code>lsof</code> · <code>stat</code> · <code>curl -D -</code> · <code>fdesetup</code> · <code>socketfilterfw</code></td></tr>
+    <tr><td class="k">외부 패키지</td><td><code>backend/requirements*.txt</code> · <code>frontend/package-lock.json</code> · <code>collab/package-lock.json</code></td><td><code>osv-scanner</code> 2.7.0 (요청자 승인 뒤 api.osv.dev 조회)</td></tr>
+  </table></div>
+  <p class="src">운영 서버 · 운영 데이터에는 쓰지 않았다. 재현은 시험 DB · 임시 포트에서만 했다. 재현 스크립트는 작업 폴더(scratchpad)에만 있고 저장소에는 넣지 않았다.</p>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">03 · RATING</div>
+  <h2 class="t">등급 기준</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>등급</th><th>뜻</th></tr>
+    <tr><td><span class="sev c">Critical</span></td><td>로그인 없이 원격에서 서버를 장악하거나 전체 데이터를 빼낼 수 있다</td></tr>
+    <tr><td><span class="sev h">High</span></td><td>로그인한 일반 사용자가 관리자 권한 · 남의 데이터 전체를 얻거나, 로그인 없이 서비스를 멈출 수 있다</td></tr>
+    <tr><td><span class="sev m">Medium</span></td><td>권한 경계 하나가 특정 조건에서 깨지거나, 로그인한 사용자 · 같은 PC 의 다른 계정이 서비스 멈춤 · 데이터 열람을 일으킬 수 있다</td></tr>
+    <tr><td><span class="sev l">Low</span></td><td>악용 조건이 까다롭거나(서버 파일 쓰기 권한 · 관리자 필요), 영향이 작거나(정보 일부 · 시간 차이), 다른 장치가 이미 막고 있다</td></tr>
+  </table></div>
+  <p class="src">등급은 CVSS 를 그대로 계산한 값이 아니다. 사내망 · 127.0.0.1 전용 실행 · 로그인 필요 여부를 반영한 자체 판정이다.</p>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">04 · MEDIUM</div>
+  <h2 class="t">Medium — 6건</h2>
+  <div class="rule"></div>
+
+  <div class="f m" id="M1"><h4><span class="sev m">Medium</span><span class="id">M1</span>권한 회수 · 로그아웃 · 잠금 · 삭제 뒤에도 열려 있던 공동 편집 연결이 그대로 남는다 <span class="conf code">코드상 성립</span></h4><dl>
+    <dt>위치</dt><dd><code>collab/server.mjs:88-98</code> (연결할 때만 인증) · 끊는 알림을 보내는 곳은 <code>auth_api.py:365</code>(다른 기기 로그인) · <code>data_jobs.py:127</code>(스페이스 잠금) 두 곳뿐</dd>
+    <dt>문제</dt><dd>편집 화면을 열어 둔 사람은 편집 권한을 빼앗기거나, 로그아웃 · 잠금 · 삭제된 뒤에도 글자 단위 변경을 계속 보낼 수 있다. 그 변경은 함께 편집하는 사람 화면에 바로 반영되고 초안으로 저장된다. 정상 편집자가 그 상태에서 저장하면 권한 없는 사람의 내용이 정식 버전이 된다.</dd>
+    <dt>근거</dt><dd><pre>grep -n "notify_kick_sessions\|notify_kick(" backend/app/*.py   # 호출처 2곳뿐</pre>로그아웃(<code>auth_api.py:412-418</code>) · 편집 권한 회수(<code>access_api.py:94-104</code> · <code>projects_api.py:280-288</code>) · 삭제 · 초기화 · 장기 미사용 잠금에서 끊는 알림이 없다. 화면을 띄운 끝까지의 재현은 하지 않았다.</dd>
+  </dl></div>
+
+  <div class="f m" id="M2"><h4><span class="sev m">Medium</span><span class="id">M2</span>로그인하지 않은 연결도 웹소켓 메시지 하나를 100MiB 까지 서버 메모리에 받는다 <span class="conf">확인(재현함)</span></h4><dl>
+    <dt>위치</dt><dd><code>collab/server.mjs:80-87</code> (<code>websocketOptions</code> 없음) · <code>scripts/lib/nginx.conf.template:45-55</code> (프레임 상한 없음)</dd>
+    <dt>문제</dt><dd>내부 웹소켓 라이브러리(ws)의 기본 상한이 100MiB 다. 로그인 전 메시지 상한(5MiB)은 메시지를 다 받은 뒤에 검사한다. 연결을 여러 개 열면 동기화 서버 메모리가 바닥날 수 있다. 로그인한 편집자의 변경 메시지에도 크기 상한이 없다.</dd>
+    <dt>근거</dt><dd>임시 키 폴더 · 빈 포트(48311)로 동기화 서버를 띄워 쿠키 없이 보냈다. 60,000,000 바이트를 다 받은 뒤 <code>close 4205</code>, 104,857,601 바이트는 <code>close 1009 (Max payload size exceeded)</code>. 그때 프로세스 메모리(RSS) 약 248MB.</dd>
+  </dl></div>
+
+  <div class="f m" id="M3"><h4><span class="sev m">Medium</span><span class="id">M3</span>공동 편집 연결은 IP 차단을 거치지 않는다 <span class="conf">확인(재현함)</span></h4><dl>
+    <dt>위치</dt><dd><code>collab/server.mjs:31-36 · 89-94</code> · <code>backend/app/collab.py:136-147</code> · <code>ip_block.py:89-90</code></dd>
+    <dt>문제</dt><dd>동기화 서버가 FastAPI 에 연결 허가를 물을 때 브라우저 주소(<code>X-Forwarded-For</code>)를 넘기지 않는다. FastAPI 는 접속 주소를 127.0.0.1 로 보고 허용한다. 차단 목록 · 해외 주소에서도 유효한 세션 쿠키가 있으면, 일반 API 는 막혀도 페이지 편집 · 동기화는 계속된다.</dd>
+    <dt>근거</dt><dd><pre>cd backend && .venv-test/bin/python -I -c "import sys;sys.path.insert(0,'.')
+from app.ip_block import decide,State,parse_network
+st=State(on=True,geo=True,deny=[parse_network('203.0.113.0/24')]);loc=lambda ip:{'country':'US','label':'US'}
+print(decide('203.0.113.7',st,loc));print(decide('127.0.0.1',st,loc))"</pre>결과: <code>allowed=False, reason='deny'</code> / <code>allowed=True, reason='local'</code></dd>
+  </dl></div>
+
+  <div class="f m" id="M4"><h4><span class="sev m">Medium</span><span class="id">M4</span>휴지통 복구로 다른 사람의 글이 남의 개인 스페이스로 들어간다 <span class="conf">확인(재현함)</span></h4><dl>
+    <dt>위치</dt><dd><code>backend/app/trash.py:130-138</code> (돌아갈 곳 판정) · <code>trash_api.py:131-141</code> (복구 권한 검사)</dd>
+    <dt>문제</dt><dd>복구는 '지울 때의 부모가 지금 있는 스페이스' 로 되돌리는데, 권한 검사는 페이지가 기록상 속한 스페이스만 본다. lee 가 kim 의 공개 페이지 아래에 쓴 글을 지운 뒤 kim 이 그 부모를 개인 스페이스로 옮기면, lee 가 복구한 글은 kim 의 개인 스페이스로 들어간다. lee 는 자기 글을 볼 수 없게 되고(404), kim 은 그 글을 고치고 지울 수 있다. 관리자 복구도 같은 함수를 거친다.</dd>
+    <dt>근거</dt><dd>재현 시험 결과: <code>kim move P -&gt; personal: 200</code> · <code>lee restore: 200</code> · <code>lee GET C: 404</code> · <code>kim GET C: personal=True author=lee can_edit=True can_delete=True</code></dd>
+  </dl></div>
+
+  <div class="f m" id="M5"><h4><span class="sev m">Medium</span><span class="id">M5</span>링크 미리보기를 켜면, 느리게 응답하는 사이트 주소로 API 전체를 멈추게 할 수 있다 <span class="conf">확인(재현함)</span></h4><dl>
+    <dt>위치</dt><dd><code>backend/app/link_preview.py:177-201</code> · <code>system_api.py:432-440</code></dd>
+    <dt>문제</dt><dd>전체 시한은 요청을 보내기 전에만 확인하고, 본문을 읽는 동안에는 '한 번 읽기 5초' 만 적용된다. 1바이트씩 흘려 보내는 서버는 요청 하나를 사실상 무한히 붙잡는다. 사용자별 횟수 상한은 가져오기가 끝난 뒤의 기록으로 세므로 동시 요청은 모두 통과한다. API 스레드는 40개라, 로그인한 사용자 한 명이 동시에 40건을 보내면 API 가 멈춘다. <b>링크 미리보기 설정이 켜져 있을 때만</b> 열린다 (기본 꺼짐).</dd>
+    <dt>근거</dt><dd>시한을 2초로 줄이고 0.5초마다 1바이트를 보내는 로컬 서버로 시험: <code>elapsed=6.1s (설계 시한 2.0s)</code>. 스레드 수 <code>anyio … total_tokens = 40</code>.</dd>
+  </dl></div>
+
+  <div class="f m" id="M6"><h4><span class="sev m">Medium</span><span class="id">M6</span>데이터 폴더 · DB · 백업 · 로그를 이 PC 의 다른 계정도 읽을 수 있다 <span class="conf">확인(측정)</span></h4><dl>
+    <dt>위치</dt><dd><code>wiki-bulletin-board-data/</code> 와 그 아래 <code>db/wiki.sqlite3</code> · <code>uploads/</code> · <code>backups/</code> · <code>logs/app.log</code></dd>
+    <dt>문제</dt><dd>폴더 <code>drwxr-xr-x</code>, 파일 <code>-rw-r--r--</code> 이라 같은 PC 의 다른 로컬 계정이 DB(본문 · 제목 · 감사 로그 · 비밀번호 해시)와 백업을 읽을 수 있다. 이 PC 에는 사람 계정 외에 관리 도구 계정(<code>JamfManage</code>)이 있다. 비밀번호 해시는 페퍼 키(권한 700 폴더) 없이는 대입할 수 없고, 업로드 파일은 2026-12-04 부터 암호문이지만 <b>그 전 백업 속 이미지 · 본문은 평문</b>이다. 키 폴더(<code>~/.config/wiki-bulletin-board</code>)는 <code>drwx------</code> 로 맞다.</dd>
+    <dt>근거</dt><dd><pre>stat -f "%Sp %N" ../wiki-bulletin-board-data ../wiki-bulletin-board-data/db/wiki.sqlite3 …
+dscl . list /Users | grep -v "^_"   # daemon (사용자 계정) (관리 도구 계정) nobody root</pre></dd>
+  </dl></div>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">05 · LOW</div>
+  <h2 class="t">Low — 19건</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:52px">번호</th><th>무엇이 문제인가</th><th style="width:250px">위치 · 근거</th></tr>
+    <tr id="L1"><td class="k">L1</td><td>잠긴 계정 · primary-owner 대기 중은 비밀번호 해시 계산 없이 바로 답해, 없는 아이디(해시 1회분 지연)와 응답 시간이 다르다 — 실제 계정이 있는지 알 수 있다</td><td><code>auth_api.py:228-229 · 305-312</code>, <code>dummy_verify</code> 평균 23.5ms 실측</td></tr>
+    <tr id="L2"><td class="k">L2</td><td>primary-owner 는 잠기지 않고 대기만 하므로 몇 분 간격으로 시도하면 응답 패턴으로 아이디를 가려낼 수 있다. 없는 아이디의 실패 횟수는 메모리에만 있어 재기동하면 사라진다</td><td><code>auth_api.py:231-237</code> · <code>unknown_logins.py:18 · 33-41</code> (코드 경로)</td></tr>
+    <tr id="L3"><td class="k">L3</td><td>감사 로그 사슬은 처음부터 이어지는지만 본다. DB 파일에 쓸 수 있는 사람이 마지막 N줄을 지우면 검증이 통과한다</td><td><code>audit.py:148-156 · 183-188</code> (DB 쓰기 권한 필요)</td></tr>
+    <tr id="L4"><td class="k">L4</td><td>비밀값을 암호화로 옮길 때 감사 로그에 구글 지도 키의 뒤 4자를 남긴다. 감사 로그는 지울 수 없다</td><td><code>secret_store.py:146</code></td></tr>
+    <tr id="L5"><td class="k">L5</td><td>로그인 없이 부를 수 있는 비밀번호 봉투 키 발급에 횟수 제한이 없다. 1만 번 넘게 부르면 다른 사람이 받아 둔 일회용 값이 밀려나 로그인이 한 번씩 실패한다</td><td><code>password_transport.py:93-100</code> · <code>auth_api.py:39-42</code></td></tr>
+    <tr id="L6"><td class="k">L6</td><td>개인 스페이스로 옮길 때 '내가 쓴 글만' 검사가 페이지 작성자만 본다. 내 페이지의 남의 댓글 · 남이 만든 버전 · 남이 올린 첨부가 함께 숨겨진다</td><td><code>pages_api.py:417-421</code></td></tr>
+    <tr id="L7"><td class="k">L7</td><td>지도 주소 찾기의 사용자별 상한을 호출이 끝난 뒤의 기록으로 세므로 동시 요청으로 넘길 수 있다 (구글 과금 증가)</td><td><code>system_api.py:384-390</code></td></tr>
+    <tr id="L8"><td class="k">L8</td><td>관리자 가져오기는 외부 이미지 차단 · 남의 이미지 사용 검사를 거치지 않고, 파일의 아이디로 준 편집 권한을 사람마다 감사 기록으로 남기지 않는다</td><td><code>project_io.py:897-938</code> (관리자만 가능)</td></tr>
+    <tr id="L9"><td class="k">L9</td><td>링크 미리보기의 내부 주소 판정이 NAT64(<code>64:ff9b::/96</code>) · IPv4 호환 주소를 공인 주소로 본다. 사내망에 NAT64 가 있으면 내부 IPv4 에 닿을 수 있다</td><td><code>link_preview.py:104-108</code>, <code>ipaddress.ip_address('64:ff9b::7f00:1').is_global → True</code></td></tr>
+    <tr id="L10"><td class="k">L10</td><td>DB 백업 파일을 들여올 때 머리말의 scrypt 값(최대 약 4GiB 메모리)으로 키를 먼저 만든다. 출처를 모르는 파일을 들여오면 CLI 메모리가 바닥날 수 있다</td><td><code>db_backup.py:117-128</code> (웹으로는 닿지 않음)</td></tr>
+    <tr id="L11"><td class="k">L11</td><td><code>/collab\..\kick</code> 처럼 역슬래시를 쓰면 nginx 를 지나 동기화 서버의 내부 관리 경로(<code>/kick</code> · <code>/reset</code>)에 닿는다. 비밀값 검사가 남아 있어 실제로는 막힌다. 비밀값 비교가 <code>===</code> 이다</td><td><code>nginx.conf.template:45-46</code> · <code>server.mjs:182-224</code>, 임시 nginx 로 실측 <code>pathname=/kick</code></td></tr>
+    <tr id="L12"><td class="k">L12</td><td>편집 권한자가 <code>saved:N</code> 알림을 위조해 다른 편집자의 저장 기준 버전을 바꿀 수 있다 (충돌 검사 회피 · 거짓 알림)</td><td><code>server.mjs:146-151</code> · 편집 화면 <code>page.tsx:279 · 393</code></td></tr>
+    <tr id="L13"><td class="k">L13</td><td>Next.js 를 거치지 않는 세 경로(<code>/collab</code> · 가져오기 · IP 위치 업로드)에서 요청자가 보낸 <code>X-Forwarded-Host</code> 를 지우지 않는다. 브라우저는 이 머리글을 못 붙여 CSRF 로 이어지지는 않는다</td><td><code>nginx.conf.template:45-86</code></td></tr>
+    <tr id="L14"><td class="k">L14</td><td>HTTPS 실행 방식(board-ctl)에서 평문 요청을 요청의 Host 로 돌려보낸다 (307). 요청자 자신에게만 영향</td><td><code>board-ctl.sh:392</code></td></tr>
+    <tr id="L15"><td class="k">L15</td><td>화면 응답에 <code>X-Content-Type-Options</code> · <code>Referrer-Policy</code> 가 없고, HTTPS 실행 방식에 HSTS 가 없다. CSP 는 nonce + <code>strict-dynamic</code>, <code>frame-ancestors 'none'</code> 으로 양호하다</td><td><code>curl -D - http://localhost:3300/login</code> 실측, API 응답에는 <code>nosniff</code> 있음</td></tr>
+    <tr id="L16"><td class="k">L16</td><td><code>branding.env</code> 를 bash 로 <code>source</code> 해 읽는다. 이 파일을 고칠 수 있는 사람은 서버 계정 권한으로 명령을 실행할 수 있다</td><td><code>board-ctl.sh:421</code></td></tr>
+    <tr id="L17"><td class="k">L17</td><td>macOS 방화벽이 꺼져 있다. 위키는 127.0.0.1 만 들어 직접 노출은 없지만, 같은 PC 의 다른 프로그램(<code>*:33100</code> · <code>*:33101</code>)은 모든 주소에서 듣는다</td><td><code>socketfilterfw --getglobalstate</code> → disabled, <code>lsof</code></td></tr>
+    <tr id="L18"><td class="k">L18</td><td>휴지통(<code>~/.Trash</code>, 44GB)에 예전 백업이 남아 있고, 그 안의 이미지 · 본문은 평문이다</td><td><code>du -sh ~/.Trash</code></td></tr>
+    <tr id="L19"><td class="k">L19</td><td>개발 · 빌드 도구 패키지에 알려진 취약점 29건 (도구 기준 Critical 1 · High 20 포함). 운영 서버는 읽지 않아 실제 영향은 빌드 PC 에 한정된다 — <a href="#s6">§6</a></td><td><code>osv-scanner</code> 결과</td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s6">
+  <div class="eyebrow">06 · DEPENDENCIES</div>
+  <h2 class="t">외부 패키지 알려진 취약점</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>목록 파일</th><th>패키지 수</th><th>알려진 취약점</th></tr>
+    <tr><td class="k">backend/requirements.txt</td><td>24</td><td>없음</td></tr>
+    <tr><td class="k">backend/requirements-build.txt</td><td>35</td><td>없음</td></tr>
+    <tr><td class="k">collab/package-lock.json</td><td>10</td><td>없음</td></tr>
+    <tr><td class="k">frontend/package-lock.json</td><td>722</td><td>29건 — 아래 4개 패키지</td></tr>
+  </table></div>
+  <h3>frontend 의 29건 — 모두 개발 · 빌드 도구</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>패키지 · 버전</th><th>건수 (도구가 매긴 등급)</th><th>누가 쓰나 (<code>npm ls</code>)</th><th>운영 영향</th></tr>
+    <tr><td class="k">cross-spawn 7.0.6</td><td>3 (Critical 1 · High 2) — Windows 배치 파일 실행 시 명령 주입</td><td>eslint</td><td>없음 — 코드 검사 때만, Windows 한정</td></tr>
+    <tr><td class="k">tar 7.5.23</td><td>20 (High 19 · Moderate 1) — 압축 풀기 경로 탈출 · DoS</td><td>license-checker → npm 라이브러리</td><td>없음 — 라이선스 목록 만들 때만</td></tr>
+    <tr><td class="k">glob 13.0.7 · 14.0.6</td><td>2 (Moderate)</td><td>license-checker · PWA 빌드(serwist)</td><td>없음 — 빌드 때만</td></tr>
+    <tr><td class="k">minimatch 10.2.6 · 11.0.9</td><td>3 (Moderate 2 · Low 1)</td><td>eslint 플러그인 · 위 도구들</td><td>없음 — 빌드 · 검사 때만</td></tr>
+  </table></div>
+  <p class="src">재현: <code>osv-scanner scan -L backend/requirements.txt -L backend/requirements-build.txt -L frontend/package-lock.json -L collab/package-lock.json</code>. 4개 패키지 모두 <code>package-lock.json</code> 에 <code>"dev": true</code> 로 표시되어 운영 서버가 읽지 않는다. 취약점 상세: <a href="https://osv.dev/vulnerability/GHSA-ghv9-86vm-4v8m" target="_blank" rel="noopener noreferrer">GHSA-ghv9-86vm-4v8m</a> 등 (OSV 데이터베이스). 조회 2026-12-07.</p>
+</section>
+
+<section class="s" id="s7">
+  <div class="eyebrow">07 · PASSED</div>
+  <h2 class="t">점검했지만 문제 없던 항목</h2>
+  <div class="rule"></div>
+  <ul class="ok">
+    <li><b>SQL 인젝션</b> — 문자열로 만든 SQL 을 전부 확인했다. 이어 붙이는 것은 상수 조각 · <code>?</code> 자리표시자 목록뿐이고 사용자 값은 모두 바인딩으로 들어간다. 전문 검색 질의는 큰따옴표를 두 번 써서 문법을 막는다.</li>
+    <li><b>경로 조작</b> — 업로드 · 복제 · 가져오기의 디스크 이름은 서버 난수다. zip 은 디스크에 풀지 않고, 폴더 업로드 · 백업 복원 · 백업 경로는 <code>..</code> · 절대 경로 · 링크 탈출을 거절한다.</li>
+    <li><b>파일 종류 위장</b> — 이미지는 pillow 로 판정하고 SVG 를 받지 않는다. 문서는 내용과 확장자가 맞아야 하고 매크로 문서는 거절한다. <code>/api</code> 응답에 <code>nosniff</code> + <code>sandbox</code> CSP.</li>
+    <li><b>SSRF</b> — DNS 로 얻은 IP 로 직접 접속(재바인딩 차단), 리다이렉트마다 다시 확인, 포트 80 · 443 만 (<a href="#L9">L9</a> 의 특수 대역은 예외).</li>
+    <li><b>객체 권한</b> — 페이지 · 버전 · 댓글 · 이미지 · 파일 · 다운로드 표 · 타임라인 · 휴지통 · 내보내기 작업 · 검색의 개인 · 잠김 · 삭제 판정 (<a href="#M4">M4</a> 제외).</li>
+    <li><b>CSRF</b> — 쿠키 <code>SameSite=Strict</code>, 모든 쓰기 요청에 출처(Origin) 검사.</li>
+    <li><b>세션</b> — 로그인 · 비밀번호 변경마다 새 ID, 변경 · 초기화 · 삭제 때 모든 세션 끊기, DB 에는 SHA-256 만.</li>
+    <li><b>비밀번호 변경 강제</b> — 강제 상태에서 쓸 수 있는 API 가 정해진 몇 개뿐이고 공동 편집도 거절한다.</li>
+    <li><b>역할 상승</b> — 역할을 바꾸는 API 가 없고, 계정 생성 역할은 <code>owner</code> · <code>member</code> 로 제한된다.</li>
+    <li><b>암호 사용</b> — 봉투 · 비밀값 · 파일 모두 AES-GCM 무작위 논스, HKDF 로 용도별 키 분리, 키 백업은 scrypt 2^17. 내부 API 비밀값 비교는 <code>hmac.compare_digest</code>.</li>
+    <li><b>X-Forwarded-For</b> — nginx 가 모든 경로에서 <code>$remote_addr</code> 로 덮어쓰고 뒤 서버는 127.0.0.1 만 들어 위조할 수 없다.</li>
+    <li><b>화면 XSS</b> — <code>dangerouslySetInnerHTML</code> · <code>innerHTML</code> · <code>eval</code> · <code>postMessage</code> 를 쓰지 않는다. 링크는 화면 · 서버 모두 http · https · 내부 경로만 허용한다. 로그인 뒤 이동 주소는 같은 출처만.</li>
+    <li><b>CSP</b> — 화면은 nonce + <code>strict-dynamic</code>, <code>unsafe-eval</code> 없음, <code>object-src 'none'</code> · <code>base-uri 'none'</code> · <code>frame-ancestors 'none'</code> (실측).</li>
+    <li><b>영구 리다이렉트</b> — 301 · 308 을 쓰지 않는다 (302 · 307 만).</li>
+    <li><b>비밀값 · 저장소</b> — <code>conf/*</code> 는 저장소에서 빠지고 <code>*.example</code> 만 들어간다. 스크립트는 비밀값을 명령행 인자로 넘기지 않는다. 키 폴더 권한 700.</li>
+    <li><b>시스템</b> — 위키 서버 4개 모두 127.0.0.1 에서만 듣는다. FileVault(디스크 암호화) 켜짐. 응답 <code>Server</code> 머리글에 nginx 버전이 없다.</li>
+  </ul>
+</section>
+
+<section class="s" id="s8">
+  <div class="eyebrow">08 · LIMITS</div>
+  <h2 class="t">한계와 알릴 것</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>항목</th><th>내용</th></tr>
+    <tr><td class="k">승인 전 외부 조회 1건</td><td>점검 중 화면 · 설정 담당 분석이 지시와 달리 <code>npm audit --omit=dev</code> 를 실행했다. <code>frontend</code> · <code>collab</code> 의 패키지 이름 · 버전 목록이 npm 레지스트리로 나갔다. 소스 코드 · 데이터는 나가지 않았다. 결과는 "운영 패키지 취약점 0건" 이었다.</td></tr>
+    <tr><td class="k">하지 않은 것</td><td>침투 시험(실제 공격 대입), 운영체제 · Python 3.12.16 · Node v26.13.1 · nginx 1.31.8 · Next.js 16.4.6 의 지원 종료 · 보안 패치 상태 확인(미확인 — 확인 필요), 화면 컴포넌트 전수 검토(위험 패턴 검색만), Tiptap 확장의 <code>renderHTML</code> 세부, <code>.bat</code> 스크립트</td></tr>
+    <tr><td class="k">끝까지 재현하지 않은 것</td><td><a href="#M1">M1</a> 은 코드 경로로 판정했다 (화면 두 개를 띄운 재현 없음).</td></tr>
+    <tr><td class="k">근거의 성격</td><td>모든 지적은 자체 판정이다. 외부 권위 자료로 확인한 것은 <a href="#s6">§6</a> 의 패키지 취약점(OSV)뿐이다.</td></tr>
+  </table></div>
+</section>
+
+</div></body></html>

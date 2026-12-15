@@ -1,0 +1,249 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #172b4d;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-pretendard), "Pretendard Variable", Pretendard, -apple-system,
+    BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Segoe UI", "Apple SD Gothic Neo",
+    "Noto Sans KR", "Malgun Gothic", sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* 회사 이름 글자 (FR-164) — conf/branding.env 의 WIKI_BRAND_FONT. 없거나 못 읽으면 기본 글꼴 (lib/branding.ts) */
+/* 굵기는 보통 — 글꼴 파일이 한 굵기뿐이라 굵게를 주면 브라우저가 억지로 더 굵게 그린다 */
+/* 높이 — 회사 글꼴은 글자가 기본 글꼴보다 낮게 앉는다. 두 글꼴을 재서 맞춘 값(--brand-shift)만큼 옮긴다 (lib/branding.ts) */
+.brand-name { font-family: "WikiBrand", var(--font-sans); font-weight: 400; font-synthesis: none; position: relative; top: var(--brand-shift, 0); }
+
+/* 본문 서식 (보기 · 편집 공통) */
+/* keep-all: 한글을 단어 단위로 줄바꿈. 너무 긴 낱말 · 주소만 overflow-wrap 으로 끊는다 */
+.wiki-content { line-height: 1.8; color: #1e293b; font-size: 16px; word-break: keep-all; overflow-wrap: anywhere; }
+/* 문단 간격 — 본문과 블록(메모 · 인용 · 표 칸 · 목록) 안쪽 모두 */
+.wiki-content > * + * { margin-top: 1.1em; }
+.wiki-content :is(blockquote, .wiki-callout, td, th, li) > * + * { margin-top: 0.6em; }
+.wiki-content li + li { margin-top: 0.4em; }
+/* 제목 바로 뒤는 제목에 붙여 읽히게 한다 (아래 제목 규칙이 제목끼리는 다시 정한다) */
+.wiki-content :is(h1, h2, h3) + * { margin-top: 0.6em; }
+.wiki-content :is(h1, h2, h3) { color: #0f172a; font-weight: 700; line-height: 1.35; letter-spacing: -0.02em; }
+.wiki-content h1 { font-size: 1.625rem; margin-top: 2.1em; }
+.wiki-content h2 { font-size: 1.375rem; margin-top: 2em; }
+.wiki-content h3 { font-size: 1.125rem; margin-top: 1.7em; }
+.wiki-content > :first-child { margin-top: 0; }
+.wiki-content ul { list-style: disc; padding-left: 1.5em; }
+.wiki-content ol { list-style: decimal; padding-left: 1.5em; }
+.wiki-content { --list-marker: #475569; } /* 목록 글머리표 · 번호 색 */
+.wiki-content li::marker { color: var(--list-marker); }
+.wiki-content li > p { margin: 0; }
+.wiki-content blockquote { border-left: 3px solid #cbd5e1; padding: 0.15em 0 0.15em 1.1em; color: #475569; }
+/* 메모 블록 (FR-151) — 색은 블록의 style 변수로 온다 (lib/callout.ts). 내보내기 짝: CALLOUT_CSS */
+.wiki-callout { margin: 1em 0; padding: .75em 1em; border-left: 4px solid var(--callout-line); border-radius: 4px; background: var(--callout-bg); }
+.wiki-callout::before { content: attr(data-label); display: block; margin-bottom: .25em; font-size: .875em; font-weight: 700; color: var(--callout-text); }
+.wiki-callout > :first-child { margin-top: 0; }
+.wiki-callout > :last-child { margin-bottom: 0; }
+.wiki-content a { color: #0052cc; text-decoration: underline; text-decoration-color: rgb(0 82 204 / 0.35); text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }  /* 띄어쓰기 없는 긴 주소도 그 줄에서 시작해 줄바꿈 */
+/* 코드 — 고정폭 글꼴 (설치된 것 중 앞에서부터. 외부 글꼴은 부르지 않는다) */
+.wiki-content code, .wiki-content pre {
+  font-family: ui-monospace, "D2Coding", "Cascadia Code", "JetBrains Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+}
+/* 인라인 코드 — 글줄 안에서 테두리로 구분 */
+.wiki-content code {
+  background: #f1f5f9; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 4px;
+  padding: 0.05em 0.35em; font-size: 0.875em;
+}
+/* 코드 블록 — 코드 편집기 모양: 어두운 바탕 + 위 머리띠(창 점 3개 · '코드'). 줄은 바꾸지 않고 가로로 스크롤 */
+.wiki-content pre {
+  position: relative; margin: 1em 0; padding: 2.5rem 1.25rem 1rem;
+  background: #0f172a; color: #e2e8f0; caret-color: #e2e8f0;
+  border: 1px solid #1e293b; border-radius: 8px; box-shadow: 0 1px 3px rgb(15 23 42 / 0.15);
+  font-size: 13px; line-height: 1.65; tab-size: 4; white-space: pre; overflow-x: auto;
+}
+.wiki-content pre::before {
+  content: "코드"; position: absolute; top: 0; left: 0; right: 0; height: 1.75rem; padding-left: 3.75rem;
+  font: 600 11px/1.75rem var(--font-sans, sans-serif); letter-spacing: 0.04em; color: #94a3b8;
+  background-color: #1e293b; border-bottom: 1px solid #334155; border-radius: 7px 7px 0 0;
+  background-image:
+    radial-gradient(circle at 14px 50%, #f87171 4px, transparent 4.5px),
+    radial-gradient(circle at 29px 50%, #fbbf24 4px, transparent 4.5px),
+    radial-gradient(circle at 44px 50%, #34d399 4px, transparent 4.5px);
+  pointer-events: none; user-select: none;
+}
+html[lang="en"] .wiki-content pre::before { content: "Code"; } /* 영어 화면 (다국어) */
+.wiki-content pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; white-space: inherit; }
+.wiki-content pre ::selection { background: #334155; }
+.wiki-content mark { border-radius: 3px; padding: 0.05em 0.15em; color: inherit; }
+.wiki-content hr { border: 0; border-top: 1px solid #e2e8f0; margin: 2.2em 0; }
+.wiki-content img { max-width: 100%; height: auto; border-radius: 6px; }
+.wiki-content img.ProseMirror-selectednode { outline: 2px solid #0052cc; }
+/* 이미지 + 아래 설명글 (FR-143). 노드 선택 표시는 바깥 figure 에 붙는다 */
+/* 이미지는 기본 가운데. 고른 정렬은 data-align (FR-154). 폭은 아래 fit-content */
+.wiki-content figure.wiki-figure { margin: 1.4em auto; }
+.wiki-content figure.wiki-figure[data-align="left"] { margin-left: 0; margin-right: auto; }
+.wiki-content figure.wiki-figure[data-align="right"] { margin-left: auto; margin-right: 0; }
+.wiki-content figure.wiki-figure.ProseMirror-selectednode img { outline: 2px solid #0052cc; }
+/* 보기 화면은 고를 수 없다 — 편집기가 첫 블록을 선택해 둔 표시가 보이지 않게 한다 */
+.wiki-content[contenteditable="false"] .ProseMirror-selectednode,
+.wiki-content[contenteditable="false"] figure.wiki-figure.ProseMirror-selectednode img { outline: none; }
+.wiki-content figure.wiki-figure figcaption { margin-top: 0.375rem; font-size: 0.8125rem; line-height: 1.5; color: #334155; text-align: center; }
+/* 편집 화면: 설명글을 누르면 입력란이 된다 */
+.wiki-content[contenteditable="true"] figure.wiki-figure figcaption { cursor: text; }
+/* 편집 화면: 이미지를 고르면 바로 아래에 보이는 설명 입력란.
+   글씨 크기 · 색 · 위치를 figcaption 과 같게 두어 보이는 그대로 고친다. 상자 대신 연필 + 밑줄로 가볍게 */
+.wiki-content figure.wiki-figure { width: fit-content; max-width: 100%; }
+/* 외부 이미지가 꺼져 있을 때의 자리표시 (FR-150-1) */
+.wiki-content figure.wiki-image-blocked img { display: none; }
+.wiki-content figure.wiki-image-blocked::before { content: "외부 이미지 차단됨"; display: block; min-width: 12rem; padding: 1.25rem 1.5rem; border: 1px dashed #cbd5e1; border-radius: 6px; background: #f8fafc; color: #64748b; font-size: 0.875rem; text-align: center; }
+/* 영어 화면 — CSS 글자는 문구 파일을 못 읽어 <html lang> 으로 고른다 (다국어). 문구는 messages/en/settings.json 의 표기와 같게 */
+html[lang="en"] .wiki-content figure.wiki-image-blocked::before { content: "External image blocked"; }
+/* 못 불러온 이미지 — 삭제된 파일(410, FR-167) 등. captionedImage.ts 가 붙인다. 문구는 messages 의 pages.files.missingImage 와 같게 */
+.wiki-content figure.wiki-image-missing img { display: none; }
+.wiki-content figure.wiki-image-missing::before { content: "삭제되었거나 볼 수 없는 파일"; display: block; min-width: 12rem; padding: 1.25rem 1.5rem; border: 1px dashed #cbd5e1; border-radius: 6px; background: #f8fafc; color: #64748b; font-size: 0.875rem; text-align: center; }
+html[lang="en"] .wiki-content figure.wiki-image-missing::before { content: "Deleted or unavailable file"; }
+/* 이미지 나란히 (imageRow). 간격은 imageRow.ts ROW_GAP 과 같게. 폭이 모자라면 다음 줄로 */
+.wiki-content .wiki-image-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px; margin: 1.4em 0; }
+.wiki-content .wiki-image-row > figure.wiki-figure { margin: 0; flex: 0 1 auto; min-width: 0; }
+/* 설명 글 · 입력란은 figure 폭(= 이미지 폭)을 넓히지 않고 따라만 간다: width 0 은 폭 계산에서 빠지고, min-width 100% 로 다시 채운다 */
+.wiki-content figure.wiki-figure figcaption,
+.wiki-content .wiki-caption-edit { width: 0; min-width: 100%; }
+/* 입력란 위 여백(0.25rem)만큼 줄여, 글자가 설명 글(figcaption margin-top 0.375rem)과 같은 높이에 온다 */
+.wiki-content .wiki-caption-edit { margin-top: 0.125rem; }
+.wiki-content .wiki-caption-edit[hidden] { display: none; }
+.wiki-content .wiki-caption-input {
+  /* 좌우 여백을 같게 — 아이콘은 왼쪽 배경일 뿐, 가운데 정렬 글자가 설명 글과 같은 자리에 온다 */
+  display: block; width: 100%; padding: 0.25rem 1.5rem;
+  font: inherit; font-size: 0.8125rem; line-height: 1.5; color: #334155; text-align: center;
+  border: 0; border-bottom: 1px dashed #cbd5e1; border-radius: 0; background: transparent no-repeat 0.25rem 50% / 14px 14px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E");
+  outline: none; transition: border-color 0.15s, background-color 0.15s;
+}
+.wiki-content .wiki-caption-input::placeholder { color: #94a3b8; font-style: italic; }
+.wiki-content .wiki-caption-input:hover { border-bottom-color: #94a3b8; background-color: #f8fafc; }
+.wiki-content .wiki-caption-input:focus {
+  color: #1e293b; border-bottom: 2px solid #0052cc; padding-bottom: calc(0.25rem - 1px); background-color: #f0f6ff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230052cc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E");
+}
+.wiki-content .wiki-caption-hint { display: none; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; margin-top: 0.25rem; font-size: 0.75rem; color: #94a3b8; }
+.wiki-content .wiki-caption-edit:focus-within .wiki-caption-hint { display: flex; }
+/* 이미지 크기 조절 손잡이 (Tiptap ResizableNodeView 는 손잡이에 모양을 주지 않는다). 좌우 가장자리를 끌면 가로가 바뀌고 세로는 비율대로 */
+.wiki-content [data-resize-handle] { width: 10px; cursor: ew-resize; z-index: 1; }
+.wiki-content [data-resize-handle]::after {
+  content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 36px; margin-top: -18px;
+  border-radius: 2px; background: #0052cc; opacity: 0; transition: opacity 0.15s;
+}
+/* 손잡이는 이미지 바깥 좌우에 둔다 (선이 사진을 가리지 않게). Tiptap 이 인라인으로 left:0 / right:0 을 주므로 !important.
+   편집 영역 좌우 여백(px-10 = 40px) 안에 들어가 잘리지 않는다 */
+.wiki-content [data-resize-handle="left"] { left: -14px !important; }
+.wiki-content [data-resize-handle="right"] { right: -14px !important; }
+.wiki-content *:hover > [data-resize-handle]::after,
+.wiki-content .ProseMirror-selectednode [data-resize-handle]::after,
+.wiki-content [data-resize-handle]:active::after { opacity: 0.85; }
+.wiki-content .child-pages ul { margin-top: 0.25em; }
+.wiki-content .child-pages li { margin: 0; }
+.wiki-content table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 0.9375rem; line-height: 1.65; }
+.wiki-content th, .wiki-content td { border: 1px solid #e2e8f0; padding: 0.65em 0.9em; vertical-align: top; }
+.wiki-content th { background: #f8fafc; color: #334155; font-weight: 600; text-align: left; }
+.wiki-content .selectedCell { background: #deebff; }
+/* 표 열 너비 조절. 넓힌 표는 본문을 밀지 않고 표 안에서 가로로 스크롤한다 */
+/* padding 1px: 겹친 테두리 때문에 표가 칸 합계보다 1px 넓다 — 이 1px 로 가로 스크롤이 생기지 않게 한다 */
+.wiki-content .tableWrapper { overflow-x: auto; max-width: 100%; padding-right: 1px; }
+.wiki-content[contenteditable="true"] th, .wiki-content[contenteditable="true"] td { position: relative; }
+/* 표 크기 조절 (lib/tableResize.ts). 오른쪽 여백에 표 전체 크기 바를 둔다 */
+/* 바 자리(16px)는 본문 좌우 여백으로 내어, 표 폭이 보기 화면과 같게 한다 */
+.wiki-content[contenteditable="true"] .tableWrapper { position: relative; padding-right: 17px; margin-right: -16px; max-width: calc(100% + 16px); }
+.wiki-content .table-size-bar { position: absolute; top: 0; width: 8px; border-radius: 3px; background: #94a3b8; opacity: 0; cursor: ew-resize; z-index: 20; transition: opacity 0.15s, background-color 0.15s; }
+.wiki-content .tableWrapper:hover .table-size-bar { opacity: 0.7; }
+.wiki-content .tableWrapper .table-size-bar:hover, .wiki-content .tableWrapper .table-size-bar.is-dragging { opacity: 1; background: #0052cc; }
+/* 칸 경계 표시선 — 마우스 입력을 가로채지 않는다 */
+.wiki-content .table-col-guide { position: absolute; top: 0; width: 3px; border-radius: 2px; background: #0052cc; pointer-events: none; z-index: 19; }
+.wiki-content .table-col-guide[hidden] { display: none; }
+.wiki-content .table-col-guide::after { content: attr(data-label); position: absolute; top: 2px; right: 5px; padding: 0 4px; border-radius: 3px; background: #0052cc; color: #fff; font-size: 11px; line-height: 16px; white-space: nowrap; }
+.wiki-content[data-table-edge], .wiki-content[data-table-edge] *, .wiki-content[data-table-resizing], .wiki-content[data-table-resizing] * { cursor: col-resize; }
+.wiki-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #a5adba; float: left; height: 0; pointer-events: none; }
+
+/* 팝업이 열려 있는 동안 뒤 배경이 스크롤되지 않는다 (components/Modal.tsx) */
+html.pop-open,
+html.pop-open body {
+  overflow: hidden;
+}
+
+/* 셀렉트 화살표 — 브라우저 기본 화살표는 오른쪽 끝에 붙는다. 기본 모양을 끄고 같은 모양의 화살표를 안쪽(오른쪽 0.75rem)에 그린다.
+   레이어 밖에 두어 Tailwind 의 px-* 보다 오른쪽 여백이 이긴다 (화살표 자리를 글자가 덮지 않게) */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 0.75rem;
+  padding-right: 2.25rem;
+}
+select:disabled { opacity: 0.6; }
+
+/* 링크 미리보기 카드 (FR-144) — 본문 링크의 밑줄 · 색을 받지 않는다 */
+.wiki-content a.link-card,
+.wiki-content a.link-card * { text-decoration: none; }
+.wiki-content a.link-card { color: inherit; }
+
+/* 인라인 링크 (FR-144-1) — 본문 링크의 밑줄을 받지 않는다 */
+.wiki-content a.link-inline,
+.wiki-content a.link-inline * { text-decoration: none; }
+/* 목록 항목 안의 카드 — 항목 글줄 바로 아래에 붙인다 */
+.wiki-content li [data-link-card] .link-card { margin-top: 0.25rem; margin-bottom: 0.25rem; }
+/* 빈 항목에 카드만 있으면 카드를 글머리표 줄에 올린다 — li.li-card-only 는 LinkCardBlock 의 꾸밈 표시 (편집 · 보기 모두).
+   빈 글줄은 화면에서만 숨긴다 (본문에는 남는다 — 목록 항목은 글줄로 시작해야 한다).
+   기본 글머리표는 카드(가로 배치)의 아래 끝 줄에 붙으므로, 그 항목만 글머리표를 카드 위쪽에 직접 그린다 */
+.wiki-content li.li-card-only { position: relative; }
+.wiki-content li.li-card-only > p:first-child { display: none; }
+.wiki-content li.li-card-only .link-card { margin-top: 0; }
+.wiki-content li.li-card-only::marker { content: ""; }
+.wiki-content ul > li.li-card-only::before {
+  content: ""; position: absolute; left: -0.95em; top: 0.75em;
+  width: 0.36em; height: 0.36em; border-radius: 9999px; background: var(--list-marker);
+}
+.wiki-content ol > li.li-card-only::before {
+  content: counter(list-item) "."; position: absolute; right: calc(100% + 0.45em); top: 0.3em; line-height: 1.5;
+  white-space: nowrap; color: var(--list-marker);
+}
+
+/* 검색 결과에서 들어온 페이지의 찾은 곳 (FR-163, components/FindInPage.tsx) — 본문 DOM 을 바꾸지 않는 브라우저 칠하기 */
+::highlight(wiki-search-hit) {
+  background-color: #fef08a;
+}
+::highlight(wiki-search-current) {
+  background-color: #fb923c;
+  color: #111827;
+}
+
+/* 함께 편집하는 사람의 커서 · 이름표 (@tiptap/extension-collaboration-caret 기본 그리기).
+   스타일이 없으면 이름표(div)가 줄 전체 폭의 띠로 그려져 글자 사이를 갈랐다 (2026-12-11 검증에서 발견).
+   색은 확장이 사용자 색으로 인라인에 넣는다 (커서 테두리 · 이름표 배경, 동기화 서버 peerColor) */
+.collaboration-carets__caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 1px solid;
+  border-right: 1px solid;
+  word-break: normal;
+  pointer-events: none;
+}
+.collaboration-carets__label {
+  position: absolute;
+  top: -1.4em;
+  left: -1px;
+  padding: 0.1rem 0.3rem;
+  border-radius: 3px 3px 3px 0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: normal;
+  white-space: nowrap;
+  user-select: none;
+}

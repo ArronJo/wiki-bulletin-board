@@ -1,0 +1,282 @@
+{
+  "edit": {
+    "sessionEnded": "Your session has ended. Your changes are kept in the shared draft. Sign in again, then reopen the editor.",
+    "uploadFailed": "Could not upload the image.",
+    "loadFailed": "Could not load the page.",
+    "imageTypesOnly": "Only PNG, JPEG, GIF, and WebP images can be added.",
+    "bodyLabel": "Body",
+    "draftReset": "The draft for this page was just discarded or reverted. Reopening the editor.",
+    "droppedImages": "Saved without {count, plural, one {# image} other {# images}} that could not be saved (no address).",
+    "versionConflict": "Someone else just saved. Save again to create a new version from what is on your screen.",
+    "saveFailed": "Could not save.",
+    "discardFailed": "Could not discard the draft.",
+    "mapMoved": "The map has moved. Select the map again and update it.",
+    "noPermission": "You do not have permission to edit this page.",
+    "deniedWithReason": "{reason} Your changes are kept in the shared draft.",
+    "collabDenied": "The collaborative editing server refused the connection. Your edit permission may have changed or your session may have ended. Sign in again and reopen the page.",
+    "sessionWarning": "Your session ends in {minutes, plural, one {# minute} other {# minutes}}. Save now, then sign in again.",
+    "titleLabel": "Title",
+    "titleRequired": "Enter a title.",
+    "statusConnected": "Connected for co-editing",
+    "statusConnecting": "Connecting…",
+    "statusDisconnected": "Disconnected — reconnecting",
+    "peers": "· Also editing: {names}",
+    "mdImported": "Imported the contents of “{file}”. It has not been saved yet — review and edit it, then save. If you leave without saving, the page stays empty.",
+    "closeNotice": "Close notice",
+    "closeError": "Close error",
+    "uploading": "Uploading images… ({count})",
+    "draftHint": "Your edits go straight into the shared draft. A version is created only when you click “Save”.",
+    "discardDraft": "Discard draft",
+    "leave": "Leave",
+    "discardTitle": "Discard the unsaved shared draft?",
+    "discardBody": "Unsaved changes from everyone editing together will be lost, and the page will return to the last saved version."
+  },
+  "saveNotice": {
+    "titleSaving": "Another editor is saving",
+    "titleDone": "Another editor saved",
+    "titleFailed": "Another editor’s save did not finish",
+    "saving": "<b>{name}</b> clicked Save. Everything written together so far will be saved as a new version. Input is locked while saving.",
+    "done": "<b>{name}</b> saved everything written together so far as <b>v{version}</b>. Your changes are included. If you keep writing, it becomes an unsaved draft again.",
+    "failed": "<b>{name}</b>’s save {reason, select, disconnected {may not have finished because the connection was lost} other {failed}}. Your changes are still in the shared draft. Check the version history to see whether it was saved.",
+    "timeout": "No save result from <b>{name}</b> for {seconds} seconds. Your changes are still in the shared draft. Check the version history to see whether it was saved.",
+    "at": "Notified at {time} · You can type again after closing this notice.",
+    "closeAndContinue": "Close and keep writing"
+  },
+  "toolbar": {
+    "format": "Formatting",
+    "blockType": "Paragraph style",
+    "paragraph": "Normal text",
+    "heading1": "Heading 1",
+    "heading2": "Heading 2",
+    "heading3": "Heading 3",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "strike": "Strikethrough",
+    "fontSize": "Font size",
+    "defaultSize": "Default size",
+    "textColor": "Text color",
+    "highlight": "Highlight",
+    "resetColor": "Default",
+    "swatch": "{menu}: {color}",
+    "alignLeft": "Align left",
+    "alignCenter": "Align center",
+    "alignRight": "Align right",
+    "bulletList": "Bulleted list",
+    "orderedList": "Numbered list",
+    "quote": "Quote",
+    "callout": "Insert callout (info · important · warning · danger · tip)",
+    "inlineCode": "Inline code",
+    "codeBlock": "Code block",
+    "link": "Link",
+    "image": "Image (added next to the selected image · Enter for a new row)",
+    "externalImage": "External image (link by address)",
+    "table": "Insert table",
+    "horizontalRule": "Divider",
+    "childPages": "Insert child page list",
+    "childPagesShort": "Child list",
+    "undo": "Undo",
+    "redo": "Redo"
+  },
+  "imageBar": {
+    "label": "Image border",
+    "border": "Border",
+    "none": "No border",
+    "noneShort": "None",
+    "colorBorder": "{color} border",
+    "width": "Border width {label} ({px}px)",
+    "alignLeft": "Align image left",
+    "alignCenter": "Center image",
+    "alignRight": "Align image right",
+    "left": "Left",
+    "center": "Center",
+    "right": "Right"
+  },
+  "calloutBar": {
+    "label": "Callout",
+    "changeTo": "Change to {kind} callout",
+    "remove": "Remove callout (keeps the content)",
+    "removeShort": "Remove callout"
+  },
+  "tableBar": {
+    "label": "Table",
+    "rowAbove": "Add row above",
+    "rowAboveShort": "Row above",
+    "rowBelow": "Add row below",
+    "rowBelowShort": "Row below",
+    "colLeft": "Add column to the left",
+    "colLeftShort": "Column left",
+    "colRight": "Add column to the right",
+    "colRightShort": "Column right",
+    "deleteRow": "Delete this row",
+    "deleteRowShort": "Delete row",
+    "deleteCol": "Delete this column",
+    "deleteColShort": "Delete column",
+    "merge": "Merge selected cells",
+    "mergeHint": "Merge cells — drag to select several cells",
+    "mergeShort": "Merge cells",
+    "split": "Split merged cell",
+    "splitHint": "Split cell — place the cursor in a merged cell",
+    "splitShort": "Split cell",
+    "header": "Toggle header for selected cells (drag to select several)",
+    "headerShort": "Header",
+    "deleteTable": "Delete table"
+  },
+  "colors": {
+    "red": "Red",
+    "orange": "Orange",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "gray": "Gray",
+    "yellow": "Yellow",
+    "pink": "Pink",
+    "black": "Black"
+  },
+  "fontSizes": {
+    "small": "Small",
+    "large": "Large",
+    "larger": "Larger",
+    "huge": "Huge"
+  },
+  "borderWidths": {
+    "thin": "Thin",
+    "medium": "Medium",
+    "thick": "Thick"
+  },
+  "callout": {
+    "kinds": {
+      "info": "Info",
+      "important": "Important",
+      "warning": "Warning",
+      "danger": "Danger",
+      "tip": "Tip"
+    }
+  },
+  "linkDialog": {
+    "title": "Link",
+    "tabUrl": "URL",
+    "tabPage": "Wiki page",
+    "urlOnly": "Only http:// or https:// addresses can be added.",
+    "asCard": "Insert as preview card",
+    "asCardHint": "Shows the site’s title, description, and main image as a card. The server visits the address to fetch them.",
+    "remove": "Remove link",
+    "apply": "Apply",
+    "searchPlaceholder": "Search by title",
+    "searchLabel": "Search page titles",
+    "noMatches": "No matching pages."
+  },
+  "linkMenu": {
+    "label": "Link display",
+    "url": "URL",
+    "urlHint": "Show the address as is",
+    "inline": "Inline",
+    "inlineHint": "Site title within the line",
+    "card": "Card",
+    "cardHint": "Title · description · main image",
+    "open": "Open"
+  },
+  "linkCard": {
+    "loading": "Loading preview…"
+  },
+  "externalImage": {
+    "title": "Insert external image",
+    "invalidUrl": "Only public https:// image addresses can be added. IP addresses and internal addresses are not allowed.",
+    "urlLabel": "Image address",
+    "altPlaceholder": "Image description (optional)",
+    "altLabel": "Image description",
+    "previewAlt": "Preview",
+    "loadFailed": "Could not load the image. Check that the address points to an image file and that the site allows embedding.",
+    "note": "The file is linked, not copied. Readers’ browsers connect to that site directly, and if the original changes or is deleted, it changes or disappears in the wiki too.",
+    "insert": "Insert",
+    "preview": "Preview"
+  },
+  "find": {
+    "position": "{current} of {total}",
+    "prev": "Previous match",
+    "prevShort": "Previous",
+    "next": "Next match",
+    "nextShort": "Next",
+    "close": "Close find"
+  },
+  "childPages": {
+    "title": "Child pages",
+    "empty": "No child pages."
+  },
+  "pageWidth": {
+    "label": "Page width",
+    "narrow": "Narrow",
+    "narrowTitle": "Comfortable reading width (896px)",
+    "wide": "Wide",
+    "wideTitle": "Full screen width",
+    "failed": "Could not change the page width."
+  },
+  "contentSection": {
+    "label": "Content",
+    "create": "Create content",
+    "where": "at the top of this space"
+  },
+  "map": {
+    "errors": {
+      "empty": "Enter a place name or address.",
+      "badUrl": "The address format is invalid.",
+      "shortUrl": "Short links (goo.gl) cannot be resolved. Copy the place name or address from Google Maps instead.",
+      "notGoogle": "This is not a Google Maps address. Enter a place name or address.",
+      "notFound": "Could not find a place in this address. Enter a place name or address."
+    },
+    "label": "Map: {q}",
+    "blockHint": "Map block — select it, then use “Map” in the toolbar to change it",
+    "openInGoogle": "Open in Google Maps",
+    "edit": "Change map",
+    "insert": "Insert map",
+    "imageMissing": "The map capture image was deleted or is unavailable."
+  },
+  "mapDialog": {
+    "zoomBuilding": "Building",
+    "zoomNeighborhood": "Neighborhood",
+    "zoomCity": "City",
+    "zoomRegion": "Region",
+    "noAddress": "Could not find the address of this place. Enter it yourself.",
+    "findFailed": "Could not find the address.",
+    "nameFirst": "Enter a place name first — it appears below the image.",
+    "queryLabel": "Place name · address · Google Maps URL",
+    "queryPlaceholder": "e.g. Seoul City Hall, 110 Sejong-daero, Jung-gu, Seoul — press Enter to search",
+    "search": "Search",
+    "addressLabel": "Address",
+    "addressHint": "(optional — shown under the place name below the map)",
+    "addressFinding": "Finding address…",
+    "addressAuto": "Filled in automatically when you search",
+    "addressPlaceholder": "e.g. 110 Sejong-daero, Jung-gu, Seoul",
+    "finding": "Finding…",
+    "findAddress": "Find address",
+    "zoom": "Zoom",
+    "empty": "Enter a place and press Enter to see the map here",
+    "noMapTitle": "Map not showing?",
+    "noMapBody": "(e.g. on a network without internet access) Capture a map screenshot elsewhere and upload it — the image goes in this map block, with the same place name and border as a map.",
+    "uploadCapture": "Upload map screenshot",
+    "apply": "Change",
+    "insert": "Insert"
+  },
+  "caption": {
+    "placeholder": "Enter an image caption",
+    "label": "Image caption",
+    "keys": "Enter to apply · Esc to cancel"
+  },
+  "tableResize": {
+    "barTitle": "Resize whole table",
+    "col": "Column width",
+    "last": "Last column",
+    "table": "Whole table"
+  },
+  "imageRow": {
+    "tooMany": "A row can hold up to {max} images. Select an image and press Enter to add to the row below.",
+    "insertFailed": "Could not insert the image."
+  },
+  "mdImport": {
+    "image": "image",
+    "imagePlaceholder": "[Image: {name}]"
+  },
+  "chunkRead": {
+    "cancelled": "Cancelled."
+  }
+}

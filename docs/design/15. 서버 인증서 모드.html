@@ -1,0 +1,248 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>서버 인증서 모드 설명 (2026-12-07)</title>
+<!--
+  위키 HTTPS 서버 인증서 모드(WIKI_TLS_CERT_MODE) 설명. 세로 보고서 템플릿
+  (projects-llm-report/ref/ref-report-vertical) 의 구성 · 색을 따른다 (14. 보안 점검.html 과 같은 스타일).
+  외부 요청이 없다 — CDN · 외부 글꼴을 부르지 않는다 (망분리 전제).
+  같은 내용의 md 판: docs/11. 서버 인증서 모드.md. 결정 · 재현 기록 원본: 03. 아키텍처.md §2-8
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A; --aws:#FF9900;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --crit:#7A1020; --critbg:#FBE9EC; --high:#B3261E; --highbg:#FDEDEB;
+  --mid:#B4560F; --midbg:#FDF4EA; --low:#1B5E9E; --lowbg:#EEF4FB;
+  --font:'Pretendard Variable',Pretendard,'Noto Sans KR',-apple-system,BlinkMacSystemFont,
+    system-ui,Roboto,'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.86em;background:#EEF1F5;border:1px solid #E1E6EC;border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--navy3)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:38px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600;text-decoration:none}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;padding:36px 40px 34px;margin-top:22px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:27px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.scroll{overflow-x:auto}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.sev{display:inline-block;font-size:12px;font-weight:800;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.sev.c{background:var(--critbg);color:var(--crit);border:1px solid #E7B9C1}
+.sev.h{background:var(--highbg);color:var(--high);border:1px solid #F0C3BE}
+.sev.m{background:var(--midbg);color:var(--mid);border:1px solid #F0D6B4}
+.sev.l{background:var(--lowbg);color:var(--low);border:1px solid #C6D9EC}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff}
+.stat .n{font-size:40px;font-weight:800;line-height:1}
+.stat .l{font-size:13px;color:var(--mute);margin-top:6px}
+.stat.c .n{color:var(--crit)} .stat.h .n{color:var(--high)} .stat.m .n{color:var(--mid)} .stat.l .n{color:var(--low)}
+.f{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-top:14px;background:#fff}
+.f.m{border-left:5px solid var(--mid)} .f.l{border-left:5px solid var(--low)}
+.f h4{margin:0 0 8px;font-size:16px;color:var(--navy);font-weight:800;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.f .id{font-family:var(--mono);font-size:13px;color:var(--mute)}
+.f dl{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;margin:0;font-size:14px}
+.f dt{color:var(--mute);font-weight:700}
+.f dd{margin:0;color:var(--ink2)}
+.f pre{margin:6px 0 0;background:#0F1B2B;color:#D6E3F0;border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:12.5px;overflow-x:auto;white-space:pre}
+.conf{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border:1px solid var(--okbd);border-radius:20px;padding:2px 9px}
+.conf.code{color:var(--navy3);background:#EEF4FB;border-color:#C6D9EC}
+ul.ok{margin:0;padding-left:20px;font-size:14.5px;color:var(--ink2)}
+ul.ok li{margin:4px 0}
+
+.flow{display:grid;grid-template-columns:1fr 40px 1.2fr 40px 1fr;align-items:center;gap:0;margin-top:8px}
+.node{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--soft);font-size:14px;color:var(--ink2)}
+.node b{display:block;color:var(--navy);font-size:15px;margin-bottom:4px}
+.node.n{background:#0F1B2B;color:#D6E3F0;border-color:#0F1B2B}.node.n b{color:var(--aws)}
+.arr{text-align:center;color:var(--navy3);font-size:22px;font-weight:800}
+.mode{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:18px 20px;background:#fff}
+.mcard.d{border:2px solid var(--aws);background:#FFFCF6}
+.mcard h4{margin:0 0 4px;font-size:18px;color:var(--navy);font-family:var(--mono)}
+.mcard .tag{display:inline-block;font-size:12px;font-weight:800;color:#8A4A0C;background:#FFF1DC;border:1px solid #F3D3A6;border-radius:20px;padding:2px 9px;margin-bottom:8px}
+.mcard p{font-size:14px;margin:6px 0 0}
+pre.cmd{margin:10px 0 0;background:#0F1B2B;color:#D6E3F0;border-radius:10px;padding:14px 16px;font-family:var(--mono);font-size:13px;overflow-x:auto;white-space:pre;line-height:1.6}
+pre.cmd .c{color:#7E93AC}
+.yes{color:var(--ok);font-weight:800}.no{color:var(--high);font-weight:800}.mid{color:var(--mid);font-weight:800}
+@media (max-width:760px){.flow{grid-template-columns:1fr}.arr{transform:rotate(90deg)}.mode{grid-template-columns:1fr}}
+
+</style></head><body><div class="doc">
+
+<header class="cover">
+  <div class="kicker">SERVER CERTIFICATE MODE · 2026-12-07</div>
+  <h1>서버 인증서 모드 — 기본은 <em>ML-DSA(양자내성)</em></h1>
+  <div class="cs">HTTPS 로 접속할 때 서버가 "내가 진짜 위키 서버다" 를 증명하는 인증서를 <code style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#FFD9A0">WIKI_TLS_CERT_MODE</code> 하나로 고른다.</div>
+  <div class="kw">
+    <a href="#s1">1. 요약</a><a href="#s2">2. 용어</a><a href="#s3">3. 모드</a><a href="#s4">4. 실행</a>
+    <a href="#s5">5. 인증서 파일</a><a href="#s6">6. 오류가 날 때</a><a href="#s7">7. 확인</a><a href="#s8">8. 한계</a>
+  </div>
+  <div class="meta">대상: wiki-bulletin-board · 운영 반영 2026-12-07 (백업 wiki-backup-20261207T060510Z) · 같은 내용의 문서판: <a href="../11.%20%EC%84%9C%EB%B2%84%20%EC%9D%B8%EC%A6%9D%EC%84%9C%20%EB%AA%A8%EB%93%9C.md" style="color:#A9BED6">docs/11. 서버 인증서 모드.md</a></div>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">01 · SUMMARY</div>
+  <h2 class="t">요약</h2>
+  <div class="rule"></div>
+  <div class="mode">
+    <div class="mcard d"><span class="tag">기본</span><h4>mldsa</h4><p>ML-DSA-65 인증서만 건다. ML-DSA 를 지원하지 않는 브라우저는 <span class="no">접속하지 못한다.</span></p></div>
+    <div class="mcard"><h4>both</h4><p>RSA-2048 과 ML-DSA-65 를 함께 건다. 브라우저가 지원하는 쪽을 받는다. <span class="yes">모든 브라우저가 접속한다.</span></p></div>
+    <div class="mcard"><h4>rsa</h4><p>RSA-2048 만 건다. 기관 인증서를 넣은 서버가 쓴다. 양자내성이 아니다.</p></div>
+  </div>
+  <div class="kbox"><b>먼저 알아 둘 것:</b> 기본 모드(<code>mldsa</code>)에서는 ML-DSA 를 지원하지 않는 브라우저가 <b>경고 화면도 없이</b> 연결에 실패한다. Chromium 158 은 지원한다 (재현). Safari · Edge · Firefox 는 미확인 — 확인 필요 (<a href="#s8">§8</a>).</div>
+  <p style="margin-top:16px">왜 바꿨나: Chrome 보안팀이 서버 키를 ECDSA P-256 에서 옮기고 양자내성 키 합의를 쓰라고 권고했고 (<a href="https://blog.google/security/keeping-https-connections-safe-in-chrome/" target="_blank" rel="noopener noreferrer">Chrome 블로그 2026-12-03</a>), NIST 는 RSA · ECDSA 같은 양자 취약 서명을 2030년 뒤 권장하지 않고 2035년 뒤 금지한다 (<a href="https://csrc.nist.gov/pubs/ir/8547/final" target="_blank" rel="noopener noreferrer">NIST IR 8547</a> §4.1.1 Table 2). 위키의 키 합의는 이미 양자내성 하이브리드(<code>X25519MLKEM768</code>)였고, 서버 인증서만 RSA-2048 이었다.</p>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">02 · TERMS</div>
+  <h2 class="t">용어</h2>
+  <div class="sub">처음 보는 사람을 위한 풀이</div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:150px">용어</th><th>뜻</th></tr>
+    <tr><td class="k">인증서</td><td>서버가 접속한 브라우저에 내미는 증명서. 서버만 가진 개인키로 서명한다. 브라우저는 이 서명을 확인해 가짜 서버를 걸러 낸다</td></tr>
+    <tr><td class="k">RSA-2048</td><td>오래 쓰여 온 서명 방식. 거의 모든 브라우저가 받는다. 양자 컴퓨터가 나오면 깨진다</td></tr>
+    <tr><td class="k">ML-DSA-65</td><td>양자 컴퓨터에도 깨지지 않게 만든 서명 방식 (양자내성, NIST 표준 FIPS 204, 보안 등급 3). 최신 브라우저만 받는다</td></tr>
+    <tr><td class="k">자체 서명</td><td>인증기관이 아니라 서버가 스스로 보증한 인증서. 신뢰 등록하지 않은 PC 에서는 경고 화면이 뜬다 — 모드와 상관없다</td></tr>
+    <tr><td class="k">키 합의</td><td>주고받는 내용을 잠글 열쇠를 정하는 단계. 위키는 <code>X25519MLKEM768</code>(양자내성 하이브리드)이고, 이 설정과 별개다</td></tr>
+  </table></div>
+  <h3>서버가 인증서를 고르는 순서</h3>
+  <div class="flow">
+    <div class="node"><b>1. 브라우저</b>접속하면서 "나는 이런 서명 방식을 안다" 목록을 보낸다 (예: <code>mldsa65</code>, <code>rsa_pss_rsae_sha256</code>)</div>
+    <div class="arr">→</div>
+    <div class="node n"><b>2. nginx</b>모드가 건 인증서 중 그 목록에 있는 것을 고른다. 고를 것이 없으면 연결을 끊는다</div>
+    <div class="arr">→</div>
+    <div class="node"><b>3. 결과</b>ML-DSA 인증서 · RSA 인증서 중 하나로 접속, 또는 접속 실패</div>
+  </div>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">03 · MODES</div>
+  <h2 class="t">모드</h2>
+  <div class="sub">환경변수 <code>WIKI_TLS_CERT_MODE</code>. 정하지 않으면 <code>mldsa</code></div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>값</th><th>거는 인증서</th><th>ML-DSA 를 지원하는 브라우저</th><th>지원하지 않는 브라우저 · 클라이언트</th></tr>
+    <tr><td class="k"><code>mldsa</code> (기본)</td><td>ML-DSA-65 만</td><td><span class="yes">ML-DSA 로 접속</span></td><td><span class="no">접속 실패</span> — 경고 화면도 없이 끊긴다</td></tr>
+    <tr><td class="k"><code>both</code></td><td>RSA-2048 + ML-DSA-65</td><td><span class="yes">ML-DSA 로 접속</span></td><td><span class="mid">RSA 로 접속</span></td></tr>
+    <tr><td class="k"><code>rsa</code></td><td>RSA-2048 만</td><td><span class="mid">RSA 로 접속</span></td><td><span class="mid">RSA 로 접속</span></td></tr>
+  </table></div>
+  <ul class="ok" style="margin-top:14px">
+    <li><code>mldsa</code> 는 <code>MLDSA</code> · <code>ML-DSA</code> · <code>ml_dsa</code> 로 적어도 같다 — 대소문자 · <code>-</code> · <code>_</code> 를 무시한다.</li>
+    <li>기관 인증서를 <code>tls.crt</code> 에 넣은 서버는 <code>rsa</code> 를 쓴다. <code>mldsa</code> · <code>both</code> 로 두면 ML-DSA 를 지원하는 브라우저에 자체 서명 ML-DSA 인증서가 가서 경고가 다시 뜬다.</li>
+    <li>값 검사는 한 곳(<a href="../../backend/app/config.py"><code>backend/app/config.py</code></a> <code>TLS_CERT_MODES</code>)에서 하고, 기동 스크립트도 같은 규칙으로 읽는다.</li>
+  </ul>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">04 · RUN</div>
+  <h2 class="t">실행</h2>
+  <div class="rule"></div>
+<pre class="cmd"><span class="c"># 기본 — ML-DSA 만</span>
+./scripts/board-ctl.sh start
+<span class="c"># ML-DSA 명시 (기본과 같다)</span>
+WIKI_TLS_CERT_MODE=mldsa ./scripts/board-ctl.sh start
+<span class="c"># RSA + ML-DSA</span>
+WIKI_TLS_CERT_MODE=both  ./scripts/board-ctl.sh start
+<span class="c"># RSA 만 (기관 인증서)</span>
+WIKI_TLS_CERT_MODE=rsa   ./scripts/board-ctl.sh start</pre>
+  <p style="margin-top:12px">Windows 는 같은 환경변수를 정하고 <code>scripts\board-ctl.bat start</code>.</p>
+  <h3>기동 출력 — 모드가 한 줄 나온다</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:110px">모드</th><th>기동 출력</th></tr>
+    <tr><td class="k"><code>mldsa</code></td><td><code>서버 인증서 = mldsa — ML-DSA-65 만</code><br><code>경고: ML-DSA 를 지원하지 않는 브라우저 · 클라이언트는 경고 화면 없이 접속에 실패합니다 (WIKI_TLS_CERT_MODE=both 면 RSA 로 받는다)</code></td></tr>
+    <tr><td class="k"><code>both</code></td><td><code>서버 인증서 = both — RSA-2048 + ML-DSA-65 (브라우저가 지원하는 쪽을 준다)</code></td></tr>
+    <tr><td class="k"><code>rsa</code></td><td><code>서버 인증서 = rsa — RSA-2048 만</code></td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">05 · FILES</div>
+  <h2 class="t">인증서 파일</h2>
+  <div class="sub">키 폴더 — 기본 <code>~/.config/wiki-bulletin-board/</code> (<a href="../06.%20%EC%9A%B4%EC%98%81.md">06. 운영.md §3</a>)</div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>파일</th><th>내용</th><th>쓰는 모드</th></tr>
+    <tr><td class="k"><code>tls-mldsa.crt</code> · <code>tls-mldsa.key</code></td><td>ML-DSA-65 인증서 · 개인키</td><td><code>mldsa</code> · <code>both</code></td></tr>
+    <tr><td class="k"><code>tls.crt</code> · <code>tls.key</code></td><td>RSA-2048 인증서 · 개인키</td><td><code>both</code> · <code>rsa</code></td></tr>
+  </table></div>
+  <ul class="ok" style="margin-top:14px">
+    <li>기동할 때 <b>모드가 쓰는 쌍이 없으면 만든다.</b> 쓰지 않는 쌍은 만들지도 지우지도 않는다. 만드는 코드: <a href="../../backend/app/keygen.py"><code>backend/app/keygen.py</code></a> <code>tls_self_signed</code> · <code>ensure_tls</code>.</li>
+    <li>유효 기간 825일. 개인키에는 비밀번호가 없다 — 파일 권한 600 과 키 폴더 위치로만 지킨다.</li>
+    <li>서버 IP 가 바뀌면 인증서에 적힌 주소와 맞지 않아 접속이 실패한다. 서버를 멈추고 네 파일을 지운 뒤 다시 기동하면 새 주소로 만든다.</li>
+  </ul>
+</section>
+
+<section class="s" id="s6">
+  <div class="eyebrow">06 · ERRORS</div>
+  <h2 class="t">오류가 날 때</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>상황</th><th>결과</th></tr>
+    <tr><td class="k">값이 셋 중 하나가 아니다</td><td>기동 거부 — <code>설정 오류: WIKI_TLS_CERT_MODE 값은 mldsa · both · rsa 중 하나여야 합니다</code> + 대안 (종료코드 1)</td></tr>
+    <tr><td class="k">없앤 변수 <code>WIKI_TLS_PQ</code></td><td>기동 거부 — 새 값을 알려 준다 (<code>0</code> → <code>rsa</code>, <code>1</code> → <code>both</code>)</td></tr>
+    <tr><td class="k"><code>mldsa</code> 인데 nginx 가 ML-DSA 를 읽지 못한다</td><td>기동 실패 — <code>오류: mldsa 모드인데 nginx 가 ML-DSA-65 인증서를 읽지 못했습니다</code> + 대안. 원인은 ML-DSA 를 모르는 OpenSSL 또는 깨진 키 파일</td></tr>
+    <tr><td class="k"><code>both</code> 인데 같은 상황</td><td>RSA 만 걸고 기동 — <code>경고: nginx 가 양자내성(ML-DSA-65) 인증서를 읽지 못해 RSA 인증서만 겁니다</code> + 대안 두 줄</td></tr>
+    <tr><td class="k">키 · 인증서 중 하나만 있다</td><td>기동 거부 — <code>인증서 · 키 중 하나만 있습니다 … 둘 다 치우거나 짝을 맞추세요</code></td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s7">
+  <div class="eyebrow">07 · VERIFY</div>
+  <h2 class="t">확인</h2>
+  <div class="sub">어느 인증서로 접속되는지 본다</div>
+  <div class="rule"></div>
+  <p>ML-DSA 를 아는 OpenSSL(이 PC 는 <code>/opt/homebrew/opt/openssl@4/bin/openssl</code> 4.1.0)이 필요하다. macOS 기본 <code>openssl</code>(LibreSSL) · <code>curl</code> 은 ML-DSA 를 몰라 <code>mldsa</code> 모드 서버에 접속하지 못한다 — 그래서 기동 스크립트의 상태 확인은 파이썬(가상환경, OpenSSL 3.5.9)으로 한다.</p>
+<pre class="cmd">O=/opt/homebrew/opt/openssl@4/bin/openssl
+<span class="c"># 지원하는 클라이언트</span>
+echo | $O s_client -connect 127.0.0.1:3300 2>&amp;1 | grep "Peer signature type"
+<span class="c"># 지원하지 않는 클라이언트 흉내 (RSA 만 안다고 말한다)</span>
+echo | $O s_client -connect 127.0.0.1:3300 -sigalgs rsa_pss_rsae_sha256 2>&amp;1 | grep -E "Peer signature type|alert"</pre>
+  <h3>기대 결과 — 2026-12-07 시험 서버 · 운영에서 실행해 확인</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:110px">모드</th><th>지원하는 클라이언트</th><th>지원하지 않는 클라이언트</th></tr>
+    <tr><td class="k"><code>mldsa</code></td><td><code>Peer signature type: mldsa65</code></td><td><code>tls alert handshake failure</code></td></tr>
+    <tr><td class="k"><code>both</code></td><td><code>Peer signature type: mldsa65</code></td><td><code>Peer signature type: rsa_pss_rsae_sha256</code></td></tr>
+    <tr><td class="k"><code>rsa</code></td><td><code>Peer signature type: rsa_pss_rsae_sha256</code></td><td><code>Peer signature type: rsa_pss_rsae_sha256</code></td></tr>
+  </table></div>
+  <p class="src">Chromium 158: 접속할 때 보내는 서명 방식 목록 맨 앞에 <code>mldsa44</code> · <code>mldsa65</code> · <code>mldsa87</code> 이 있었고, ML-DSA 인증서로 서명한 연결(<code>CertificateVerify: mldsa65</code>)에서 페이지가 열렸다 (<code>openssl s_server -trace</code> + Playwright). 재현 기록 원본: <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md §2-8</a>.</p>
+</section>
+
+<section class="s" id="s8">
+  <div class="eyebrow">08 · LIMITS</div>
+  <h2 class="t">한계</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>한계</th><th>근거 · 상태</th></tr>
+    <tr><td class="k">Safari · Edge · Firefox 지원</td><td>미확인 — 확인 필요. 지원하지 않으면 기본 모드에서 접속하지 못한다</td></tr>
+    <tr><td class="k">자체 서명 경고</td><td>모드와 상관없이 처음 접속하면 경고 화면이 뜬다 (2026-12-07 재현 <code>ERR_CERT_AUTHORITY_INVALID</code>)</td></tr>
+    <tr><td class="k">RSA-2048 일정</td><td><code>both</code> · <code>rsa</code> 모드에서 쓴다. NIST 는 2030년 뒤 권장하지 않고 2035년 뒤 금지한다 — <a href="https://csrc.nist.gov/pubs/ir/8547/final" target="_blank" rel="noopener noreferrer">NIST IR 8547 (Final, 2026-10)</a> §4.1.1 Table 2</td></tr>
+    <tr><td class="k">국내 기준</td><td>KCMVP 등에서 ML-DSA 를 쓸 수 있는지 미확인 — 확인 필요</td></tr>
+    <tr><td class="k">Windows</td><td>기동 스크립트를 실제로 돌려 보지 않았다. Windows nginx · 파이썬의 OpenSSL 이 ML-DSA 를 아는지 미확인 — 확인 필요</td></tr>
+    <tr><td class="k">운영 방식</td><td>운영은 이 PC 전용(<code>pwa-local.sh</code>, <code>http://localhost:3300</code>)이라, 인증서는 https 로 잘못 들어온 접속을 <code>http://localhost</code> 로 돌려보내는 데만 쓰인다</td></tr>
+  </table></div>
+</section>
+
+</div></body></html>

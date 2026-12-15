@@ -1,0 +1,322 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API 인증 원칙</title>
+<!--
+  모든 API 는 인증이 필수다. 예외는 로그인처럼 꼭 필요한 것만 — 그 처리 흐름과 예외 목록.
+  템플릿: projects-llm-report/ref/ref-report-vertical (세로 문서). 외부 요청 없음 (망분리).
+  예외 목록의 원본은 backend/tests/test_auth_required.py 의 PUBLIC · INTERNAL — 이 문서와 함께 고친다.
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --warn:#9A5B00; --warnbg:#FFF7E6; --warnbd:#F0D6A4;
+  --red:#A8392C; --redbg:#FBEFED; --redbd:#EBC7C1;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,
+    'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;text-decoration:none;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.dim{color:var(--mute);font-weight:400}
+
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;
+  border-radius:20px;white-space:nowrap;vertical-align:middle}
+.t-ok{background:var(--okbg);color:var(--ok);border:1px solid var(--okbd)}
+.t-warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warnbd)}
+.t-red{background:var(--redbg);color:var(--red);border:1px solid var(--redbd)}
+.t-fact{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.grid>*,.step>*{min-width:0}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:#fff}
+.card h4{font-size:15.5px;color:var(--navy);font-weight:800;margin:0 0 6px}
+.card p{font-size:14px;margin:0}
+.card.o{border-top:3px solid var(--aws)} .card.r{border-top:3px solid var(--red)} .card.g{border-top:3px solid var(--ok)}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)} .kbox.blue b{color:var(--fact)}
+.kbox.red{border-left-color:var(--red);background:var(--redbg)} .kbox.red b{color:var(--red)}
+
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:620px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td:first-child{white-space:nowrap}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+
+.fig{border:1px solid var(--line);border-radius:12px;background:#FBFCFD;padding:10px 8px}
+.fig svg{display:block;width:100%;height:auto}
+.fig.wide svg{min-width:820px}
+.fig.mid svg{min-width:620px}
+
+.hflow{display:flex;align-items:stretch;gap:0}
+.hflow .fnode{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff}
+.hflow .fnode .n{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.hflow .fnode .h{font-size:14.5px;font-weight:800;color:var(--navy);margin:3px 0 5px;line-height:1.3}
+.hflow .fnode .d{font-size:12.5px;color:#5D6977;line-height:1.5}
+.hflow .fnode.hi{border-color:var(--aws);background:#FFFBF4}
+.hflow .arr{display:flex;align-items:center;justify-content:center;width:26px;flex:none;color:var(--aws);font-weight:800}
+
+.steps{display:flex;flex-direction:column;gap:12px}
+.step{display:grid;grid-template-columns:64px 1fr;gap:16px;border:1px solid var(--line);
+  border-radius:10px;padding:16px 18px;background:#fff}
+.step.hi{border-color:var(--aws);background:#FFFBF4}
+.step .no{min-width:44px;height:44px;padding:0 9px;justify-self:start;border-radius:22px;background:var(--navy);color:#fff;font-weight:800;
+  display:flex;align-items:center;justify-content:center;font-size:15px}
+.step.hi .no{background:linear-gradient(145deg,#FFA724,#E8871A)}
+.step h4{margin:0 0 4px;font-size:16px;color:var(--navy);font-weight:800}
+.step p{font-size:14px;margin:0 0 6px}
+.step .where{font-size:12.5px;color:var(--mute)}
+pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF7;border-radius:8px;
+  padding:10px 14px;margin:6px 0 4px;overflow-x:auto;white-space:pre}
+
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+  .g3{grid-template-columns:1fr}
+  .hflow{flex-direction:column}
+  .hflow .arr{width:100%;height:22px;transform:rotate(90deg)}
+  .step{grid-template-columns:1fr;gap:8px}
+}
+@media print{
+  body{background:#fff} body::before{display:none}
+  section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+.flow{display:flex;flex-direction:column;gap:0;max-width:880px}
+.frow{display:grid;grid-template-columns:1fr 46px 320px;align-items:center}
+.fnode2{border:1.5px solid var(--line);border-radius:10px;padding:12px 16px;background:#fff}
+.fnode2 .n{font-size:11px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.fnode2 .h{font-size:15px;font-weight:800;color:var(--navy);margin:2px 0 3px}
+.fnode2 .d{font-size:13px;color:#5D6977;line-height:1.5}
+.fnode2.ok{border-color:var(--ok);background:var(--okbg)} .fnode2.ok .h{color:var(--ok)}
+.fno{border:1px solid var(--redbd);background:var(--redbg);border-radius:8px;padding:9px 12px;font-size:12.8px;color:#7A2E24;line-height:1.5}
+.fno b{color:var(--red)} .fno.none{border:none;background:none}
+.harr{color:var(--red);font-weight:800;text-align:center;font-size:18px}
+.down{height:24px;display:flex;justify-content:center;align-items:center;color:var(--aws);font-weight:800;width:calc(100% - 366px)}
+@media (max-width:760px){.frow{grid-template-columns:1fr}.harr{display:none}.fno{margin-top:6px}.fno.none{display:none}.down{width:100%}}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">WIKI · API 인증</div>
+  <h1>모든 API 는 <em>인증 필수</em><br>— 예외는 로그인처럼 꼭 필요한 것만</h1>
+  <div class="cs">요청이 서버에 닿아 인증을 거치는 순서와, 인증 없이 받는 예외 경로 전체.</div>
+  <div class="kw"><a href="#s1">원칙</a><a href="#s2">처리 흐름</a><a href="#s3">인증 단계</a><a href="#s4">예외 API 목록</a><a href="#s6">지키는 법</a></div>
+  <div class="meta">기준 2026-11-20 · 코드 대조 <code style="background:none;border:none;color:#A9BED6">backend/app/sessions.py</code> · <code style="background:none;border:none;color:#A9BED6">backend/tests/test_auth_required.py</code></div>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 원칙</div>
+  <h2 class="t">기본은 거부, 예외는 목록에 있는 것만</h2>
+  <p class="sub">인증(로그인한 사람인지 확인)을 빼먹은 API 하나가 그대로 정보 유출 통로가 된다. 그래서 "막을 것을 고르는" 대신 "열어 둘 것을 고른다".</p>
+  <div class="rule"></div>
+  <div class="grid g3">
+    <div class="card o"><h4>원칙 1 · 인증 필수</h4><p><code>/api/*</code> 경로는 모두 로그인 세션이 있어야 처리한다. 없으면 <code>401</code>.</p></div>
+    <div class="card o"><h4>원칙 2 · 예외 최소</h4><p>인증 없이 받는 것은 <b>로그인 전에 꼭 불러야 하는 것</b>만. 목록은 <a href="#s4">§4</a>.</p></div>
+    <div class="card g"><h4>원칙 3 · 기계로 지킨다</h4><p>목록에 없는 공개 경로가 생기면 시험이 실패한다 (<a href="#s6">§6</a>). 사람이 기억하지 않는다.</p></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 처리 흐름</div>
+  <h2 class="t">요청 하나가 함수에 닿기까지</h2>
+  <p class="sub">위에서 아래로. 어느 단계에서든 걸리면 뒤는 보지 않고 바로 돌려보낸다.</p>
+  <div class="rule"></div>
+
+  <div class="fig wide scroll">
+  <svg viewBox="0 0 1000 170" role="img" aria-label="요청 경로" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0B2340"/></marker></defs>
+    <g font-size="12" text-anchor="middle">
+      <rect x="10" y="40" width="150" height="80" rx="10" fill="#0B2340"/>
+      <text x="85" y="74" fill="#fff" font-size="15" font-weight="800">브라우저</text>
+      <text x="85" y="96" fill="#A9BED6">쿠키 wiki_session</text>
+      <line x1="164" y1="80" x2="214" y2="80" stroke="#0B2340" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="189" y="70" fill="#43505F">https</text>
+
+      <rect x="218" y="40" width="170" height="80" rx="10" fill="#16365C"/>
+      <text x="303" y="74" fill="#fff" font-size="15" font-weight="800">nginx :3300</text>
+      <text x="303" y="96" fill="#A9BED6">TLS 를 푼다</text>
+      <line x1="392" y1="80" x2="442" y2="80" stroke="#0B2340" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="446" y="40" width="170" height="80" rx="10" fill="#16365C"/>
+      <text x="531" y="74" fill="#fff" font-size="15" font-weight="800">Next.js :3310</text>
+      <text x="531" y="96" fill="#A9BED6">/api/* 만 넘긴다</text>
+      <line x1="620" y1="80" x2="670" y2="80" stroke="#0B2340" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="674" y="20" width="316" height="130" rx="10" fill="#FFF8EE" stroke="#E8871A" stroke-width="1.5"/>
+      <text x="832" y="46" fill="#8A4A0C" font-size="15" font-weight="800">FastAPI :8300 (127.0.0.1 전용)</text>
+      <text x="832" y="74" fill="#43505F">① 출처 확인 (바꾸는 요청만)</text>
+      <text x="832" y="96" fill="#43505F">② 경로마다 붙은 인증 단계</text>
+      <text x="832" y="118" fill="#43505F">③ 함수 (권한 · 입력 판정)</text>
+    </g>
+  </svg>
+  </div>
+  <p class="src">TLS 는 nginx 에서 끝나고, nginx 뒤(Next.js · FastAPI)는 서버 안 <code>127.0.0.1</code> HTTP 다. ML-KEM 봉투는 비밀번호 필드에만 쓴다 — <a href="05.%20API%20%EB%AA%85%EC%84%B8.md"><code>05. API 명세.md §2-15</code></a>.</p>
+
+  <h3>인증 단계 안에서 (sessions.py <code>load_sid</code>)</h3>
+  <div class="flow">
+    <div class="frow">
+      <div class="fnode2"><div class="n">STEP 1</div><div class="h">쿠키가 있는가</div><div class="d"><code>wiki_session</code> (HttpOnly · SameSite=Strict · Secure)</div></div>
+      <div class="harr">→</div>
+      <div class="fno"><b>없다</b> — <code>401 LOGIN_REQUIRED</code></div>
+    </div>
+    <div class="down">↓</div>
+    <div class="frow">
+      <div class="fnode2"><div class="n">STEP 2</div><div class="h">세션을 찾는다</div><div class="d">쿠키 값의 SHA-256 으로 <code>sessions</code> 를 찾는다. DB 에는 쿠키 원문이 없다</div></div>
+      <div class="harr">→</div>
+      <div class="fno"><b>없다</b> — <code>401 LOGIN_REQUIRED</code></div>
+    </div>
+    <div class="down">↓</div>
+    <div class="frow">
+      <div class="fnode2"><div class="n">STEP 3</div><div class="h">시간 · 계정 상태</div><div class="d">미사용 시간 · 최대 유지 시간(<code>SESSION_IDLE_TIMEOUT</code> · <code>SESSION_MAX_LIFETIME</code>), 계정 잠김 · 삭제</div></div>
+      <div class="harr">→</div>
+      <div class="fno"><b>걸렸다</b> — 세션을 지우고 <code>401 SESSION_EXPIRED</code> · <code>SESSION_MAX_AGE</code> · <code>LOGIN_REQUIRED</code></div>
+    </div>
+    <div class="down">↓</div>
+    <div class="frow">
+      <div class="fnode2"><div class="n">STEP 4</div><div class="h">비밀번호를 바꿔야 하는가</div><div class="d">초기 비밀번호 상태면 <a href="#s3">§3</a> 의 <code>any_user</code> 경로만 통과</div></div>
+      <div class="harr">→</div>
+      <div class="fno"><b>바꿔야 한다</b> — <code>403 PASSWORD_CHANGE_REQUIRED</code></div>
+    </div>
+    <div class="down">↓</div>
+    <div class="frow">
+      <div class="fnode2"><div class="n">STEP 5</div><div class="h">관리자 경로면 역할 확인</div><div class="d">primary-owner · owner 만 (<code>admin_user</code>)</div></div>
+      <div class="harr">→</div>
+      <div class="fno"><b>아니다</b> — <code>403 ADMIN_ONLY</code></div>
+    </div>
+    <div class="down">↓</div>
+    <div class="frow">
+      <div class="fnode2 ok"><div class="n">STEP 6</div><div class="h">함수 실행</div><div class="d">페이지마다 · 스페이스마다의 편집 권한 같은 세부 판정은 여기서 (<code>access.py</code>)</div></div>
+      <div class="harr"></div>
+      <div class="fno none"></div>
+    </div>
+  </div>
+  <div class="kbox blue"><b>출처 확인(①)</b>은 인증과 별개다. <code>POST · PUT · PATCH · DELETE</code> 의 <code>/api/*</code> 요청은 <code>Origin</code> 이 이 위키 주소가 아니면 거부한다 (<code>origin_guard.py</code>) — 예외 경로도 마찬가지다.</div>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 인증 단계</div>
+  <h2 class="t">경로마다 넷 중 하나가 붙는다</h2>
+  <p class="sub">FastAPI 의존성(<code>Depends</code>)으로 붙인다. 함수 본문에서 따로 확인하지 않는다 — 빠뜨리면 <a href="#s6">§6</a> 시험이 잡는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>단계</th><th>통과 조건</th><th>쓰는 곳</th></tr>
+    <tr><td class="k"><code>admin_user</code></td><td>로그인 + 비밀번호 변경 완료 + primary-owner · owner</td><td>사용자 관리 · 휴지통 · 감사 로그 · 데이터 · 스페이스 만들기와 관리</td></tr>
+    <tr><td class="k"><code>current_user</code></td><td>로그인 + 비밀번호 변경 완료</td><td>대부분 — 페이지 · 검색 · 이미지 · 최근 · 스페이스 목록 · 별표</td></tr>
+    <tr><td class="k"><code>any_user</code></td><td>로그인만 (초기 비밀번호 상태도 통과)</td><td>4개: <code>POST /api/auth/password</code> · <code>GET /api/auth/me</code> · <code>POST /api/auth/logout</code> · <code>POST /api/auth/keepalive</code> — 비밀번호를 바꾸러 가는 길</td></tr>
+    <tr><td class="k"><code>peek_user</code></td><td>로그인만. 미사용 시간을 늘리지 않는다</td><td><code>GET /api/auth/session</code> — 남은 시간 보기</td></tr>
+    <tr><td class="k">없음</td><td>—</td><td><a href="#s4">§4</a> 의 예외 목록뿐</td></tr>
+  </table></div>
+  <p class="src">단계별 경로 수는 코드에 따라 바뀌므로 적지 않는다. 세는 명령은 <a href="#s6">§6</a>.</p>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. 예외 API 목록</div>
+  <h2 class="t">인증 없이 받는 경로 — 14개</h2>
+  <p class="sub">원본은 <code>backend/tests/test_auth_required.py</code> 의 <code>PUBLIC</code> · <code>INTERNAL</code>. 2026-11-26 그 시험으로 확인한 목록이다 (11 · 12 는 경로 4개).</p>
+  <div class="rule"></div>
+
+  <h3>4-1. 화면이 부르는 공개 경로 (11개 — 번호 1~7 · 11~14)</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>#</th><th>경로</th><th>왜 인증 없이</th><th>돌려주는 것</th><th>막는 장치</th><th>분류</th></tr>
+    <tr><td>1</td><td class="k"><code>POST /api/auth/login</code></td><td>로그인 자체</td><td>성공하면 세션 쿠키</td><td>비밀번호는 ML-KEM 봉투로만 받는다 · 연속 실패 잠금(<code>LOGIN_MAX_FAILURES</code>) · 없는 아이디도 같은 횟수에서 잠김 · 같은 요청 거르기</td><td><span class="tag t-ok">로그인 필수</span></td></tr>
+    <tr><td>2</td><td class="k"><code>GET /api/auth/password-key</code></td><td>로그인 비밀번호를 암호화하려면 로그인 전에 받아야 한다</td><td>공개 키 · 일회용 challenge</td><td>challenge 는 한 번만 · 짧게 산다 · 서버가 서명해 내줄 때 기억하지 않는다 · 쓴 것만 만료까지 기억(<code>PASSWORD_CHALLENGE_USED_MAX</code>)</td><td><span class="tag t-ok">로그인 필수</span></td></tr>
+    <tr><td>3</td><td class="k"><code>GET /api/auth/password-policy</code></td><td>비밀번호 규칙 안내</td><td>최소 · 최대 길이, 필요한 글자 종류</td><td>비밀 정보 없음</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+    <tr><td>4</td><td class="k"><code>GET /api/health</code></td><td>로그인 화면에 서버 상태 표시 (FR-133)</td><td>API · DB · 동시 편집 서버의 정상 · 이상만. 버전은 로그인 뒤 <code>/api/health/details</code></td><td>결과를 짧게 묶어 두고 다시 쓴다(<code>HEALTH_CACHE_SECONDS</code>)</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+    <tr><td>5</td><td class="k"><code>GET /api/setup/status</code></td><td>설치 직후 관리자가 하나도 없을 때 최초 설정 화면을 띄우려고</td><td>설정 필요 여부 · 토큰 만료 시각</td><td>설정을 마치면 <code>needs_setup: false</code> 만</td><td><span class="tag t-fact">최초 설정</span></td></tr>
+    <tr><td>6</td><td class="k"><code>POST /api/setup/token</code></td><td>같은 이유</td><td>토큰 만료 시각 (토큰 값은 <b>서버 콘솔에만</b> 찍힌다)</td><td>설정을 마치면 <code>409 ALREADY_SET_UP</code></td><td><span class="tag t-fact">최초 설정</span></td></tr>
+    <tr><td>7</td><td class="k"><code>POST /api/setup</code></td><td>최초 관리자 등록</td><td>등록되면 세션 쿠키</td><td>콘솔 토큰 필요 · 짧은 유효 시간(<code>SETUP_TOKEN_TTL</code>) · 실패 횟수 제한(<code>SETUP_TOKEN_MAX_FAILURES</code>) · 비밀번호는 봉투 · 설정 후 거부</td><td><span class="tag t-fact">최초 설정</span></td></tr>
+    <tr><td>11</td><td class="k"><code>GET /api/branding</code></td><td>로그인 화면에 회사 이름 · 로고 (FR-164)</td><td>이름 · 로고 · 파비콘 · 글꼴이 있는지와 형식</td><td>비밀 정보 없음. 값은 서버 설정 파일(<code>conf/branding.env</code>)</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+    <tr><td>12</td><td class="k"><code>GET /api/branding/logo</code> · <code>/favicon</code> · <code>/font</code></td><td>같은 이유 — 로그인 전 화면 · 브라우저 탭에 쓴다</td><td>설정한 그림 · 글꼴 파일</td><td><code>nosniff</code> · CSP <code>sandbox</code> (SVG 스크립트가 돌지 않게)</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+    <tr><td>13</td><td class="k"><code>GET /api/signup/status</code></td><td>로그인 화면에 회원가입 요청 버튼을 보일지 (FR-87)</td><td>켜짐 여부</td><td>비밀 정보 없음</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+    <tr><td>14</td><td class="k"><code>POST /api/signup</code></td><td>계정이 없는 사람의 회원가입 요청 (FR-87)</td><td><code>{ok}</code> — 아이디가 이미 있어도 같은 응답(아이디 존재를 알리지 않는다)</td><td>시스템 설정 <code>signup_request</code> 가 꺼져 있으면 403 (기본 꺼짐) · 접속 주소별 요청 수(<code>SIGNUP_IP_REQUESTS</code>) · 쌓이는 요청 수(<code>SIGNUP_PENDING_MAX</code>) 상한 · 계정은 primary-owner 가 승인해야 생긴다</td><td><span class="tag t-warn">로그인과 무관</span></td></tr>
+  </table></div>
+
+  <h3>4-2. 서버끼리만 쓰는 경로 (3개)</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>#</th><th>경로</th><th>누가 부르나</th><th>인증 대신</th><th>닿는 범위</th></tr>
+    <tr><td>8</td><td class="k"><code>POST /internal/collab/auth</code></td><td rowspan="3">동시 편집 서버(collab) — 사용자가 WebSocket 으로 붙을 때 그 사람의 쿠키로 FastAPI 에 묻는다</td><td rowspan="3">비밀값 헤더 <code>x-collab-secret</code> (상수 시간 비교). 없거나 틀리면 <code>403</code></td><td rowspan="3">Next.js 는 <code>/api/*</code> 만, nginx 는 <code>/collab</code> · <code>/api/projects/import</code> · <code>/</code> 만 넘겨 <b>바깥에서는 닿지 않는다</b>. 서버 컴퓨터 안에서는 <code>127.0.0.1:8300</code> 으로 닿는다</td></tr>
+    <tr><td>9</td><td class="k"><code>GET /internal/collab/{page_id}/state</code></td></tr>
+    <tr><td>10</td><td class="k"><code>PUT /internal/collab/{page_id}/state</code></td></tr>
+  </table></div>
+
+  <div class="kbox"><b>"로그인처럼 최소화" 기준으로 보면</b> — 로그인 흐름에 꼭 필요한 것은 1 · 2 둘이다. 5 · 6 · 7 은 관리자가 하나도 없는 설치 직후에만 쓰이고 그 뒤에는 거부한다. 3 · 4 는 로그인과 무관하게 열려 있다 (4 는 2026-11-19 요청으로 연 것).</div>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 로그인 흐름</div>
+  <h2 class="t">예외는 쿠키를 받기 전까지만 쓰인다</h2>
+  <div class="rule"></div>
+  <div class="steps">
+    <div class="step"><div class="no">1</div><div><h4>로그인 화면</h4><p><code>GET /api/health</code>(상태 표시) · <code>GET /api/setup/status</code>(설치 직후면 최초 설정 화면으로)</p></div></div>
+    <div class="step hi"><div class="no">2</div><div><h4>공개 키 받기</h4><p><code>GET /api/auth/password-key</code> — 비밀번호를 ML-KEM 봉투에 넣을 키</p></div></div>
+    <div class="step hi"><div class="no">3</div><div><h4>로그인</h4><p><code>POST /api/auth/login</code> — 성공하면 <code>wiki_session</code> 쿠키</p></div></div>
+    <div class="step"><div class="no">4</div><div><h4>그 뒤 모든 요청</h4><p>쿠키를 들고 <a href="#s2">§2</a> 의 단계를 거친다. 쿠키가 없거나 끝났으면 <code>401</code> → 화면이 로그인으로 보낸다</p></div></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. 지키는 법</div>
+  <h2 class="t">목록 밖 공개 경로는 시험이 막는다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>시험 (<code>backend/tests/test_auth_required.py</code>)</th><th>확인하는 것</th></tr>
+    <tr><td class="k"><code>test_only_listed_routes_are_public</code></td><td>코드의 모든 경로를 훑어, 인증 단계가 없는 경로가 정확히 <a href="#s4">§4</a> 목록과 같은가 — 새 경로에 인증을 빠뜨리면 실패</td></tr>
+    <tr><td class="k"><code>test_every_other_route_answers_401_without_cookie</code></td><td>목록 밖 모든 경로 · 방법을 쿠키 없이 실제로 불러 전부 <code>401</code> 인가</td></tr>
+    <tr><td class="k"><code>test_internal_routes_need_secret</code></td><td>서버끼리 경로가 비밀값 없이 <code>403</code> 인가</td></tr>
+  </table></div>
+  <pre class="cmd">cd backend && .venv-test/bin/python -m pytest -q tests/test_auth_required.py</pre>
+  <p class="src">기대 결과: 마지막 줄 <code>3 passed</code>. 예외를 늘리거나 줄이면 시험의 <code>PUBLIC</code> · <code>INTERNAL</code> 과 이 문서 <a href="#s4">§4</a> 를 함께 고친다.</p>
+</section>
+
+</div>
+</body></html>

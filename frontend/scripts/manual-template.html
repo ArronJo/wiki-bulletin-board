@@ -1,0 +1,125 @@
+<!doctype html><html lang="{{LANG}}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>{{TITLE}} — {{TITLE_SUFFIX}}</title>
+<!--
+  위키 사용자 매뉴얼 — frontend/scripts/manual-build.mjs 가 docs/manual/src/*.md (영어판 src-en/) 로 만든다. {{…}} 문구는 manual-build.mjs LANGS 에 언어별로 있다. 이 파일을 직접 고치지 않는다.
+  모양: 세로 문서 템플릿(projects-llm-report/ref/ref-report-vertical, 네이비/오렌지).
+  외부 요청이 하나도 없다 — 망분리 환경에서 그대로 연다. 그림은 파일 안(data:)에 들어 있다.
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3;
+  --red:#A8392C; --redbg:#FBEFED;
+  --pur:#5B3FA8; --purbg:#F5F2FC;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,'Helvetica Neue',
+    'Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw span{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:19px;color:var(--navy);font-weight:800;margin:30px 0 10px}
+h4.h4{font-size:16px;color:var(--navy2);font-weight:800;margin:22px 0 8px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+ul,ol{margin:0 0 14px;padding-left:22px;font-size:15px;color:var(--ink2)}
+li{margin:4px 0}
+blockquote{margin:0 0 14px;padding:8px 16px;border-left:3px solid var(--line);color:var(--mute)}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto}
+pre code{background:none;border:none;padding:0}
+hr{border:none;border-top:1px solid var(--line);margin:22px 0}
+
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 16px}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td:first-child{font-weight:700;color:var(--navy);white-space:nowrap}
+
+figure{margin:8px 0 20px}
+figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 10px rgba(11,35,64,.06)}
+figcaption{font-size:13px;color:var(--mute);margin-top:6px;text-align:center}
+
+/* 메모 — 위키의 메모 블록 다섯 종류와 같은 뜻 */
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin:16px 0}
+.kbox p{display:inline;margin:0}
+.kbox > b:first-child{color:#8A4A0C;margin-right:6px}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)}
+.kbox.blue > b:first-child{color:var(--fact)}
+.kbox.green{border-left-color:var(--ok);background:var(--okbg)}
+.kbox.green > b:first-child{color:var(--ok)}
+.kbox.red{border-left-color:var(--red);background:var(--redbg)}
+.kbox.red > b:first-child{color:var(--red)}
+.kbox.purple{border-left-color:var(--pur);background:var(--purbg)}
+.kbox.purple > b:first-child{color:var(--pur)}
+
+ol.toc{columns:2;column-gap:28px;padding-left:0;list-style:none}
+ol.toc li{break-inside:avoid;margin:0 0 8px}
+ol.toc a{display:block;padding:9px 14px;border:1px solid var(--line);border-radius:8px;text-decoration:none;
+  color:var(--navy);font-weight:700;background:var(--soft)}
+ol.toc a:hover{border-color:var(--aws);background:#FFFBF4}
+.top{text-align:right;font-size:13px;margin:18px 0 0}
+.top a{color:var(--mute);text-decoration:none}
+
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+  ol.toc{columns:1}
+}
+@media print{
+  body{background:#fff}
+  body::before{display:none}
+  section.s{border:none;padding:24px 0;break-before:page}
+  .top{display:none}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">{{KICKER}}</div>
+  <h1>{{HEADLINE}}</h1>
+  <div class="cs">{{SUBTITLE}}</div>
+  <div class="kw">{{KW}}</div>
+  <div class="meta">{{META}}</div>
+</header>
+
+{{SECTIONS}}
+
+</div>
+</body></html>

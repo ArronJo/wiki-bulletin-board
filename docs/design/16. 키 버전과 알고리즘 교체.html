@@ -1,0 +1,310 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>키 버전과 알고리즘 교체 (2026-12-09)</title>
+<!--
+  위키가 저장 · 전송하는 암호문의 키 버전 · 알고리즘 판(version) 관리와 교체 절차.
+  세로 보고서 템플릿(projects-llm-report/ref/ref-report-vertical)의 구성 · 색을 따른다 (15. 서버 인증서 모드.html 과 같은 스타일).
+  외부 요청이 없다 — CDN · 외부 글꼴을 부르지 않는다 (망분리 전제).
+  결정 · 표 원본: 03. 아키텍처.md (CBOM 아래 '알고리즘 교체' 표)
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A; --aws:#FF9900;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --crit:#7A1020; --critbg:#FBE9EC; --high:#B3261E; --highbg:#FDEDEB;
+  --mid:#B4560F; --midbg:#FDF4EA; --low:#1B5E9E; --lowbg:#EEF4FB;
+  --font:'Pretendard Variable',Pretendard,'Noto Sans KR',-apple-system,BlinkMacSystemFont,
+    system-ui,Roboto,'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.86em;background:#EEF1F5;border:1px solid #E1E6EC;border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--navy3)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:38px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600;text-decoration:none}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;padding:36px 40px 34px;margin-top:22px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:27px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.scroll{overflow-x:auto}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.sev{display:inline-block;font-size:12px;font-weight:800;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.sev.c{background:var(--critbg);color:var(--crit);border:1px solid #E7B9C1}
+.sev.h{background:var(--highbg);color:var(--high);border:1px solid #F0C3BE}
+.sev.m{background:var(--midbg);color:var(--mid);border:1px solid #F0D6B4}
+.sev.l{background:var(--lowbg);color:var(--low);border:1px solid #C6D9EC}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff}
+.stat .n{font-size:40px;font-weight:800;line-height:1}
+.stat .l{font-size:13px;color:var(--mute);margin-top:6px}
+.stat.c .n{color:var(--crit)} .stat.h .n{color:var(--high)} .stat.m .n{color:var(--mid)} .stat.l .n{color:var(--low)}
+.f{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-top:14px;background:#fff}
+.f.m{border-left:5px solid var(--mid)} .f.l{border-left:5px solid var(--low)}
+.f h4{margin:0 0 8px;font-size:16px;color:var(--navy);font-weight:800;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.f .id{font-family:var(--mono);font-size:13px;color:var(--mute)}
+.f dl{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;margin:0;font-size:14px}
+.f dt{color:var(--mute);font-weight:700}
+.f dd{margin:0;color:var(--ink2)}
+.f pre{margin:6px 0 0;background:#0F1B2B;color:#D6E3F0;border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:12.5px;overflow-x:auto;white-space:pre}
+.conf{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border:1px solid var(--okbd);border-radius:20px;padding:2px 9px}
+.conf.code{color:var(--navy3);background:#EEF4FB;border-color:#C6D9EC}
+ul.ok{margin:0;padding-left:20px;font-size:14.5px;color:var(--ink2)}
+ul.ok li{margin:4px 0}
+
+.flow{display:grid;grid-template-columns:1fr 40px 1.2fr 40px 1fr;align-items:center;gap:0;margin-top:8px}
+.node{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--soft);font-size:14px;color:var(--ink2)}
+.node b{display:block;color:var(--navy);font-size:15px;margin-bottom:4px}
+.node.n{background:#0F1B2B;color:#D6E3F0;border-color:#0F1B2B}.node.n b{color:var(--aws)}
+.arr{text-align:center;color:var(--navy3);font-size:22px;font-weight:800}
+.mode{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:18px 20px;background:#fff}
+.mcard.d{border:2px solid var(--aws);background:#FFFCF6}
+.mcard h4{margin:0 0 4px;font-size:18px;color:var(--navy);font-family:var(--mono)}
+.mcard .tag{display:inline-block;font-size:12px;font-weight:800;color:#8A4A0C;background:#FFF1DC;border:1px solid #F3D3A6;border-radius:20px;padding:2px 9px;margin-bottom:8px}
+.mcard p{font-size:14px;margin:6px 0 0}
+pre.cmd{margin:10px 0 0;background:#0F1B2B;color:#D6E3F0;border-radius:10px;padding:14px 16px;font-family:var(--mono);font-size:13px;overflow-x:auto;white-space:pre;line-height:1.6}
+pre.cmd .c{color:#7E93AC}
+.yes{color:var(--ok);font-weight:800}.no{color:var(--high);font-weight:800}.mid{color:var(--mid);font-weight:800}
+@media (max-width:760px){.flow{grid-template-columns:1fr}.arr{transform:rotate(90deg)}.mode{grid-template-columns:1fr}}
+
+</style></head><body><div class="doc">
+
+<header class="cover">
+  <div class="kicker">KEY VERSION · ALGORITHM AGILITY · 2026-12-09</div>
+  <h1>키 버전과 알고리즘 교체 — <em>판(version)</em>으로 관리한다</h1>
+  <div class="cs">위키가 저장하거나 주고받는 암호문에는 모두 '판 번호' 가 붙는다. 새 알고리즘은 판을 하나 더하고 '지금 판' 을 올리면 된다.</div>
+  <div class="kw">
+    <a href="#s1">1. 요약</a><a href="#s2">2. 용어</a><a href="#s3">3. 대상별 판</a><a href="#s4">4. 키 교체</a>
+    <a href="#s5">5. 알고리즘 교체 절차</a><a href="#s6">6. 확인</a><a href="#s7">7. 한계</a><a href="#s8">8. 사용 예시</a>
+  </div>
+  <div class="meta">대상: wiki-bulletin-board · 운영 반영 2026-12-09 (백업 wiki-backup-20261209T052922Z) · 표 원본: <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md" style="color:#A9BED6">03. 아키텍처.md</a></div>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">01 · SUMMARY</div>
+  <h2 class="t">요약</h2>
+  <div class="rule"></div>
+  <div class="mode">
+    <div class="mcard"><h4>쓰기</h4><p>언제나 <b>지금 판</b>으로 암호화한다.</p></div>
+    <div class="mcard"><h4>읽기</h4><p>값 · 파일에 붙은 판 번호를 보고 <b>그 판의 구현</b>으로 연다. 판 표에 없는 판은 <span class="no">거절한다.</span></p></div>
+    <div class="mcard d"><span class="tag">교체</span><h4>옮기기</h4><p>옛 판으로 저장된 것은 기동할 때 지금 판으로 다시 쓰거나(비밀값 · 파일), 그대로 두고 계속 연다(백업 파일).</p></div>
+  </div>
+  <div class="kbox"><b>지금 상태:</b> 여섯 대상 모두 판 관리가 들어가 있고, 모두 <b>1판</b>으로 돈다. 새 알고리즘(2판) 구현은 아직 없다 — 바꿀 수 있는 <b>구조</b>까지 만들었다 (<a href="#s7">§7</a>). 교체가 실제로 되는지는 시험에서 2판을 더해 확인했다 (<a href="#s6">§6</a>).</div>
+  <p style="margin-top:16px">왜 판으로 나누나: 알고리즘을 바꾸는 날에도 이미 저장된 비밀값 · 파일 · 백업은 옛 알고리즘으로 잠겨 있다. 판 번호가 없으면 무엇으로 잠갔는지 알 수 없어 한꺼번에 바꾸거나 포기해야 한다. 판 번호가 있으면 옛 것과 새 것을 섞어 두고 차례로 옮길 수 있다.</p>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">02 · TERMS</div>
+  <h2 class="t">용어</h2>
+  <div class="sub">처음 보는 사람을 위한 풀이</div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:160px">용어</th><th>뜻</th></tr>
+    <tr><td class="k">판 (version)</td><td>암호화 방식 한 벌에 붙인 번호. 알고리즘 · 키를 뽑는 방법 · 묶는 값(AAD)까지 한 판이다. 예: <code>enc:v1:</code> 의 <code>1</code></td></tr>
+    <tr><td class="k">판 표</td><td>판 번호 → 그 판의 구현을 적은 코드 속 표. 예: <code>SECRET_SUITES = {1: …}</code></td></tr>
+    <tr><td class="k">지금 판</td><td>새로 암호화할 때 쓰는 판. 예: <code>SECRET_CURRENT = 1</code></td></tr>
+    <tr><td class="k">키 버전</td><td>같은 알고리즘에서 <b>키만</b> 바꾼 것. 비밀번호 페퍼 키가 이 방식이다 (<a href="#s4">§4</a>)</td></tr>
+    <tr><td class="k">옛 판 옮기기</td><td>옛 판으로 잠긴 것을 풀어 지금 판으로 다시 잠그는 일. 끝나면 옛 판을 표에서 지운다</td></tr>
+    <tr><td class="k">AAD</td><td>암호문과 함께 묶어 검사하는 값(Additional Authenticated Data). 판 표시를 여기에 넣어, 판 번호만 바꿔 붙이면 열리지 않게 한다</td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">03 · TARGETS</div>
+  <h2 class="t">대상별 판</h2>
+  <div class="sub">암호문을 저장하거나 주고받는 곳 여섯 군데</div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>대상</th><th>판 표시</th><th>지금 판 · 알고리즘</th><th>판 표 (코드)</th><th>옛 판 처리</th></tr>
+    <tr><td class="k">비밀번호 해시</td><td><code>pv&lt;n&gt;:</code></td><td>페퍼 키 v1 · argon2id + HMAC-SHA256 페퍼</td><td><a href="../../backend/app/passwords.py"><code>passwords.py</code></a> (페퍼 키 파일)</td><td>로그인할 때 지금 판으로 다시 해시 (<a href="#s4">§4</a>)</td></tr>
+    <tr><td class="k">감사 로그 사슬</td><td><code>audit_meta.segments</code> — 구간마다 (방식, 키 버전)</td><td><code>hmac-sha256</code> · 키 v1</td><td><a href="../../backend/app/audit.py"><code>audit.py</code></a> <code>ALGS</code> · <code>ALG</code>, 키 묶음 <code>audit-hmac.key</code></td><td>서버 기동 때 옛 방식 · 옛 키로 사슬 전체와 닻을 확인한 뒤, <b>모든 행을 새 방식 · 새 키로 다시 잇는다</b> (행 내용은 그대로, 해시만). 감사 로그 <code>audit.rechain</code> 에 옛 마지막 해시를 남긴다. 사슬이 끊겼거나 닻이 맞지 않으면 다시 잇지 않는다</td></tr>
+    <tr><td class="k">DB 안의 비밀값</td><td><code>enc:v&lt;n&gt;:</code> (키 1) · <code>enc:v&lt;n&gt;k&lt;키&gt;:</code></td><td>v1 · AES-256-GCM</td><td><a href="../../backend/app/secret_store.py"><code>secret_store.py</code></a> <code>SECRET_SUITES</code> · <code>SECRET_CURRENT</code></td><td>기동 때 지금 판으로 다시 암호화 (감사 로그 <code>system.secret_reencrypt</code>)</td></tr>
+    <tr><td class="k">업로드 파일</td><td>파일 머리 <code>WKF&lt;n&gt;</code> (키 1) · <code>WKK&lt;n&gt;&lt;키 1바이트&gt;</code></td><td>1판 · AES-256-GCM (판마다 키를 HKDF 로 따로 뽑음)</td><td><a href="../../backend/app/secret_store.py"><code>secret_store.py</code></a> <code>FILE_SUITES</code> · <code>FILE_CURRENT</code></td><td>기동 때 지금 판으로 다시 쓴다 (<code>file_store.seal_existing</code>)</td></tr>
+    <tr><td class="k">DB 백업 · 키 백업 파일</td><td>머리의 <code>format</code> (<code>wiki-db/&lt;n&gt;</code> · <code>wiki-keys/&lt;n&gt;</code>)</td><td>1판 · scrypt + AES-256-GCM</td><td><a href="../../backend/app/db_backup.py"><code>db_backup.py</code></a> · <a href="../../backend/app/key_backup.py"><code>key_backup.py</code></a> <code>FORMATS</code> · <code>FORMAT</code></td><td>옛 파일은 그대로 두고 계속 연다. 새 백업만 새 판</td></tr>
+    <tr><td class="k">비밀번호 봉투</td><td><code>v</code></td><td>v1 · ML-KEM-768 + HKDF-SHA256 + AES-256-GCM</td><td><a href="../../backend/app/password_transport.py"><code>password_transport.py</code></a> <code>SUITES</code> · <code>VERSION</code>, 화면 <a href="../../frontend/src/lib/passwordEnvelope.ts"><code>passwordEnvelope.ts</code></a> <code>SUITES</code></td><td>저장되는 것이 없다. 화면이 아는 판을 알려 오고(<code>?v=1,2</code>) 서버가 둘 다 아는 가장 높은 판의 키를 준다</td></tr>
+  </table></div>
+  <h3>판 하나의 구현이 갖춰야 하는 것</h3>
+  <ul class="ok">
+    <li>비밀값 · 업로드 파일: <code>derive</code>(판의 키 뽑기) · <code>seal</code> · <code>open</code> — <code>secret_store._AesGcm</code> 과 같은 꼴</li>
+    <li>백업 파일: <code>alg</code> · <code>params</code> · <code>check_params</code> · <code>key</code> · <code>seal</code> · <code>open</code> · <code>stream</code> — <code>key_backup.ScryptAesGcm</code> 과 같은 꼴</li>
+    <li>비밀번호 봉투: <code>alg</code> · <code>label</code> · <code>kem_ct_bytes</code> · <code>new_key</code> · <code>public_bytes</code> · <code>open</code> — <code>password_transport._MlKem768Suite</code> 과 같은 꼴. 화면에도 같은 판의 <code>seal</code> 함수를 넣는다</li>
+  </ul>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">04 · KEY ROTATION</div>
+  <h2 class="t">키 교체</h2>
+  <div class="sub">알고리즘은 그대로 두고 키만 바꾼다. 키 파일 세 개 모두 '키 묶음'(한 파일에 여러 버전, 가장 큰 버전이 지금 키)이다</div>
+  <div class="rule"></div>
+  <pre class="cmd"><span class="c"># 1. 지금 상태 — 현재 버전과 버전별 사용자 수</span>
+./scripts/wiki-admin.sh pepper-status
+
+<span class="c"># 2. 새 버전 키를 만든다. 서버를 다시 시작해야 적용된다</span>
+./scripts/wiki-admin.sh rotate-pepper
+./scripts/board-ctl.sh restart --no-tail
+
+<span class="c"># 3. 사용자가 로그인하면 새 버전으로 다시 해시된다. pepper-status 로 옛 버전 사용자가 0명이 된 것을 확인한 뒤</span>
+./scripts/wiki-admin.sh retire-pepper 1</pre>
+  <div class="scroll" style="margin-top:14px"><table class="tb">
+    <tr><th>키</th><th>새 버전 만들기</th><th>옮기는 때</th><th>옛 버전 지우기</th></tr>
+    <tr><td class="k">비밀번호 페퍼 <code>password-pepper.keys</code></td><td><code>rotate-pepper</code></td><td>각 사용자가 로그인할 때 (또는 비밀번호 초기화)</td><td><code>retire-pepper &lt;버전&gt;</code> — 그 버전 사용자가 0명일 때만</td></tr>
+    <tr><td class="k">감사 로그 <code>audit-hmac.key</code></td><td><code>rotate-audit-key</code></td><td>다음 서버 기동 — 모든 감사 로그를 새 키로 다시 잇는다</td><td><code>retire-audit-key &lt;버전&gt;</code> — 다시 이은 뒤에만. 지우면 그 키로 만든 옛 백업을 되살렸을 때 사슬을 검증할 수 없다</td></tr>
+    <tr><td class="k">DB 비밀값 · 업로드 파일 <code>secret-store.key</code></td><td><code>rotate-secret-key</code></td><td>다음 서버 기동 — 비밀값 · 업로드 파일을 새 키로 다시 암호화</td><td><code>retire-secret-key &lt;버전&gt;</code> — <code>secret-key-status</code> 에서 그 버전 사용이 0 일 때만</td></tr>
+  </table></div>
+  <p class="src">명령은 모두 <code>./scripts/wiki-admin.sh</code> 의 하위 명령이다. 새 버전은 다음 기동 때 쓰인다 — 떠 있는 서버는 키를 기동 때 한 번 읽으므로, 명령이 바로 옮기면 서버와 어긋난다. 키를 바꾼 뒤에는 <code>./scripts/keys.sh export &lt;백업파일&gt;</code> 로 키 백업을 다시 만든다.</p>
+  <h3>2026-12-09 운영의 <code>pepper-status</code> 결과</h3>
+  <pre class="cmd">현재 버전 v1 · 키가 있는 버전 v1
+  v0  1명 (페퍼 도입 전 — 다음 로그인 때 바뀜)
+  v1  8명</pre>
+  <ul class="ok" style="margin-top:14px">
+    <li>옛 버전 사용자가 남아 있으면 <code>retire-pepper</code> 는 지우지 않는다. 오래 로그인하지 않는 계정은 비밀번호 초기화로 옮긴다.</li>
+    <li>키를 바꾼 뒤에는 키 백업을 다시 만든다 — <code>./scripts/keys.sh export &lt;백업파일&gt;</code> (감사 로그 · 페퍼 · 비밀값 키를 암호 건 파일 하나로).</li>
+  </ul>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">05 · ALGORITHM SWAP</div>
+  <h2 class="t">알고리즘 교체 절차</h2>
+  <div class="sub">예: DB 안의 비밀값을 새 알고리즘으로 바꿀 때. 다른 대상도 같은 순서다</div>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:56px">순서</th><th>할 일</th><th>어디서</th></tr>
+    <tr><td class="k">1</td><td>새 알고리즘으로 판 하나의 구현을 만든다 (<a href="#s3">§3</a> 의 꼴). 검증된 라이브러리를 쓴다</td><td><code>secret_store.py</code></td></tr>
+    <tr><td class="k">2</td><td>판 표에 2판으로 더하고, AAD 표시도 새로 정한다 (예: <code>wiki-secret-v2</code>)</td><td><code>SECRET_SUITES[2] = (…, "wiki-secret-v2")</code></td></tr>
+    <tr><td class="k">3</td><td>지금 판을 올린다</td><td><code>SECRET_CURRENT = 2</code></td></tr>
+    <tr><td class="k">4</td><td>암호 사용 목록(CBOM)에 새 호출을 적는다 — 빠지면 시험이 실패한다</td><td><a href="../../backend/app/crypto_inventory.py"><code>crypto_inventory.py</code></a></td></tr>
+    <tr><td class="k">5</td><td>시험: 옛 판 값이 열리는지, 기동 때 옮겨지는지 (<a href="#s6">§6</a>)</td><td><code>tests/</code></td></tr>
+    <tr><td class="k">6</td><td>백업 → 재기동. 기동 로그에서 판과 옮긴 수를 본다</td><td><code>wiki-admin.sh backup</code> · <code>board-ctl.sh restart</code></td></tr>
+    <tr><td class="k">7</td><td>옛 판이 0건이 된 것을 확인하고 판 표에서 1판을 지운다. 지운 판의 값은 그 뒤 '모르는 판' 으로 거절된다</td><td><code>SECRET_SUITES</code></td></tr>
+  </table></div>
+  <div class="kbox"><b>비밀번호 봉투만 다르다:</b> 서버(<code>password_transport.py</code>)와 화면(<code>passwordEnvelope.ts</code>)에 <b>같은 번호의 판을 함께</b> 넣고 함께 배포한다. 배포 전에 열어 둔 화면은 옛 판만 안다고 알려 오므로 서버가 옛 판 키를 준다 — 옛 판을 지우기 전까지는 그 판도 쓰인다.</div>
+</section>
+
+<section class="s" id="s6">
+  <div class="eyebrow">06 · VERIFY</div>
+  <h2 class="t">확인</h2>
+  <div class="rule"></div>
+  <h3>판 교체 시험 — 시험 안에서 2판을 더해 교체를 해 본다</h3>
+  <pre class="cmd">cd backend
+.venv-test/bin/python -m pytest -q -k swap tests/test_secret_store.py tests/test_file_store.py \
+  tests/test_db_backup.py tests/test_key_backup.py tests/test_password_transport.py
+<span class="c"># 마지막 줄이 "5 passed" 여야 한다 (2026-12-09 실행 결과: 5 passed)</span></pre>
+  <div class="scroll" style="margin-top:14px"><table class="tb">
+    <tr><th>시험</th><th>확인하는 것</th></tr>
+    <tr><td class="k">비밀값</td><td>1판 값이 열린다 · 기동 때 2판으로 옮겨진다 · 감사 로그에 키 값이 남지 않는다 · 지운 판은 거절된다</td></tr>
+    <tr><td class="k">업로드 파일</td><td>옮기기 전에도 1판 파일이 보인다 · 기동 때 <code>WKF2</code> 로 다시 써진다 · 두 번 돌려도 같다</td></tr>
+    <tr><td class="k">DB 백업</td><td>새 백업은 <code>wiki-db/2</code> · 1판 백업으로 복원된다 · 1판을 지우면 복원을 거절한다</td></tr>
+    <tr><td class="k">키 백업</td><td>새 파일은 <code>wiki-keys/2</code> · 1판 파일도 열린다 · 1판을 지우면 거절한다</td></tr>
+    <tr><td class="k">비밀번호 봉투</td><td>키는 2판으로 나간다 · 1판만 아는 화면에는 1판 키를 주고 그 봉투를 연다 · 겹치는 판이 없으면 지금 판</td></tr>
+  </table></div>
+  <h3>기동 로그 — 판이 한 줄에 나온다 (2026-12-09 운영)</h3>
+  <pre class="cmd">audit = hmac-sha256 · key …/audit-hmac.key · chain ok
+password_pepper = argon2id + hmac-sha256 pepper · 현재 v1 · … · 해시 v0 1명 · v1 8명
+secret_store = v1 · file v1 · key …/secret-store.key · 암호화 1건 · 이번에 바꿈 0건 · 판 옮김 0건</pre>
+  <p class="src">로그 파일: <code>../wiki-bulletin-board-data/logs/app.log</code>. 봉투 판은 <code>curl -sk "https://127.0.0.1:3300/api/auth/password-key?v=1"</code> 응답의 <code>v</code> · <code>alg</code> 로 본다.</p>
+</section>
+
+<section class="s" id="s7">
+  <div class="eyebrow">07 · LIMITS</div>
+  <h2 class="t">한계</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th style="width:200px">항목</th><th>내용</th></tr>
+    <tr><td class="k">새 알고리즘 없음</td><td>바꿀 수 있는 구조만 있다. 실제 2판 구현은 아직 없고, 모두 1판으로 돈다</td></tr>
+    <tr><td class="k">봉투의 옛 판</td><td>화면이 옛 판만 안다고 알리면 서버는 그 판으로 준다. 옛 판을 판 표에서 지워야 교체가 끝난다</td></tr>
+    <tr><td class="k">일괄 초기화 뒤 전달</td><td>임시 비밀번호는 24시간 뒤 만료된다. 그 안에 전달받지 못한 사람은 한 명씩 다시 초기화한다. 내려받은 CSV · <code>--out</code> 파일은 암호가 없으니 전달이 끝나면 지운다</td></tr>
+    <tr><td class="k">감사 로그 다시 잇기 전</td><td>한 행만 고치면 다음 행의 이전 해시가 틀어져 사슬 검증에서 잡힌다. 새어 나간 옛 키로 고친 행부터 끝까지 다시 계산하면 사슬 검증은 통과하지만, 마지막 행의 해시가 닻과 달라져 잡히고 다시 잇기도 거절된다. 남는 경우는 키 폴더의 닻 파일까지 고칠 수 있을 때(서버 계정 권한)뿐이다 — <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md">03. 아키텍처.md</a> §7-3-4 의 닻 한계와 같다. 사슬 · 닻 검사는 서버 기동 · 감사 로그 화면 열기 · DB 복원 때 돈다 (정해진 시각에 도는 작업은 없다)</td></tr>
+    <tr><td class="k">옛 백업의 사슬</td><td>DB 백업 · 정기 백업 안의 감사 로그는 만들 때의 키로 이어져 있다. <code>retire-audit-key</code> 로 그 키를 지우면 그 백업을 되살렸을 때 사슬을 검증할 수 없다 (복원이 멈춘다)</td></tr>
+    <tr><td class="k">유출 안내 조회 키</td><td>개인별 유출 항목 조회의 해시 키는 비밀값 키의 가장 낮은 버전에서 뽑는다. 식별값을 저장하지 않아 새 키로 다시 만들 수 없기 때문이다 — 유출 안내 대상자가 남아 있는 동안 그 버전은 <code>retire-secret-key</code> 가 지우지 않는다</td></tr>
+    <tr><td class="k">옛 백업 파일</td><td>옛 판 백업 파일은 다시 암호화하지 않는다. 판 표에서 그 판을 지우면 그 백업으로는 복원할 수 없다</td></tr>
+    <tr><td class="k">페퍼 도입 전 해시</td><td>2026-12-09 운영에 v0(페퍼 도입 전) 해시 계정이 1명 있다. 그 사람이 로그인하거나 비밀번호를 초기화하면 바뀐다</td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s8">
+  <div class="eyebrow">08 · EXAMPLES</div>
+  <h2 class="t">사용 예시</h2>
+  <div class="sub">판 번호는 대상마다 따로 센다. 아래 두 예시는 서로 다른 대상의 판이다</div>
+  <div class="rule"></div>
+
+  <h3 id="s8-1">8-1. 개인정보가 유출됐을 때 — 비밀번호 페퍼 키를 v2 로 (키 교체)</h3>
+  <p>상황: DB 백업 파일과 서버의 키 폴더(<code>~/.config/wiki-bulletin-board/</code>)가 함께 밖으로 나갔다. 비밀번호 해시는 페퍼 키 v1 로 만들어져 있어, 키까지 가진 사람은 해시에 비밀번호를 대입해 볼 수 있다.</p>
+  <div class="kbox"><b>먼저 알아 둘 것:</b> 키를 v2 로 바꿔도 <b>이미 나간 v1 해시는 안전해지지 않는다.</b> 나간 사람이 v1 키도 가졌기 때문이다. 키 교체는 <b>앞으로</b> 만드는 해시를 지키는 일이고, 나간 해시는 <b>비밀번호 자체를 바꿔야</b> 쓸모없어진다. DB 만 나가고 키 폴더는 안전하면 해시 · 비밀값 · 업로드 파일은 키 없이 풀 수 없다 — 이때 키 교체는 필수가 아니다.</div>
+  <div class="scroll" style="margin-top:14px"><table class="tb">
+    <tr><th style="width:56px">순서</th><th>할 일</th><th>명령 · 화면</th></tr>
+    <tr><td class="k">1</td><td>지금 상태를 남긴다 — 버전별 사용자 수</td><td><code>./scripts/wiki-admin.sh pepper-status</code></td></tr>
+    <tr><td class="k">2</td><td>페퍼 키 v2 를 만들고 서버를 다시 시작한다. 이 뒤로 새로 만드는 해시는 모두 v2</td><td><code>./scripts/wiki-admin.sh rotate-pepper</code><br><code>./scripts/board-ctl.sh restart --no-tail</code></td></tr>
+    <tr><td class="k">3</td><td>모든 사용자의 비밀번호를 한꺼번에 초기화한다. 모두 로그아웃되고, 임시 비밀번호가 v2 로 해시되며, 첫 로그인 때 본인이 새 비밀번호로 바꾼다. 나간 비밀번호는 이것으로 쓸모없어진다. 내 비밀번호는 따로 바꾼다</td><td>관리 화면 › 사용자 › <b>전체 비밀번호 초기화</b> (primary-owner, 비밀번호 재확인. 목록을 한 번 보여 주고 CSV 로 내려받을 수 있다)<br>화면에 들어갈 수 없으면 <code>./scripts/wiki-admin.sh reset-all-passwords --out &lt;CSV&gt;</code> (primary-owner 포함 모두)</td></tr>
+    <tr><td class="k">4</td><td>v1 사용자가 0명이 된 것을 확인하고 v1 키를 지운다. v1 사용자가 남아 있으면 명령이 지우지 않고 멈춘다</td><td><code>./scripts/wiki-admin.sh pepper-status</code><br><code>./scripts/wiki-admin.sh retire-pepper 1</code></td></tr>
+    <tr><td class="k">5</td><td>바뀐 키로 키 백업을 다시 만들고, 옛 키 백업 파일은 폐기한다</td><td><code>./scripts/keys.sh export &lt;백업파일&gt;</code></td></tr>
+    <tr><td class="k">6</td><td>DB 안의 비밀값(구글 지도 키)은 <b>값 자체</b>를 바꾼다 — 구글 콘솔에서 새 키를 받아 시스템 설정에 다시 넣는다. 비밀값 키(<code>secret-store.key</code>)를 바꾸는 명령은 없다 (<a href="#s7">§7</a>)</td><td>관리 화면 › 시스템 설정 › 구글 지도 키</td></tr>
+    <tr><td class="k">7</td><td>유출 통지 · 게시 의무를 확인한다</td><td><a href="../08.%20%EC%BB%B4%ED%94%8C%EB%9D%BC%EC%9D%B4%EC%96%B8%EC%8A%A4.md">08. 컴플라이언스.md</a> §5</td></tr>
+  </table></div>
+  <h3>2 번을 실행했을 때 나오는 안내 (코드: <code>backend/app/cli.py</code>)</h3>
+  <pre class="cmd">페퍼 키 v2 을 만들었습니다 (이전 v1). 키 파일을 다시 보관하세요: …/password-pepper.keys
+서버를 다시 시작해야 새 버전으로 해시합니다: ./scripts/board-ctl.sh restart
+옛 버전 사용자는 다음 로그인 때 새 버전으로 바뀝니다. 남은 수는 pepper-status 로 봅니다.</pre>
+  <p class="src">이 예시의 명령은 운영에서 실행하지 않았다 — 운영의 키가 바뀐다. 안내 문구는 코드에서 옮겼고, <code>pepper-status</code> 만 2026-12-09 운영에서 실행했다 (<a href="#s4">§4</a>).</p>
+
+  <h3 id="s8-2">8-2. 암호 알고리즘이 약해졌을 때 — DB 비밀값 · 업로드 파일을 v3 로 (알고리즘 교체)</h3>
+  <p>상황: 지금 쓰는 AES-256-GCM 에 약점이 발표돼 다른 알고리즘으로 옮겨야 한다. 이 예시는 비밀값 판이 이미 v2 까지 쓰였다고 보고(예: 키를 바꾼 판) 새 판을 <b>v3</b> 으로 만든다. 새 알고리즘은 예로 ChaCha20-Poly1305 를 쓴다 — 같은 <code>cryptography</code> 패키지에 들어 있어 새 패키지를 들이지 않는다.</p>
+  <h3>코드 — <code>backend/app/secret_store.py</code> 에 판을 더하고 지금 판을 올린다</h3>
+  <pre class="cmd"><span class="c"># 1. 새 알고리즘 구현 — 판 하나의 꼴(derive · seal · open)을 맞춘다</span>
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+
+class _ChaCha20Poly1305(_AesGcm):          <span class="c"># derive(판마다 키 뽑기)는 그대로 물려받는다</span>
+    def seal(self, key, data, aad):
+        nonce = secrets.token_bytes(_NONCE)
+        return nonce, ChaCha20Poly1305(key).encrypt(nonce, data, aad)
+
+    def open(self, key, nonce, ct, aad):
+        return ChaCha20Poly1305(key).decrypt(nonce, ct, aad)
+
+<span class="c"># 2. 판 표에 v3 을 더한다 — 옛 판(v1 · v2)은 옮기기가 끝날 때까지 남긴다</span>
+SECRET_SUITES[3] = (_ChaCha20Poly1305(b"wiki-secret-v3"), "wiki-secret-v3")
+FILE_SUITES[3] = _ChaCha20Poly1305(b"wiki-file-store-v3")
+
+<span class="c"># 3. 지금 판을 올린다</span>
+SECRET_CURRENT = 3
+FILE_CURRENT = 3</pre>
+  <div class="scroll" style="margin-top:14px"><table class="tb">
+    <tr><th style="width:56px">순서</th><th>할 일</th><th>확인</th></tr>
+    <tr><td class="k">4</td><td>암호 사용 목록에 ChaCha20-Poly1305 호출을 적는다</td><td><code>tests/test_crypto_inventory.py</code> 통과</td></tr>
+    <tr><td class="k">5</td><td>시험 — 판 교체 시험이 v3 에서도 통과하는지 (<a href="#s6">§6</a>)</td><td><code>pytest -k swap …</code> 마지막 줄 <code>passed</code></td></tr>
+    <tr><td class="k">6</td><td>백업 → 재기동. 기동 때 비밀값은 v3 으로 다시 암호화되고, 업로드 파일은 <code>WKF3</code> 으로 다시 써진다</td><td>기동 로그 <code>secret_store = v3 · file v3 · … 판 옮김 N건</code>, 감사 로그 <code>system.secret_reencrypt</code> (<code>"from": 1</code> 또는 <code>2</code>, <code>"to": 3</code>)</td></tr>
+    <tr><td class="k">7</td><td>옛 판이 남지 않은 것을 확인하고 판 표에서 v1 · v2 를 지운다. 그 뒤 옛 판 값 · 파일은 '모르는 판' 으로 거절된다</td><td>기동 로그 <code>판 옮김 0건</code> · 업로드 폴더에 <code>WKF1</code> · <code>WKF2</code> 머리 파일 없음</td></tr>
+  </table></div>
+  <h3>위 코드를 실제로 돌려 본 결과 (2026-12-09, 임시 키 · 운영 미반영)</h3>
+  <pre class="cmd">enc:v3:…   <span class="c"># 새로 암호화한 비밀값 머리</span>
+AIzaTEST   <span class="c"># v1 으로 저장했던 값도 열린다</span>
+AIzaTEST   <span class="c"># v3 으로 저장한 값이 열린다</span>
+WKF3 hello <span class="c"># 업로드 파일 머리 · 열린 내용</span></pre>
+  <ul class="ok" style="margin-top:14px">
+    <li><b>같은 순서를 다른 대상에도 쓴다:</b> 백업 파일은 <code>db_backup.FORMATS["wiki-db/3"]</code> · <code>key_backup.FORMATS["wiki-keys/3"]</code> 를 더하고 <code>FORMAT</code> 을 올린다 — 옛 백업 파일은 다시 암호화하지 않으므로, 그 판을 지우기 전에 새 판으로 백업을 다시 만든다.</li>
+    <li><b>비밀번호 봉투가 약해졌으면:</b> 서버 <code>password_transport.SUITES[3]</code> 과 화면 <code>passwordEnvelope.ts</code> 의 <code>SUITES[3]</code> 을 함께 넣고 <code>VERSION = 3</code> 으로 배포한 뒤, 옛 판을 지운 판을 다시 배포한다.</li>
+  </ul>
+</section>
+
+</div></body></html>

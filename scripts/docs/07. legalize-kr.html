@@ -1,0 +1,348 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>대한민국 법령 저장소 적재 — 스크립트와 흐름</title>
+<!--
+  scripts/legalize-kr.sh 가 legalize-kr 법령을 위키 스페이스로 넣는 과정을 그림으로 본다.
+  템플릿: projects-llm-report/ref/ref-report-vertical (세로 문서).
+  외부 요청이 없다 — 글꼴은 스택만 선언하고, 그림은 인라인 SVG · CSS 다.
+  수치(실측 · 상한)는 여기서 소유하지 않는다. 소유 문서를 가리킨다 (§8).
+-->
+<link rel="stylesheet" href="assets/report.css"></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 07 · LEGALIZE-KR.SH</div>
+  <h1>마크다운을 <em>내보내기 형식</em>으로 바꾸고,<br>화면 가져오기와 <em>같은 길</em>로 넣는다</h1>
+  <div class="cs"><code style="background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.2)">./scripts/legalize-kr.sh load --finance</code> 한 줄이 GitHub 의 법령 파일을 위키 스페이스 '금융 법령 저장소' 로 만드는 과정.</div>
+  <div class="kw"><span>git 얕은 받기</span><span>Node 변환기</span><span>스페이스 내보내기 형식</span><span>app.cli import-space</span><span>SQLite 직접 적재</span><span>실패하면 되돌림</span></div>
+  <div class="meta">기준 2026-11-24 · 저장소 <code style="background:rgba(255,255,255,.08);color:#D6E3F0;border-color:rgba(255,255,255,.2)">106f06c</code> 로 시험 데이터 폴더에서 확인</div>
+  <nav class="toc">
+    <a href="#s1">1. 한눈에</a><a href="#s2">2. 왜 이렇게 나눴나</a><a href="#s3">3. 스크립트 다섯 단계</a>
+    <a href="#s4">4. 변환기 안</a><a href="#s5">5. 넣기 안</a><a href="#s6">6. 서버가 떠 있을 때</a>
+    <a href="#s7">7. 실패하면</a><a href="#s8">8. 값 · 영향</a>
+  </nav>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 한눈에</div>
+  <h2 class="t">세 번 모양이 바뀐다</h2>
+  <p class="sub">마크다운 파일 → 위키 내보내기 형식 폴더 → DB 의 행. HTTP API 는 거치지 않는다 — 서버 PC 에서 DB 파일에 직접 쓴다.</p>
+  <div class="rule"></div>
+
+  <div class="hflow">
+    <div class="fnode"><div class="n">원본</div><div class="h">GitHub<br>legalize-kr</div><div class="d"><code>kr/&lt;법령명&gt;/법률.md</code> 등 법령 하나당 마크다운 파일 하나</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">① git</div><div class="h">저장소 받기</div><div class="d">현재 내용만 (<code>--depth 1</code>). <code>&lt;데이터 폴더&gt;/sources/legalize-kr</code></div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">② Node</div><div class="h">변환</div><div class="d">마크다운 → 위키 본문(Tiptap JSON). <code>frontend/scripts/legalize-kr-convert.mjs</code></div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">중간 결과</div><div class="h">내보내기 형식 폴더</div><div class="d"><code>manifest.json</code> · <code>pages.jsonl</code> · <code>page_versions.jsonl</code></div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">③ Python</div><div class="h">넣기</div><div class="d"><code>python -m app.cli import-space</code> — 화면 가져오기와 같은 코드</div></div>
+    <div class="arr">→</div>
+    <div class="fnode db"><div class="n">결과</div><div class="h">SQLite</div><div class="d">스페이스 1개 · 페이지 · 버전 · 검색 색인 · 감사 로그</div></div>
+  </div>
+
+  <div class="kbox blue"><b>핵심</b> — 변환기는 '다른 위키에서 내보낸 스페이스 파일' 과 똑같은 모양을 만든다. 그래서 넣는 쪽은 새로 짜지 않고, 이미 화면의 <b>스페이스 가져오기</b>가 쓰는 검사 · 넣기 · 공개 코드를 그대로 부른다.</div>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 왜 이렇게 나눴나</div>
+  <h2 class="t">변환은 Node, 넣기는 Python</h2>
+  <p class="sub">각 단계를 이미 그 일을 하는 검증된 코드 · 패키지가 있는 쪽에 맡겼다.</p>
+  <div class="rule"></div>
+  <div class="grid g3">
+    <div class="card o">
+      <h4>변환기가 frontend/ 에 있는 이유</h4>
+      <p>마크다운 → Tiptap JSON 변환 패키지 <code>@tiptap/markdown</code> 이 프론트엔드에 이미 설치돼 있다 (페이지 내보내기용 — <a href="../../frontend/src/lib/pageExport.ts">pageExport.ts</a>).</p>
+      <p>백엔드(Python)에는 마크다운 · YAML 해석 패키지가 없다. 새로 들이는 것은 확인을 받아야 하는 일이다.</p>
+      <p>Node 는 스크립트 위치에서 위로 올라가며 <code>node_modules</code> 를 찾는다. 그래서 <code>frontend/</code> 안에 둬야 그 패키지를 부를 수 있다.</p>
+    </div>
+    <div class="card">
+      <h4>중간에 '내보내기 형식' 을 둔 이유</h4>
+      <p>위키에는 이미 스페이스 내보내기 · 가져오기 형식이 있다 (<a href="../../backend/app/project_io.py">project_io.py</a> 첫머리).</p>
+      <p>이 형식으로 만들면 넣는 코드 · 검사 · 되돌리기를 새로 짜지 않는다. 직접 저장할 때와 같은 본문 검사(<code>clean_body</code>)를 거친다.</p>
+    </div>
+    <div class="card g">
+      <h4>화면 업로드 대신 CLI 로 넣는 이유</h4>
+      <p>변환 결과가 수백 MB 다. 화면 가져오기는 브라우저 업로드 상한(<code>IMPORT_MAX_BYTES</code>)에 걸린다.</p>
+      <p>CLI 는 파일이 이미 서버 PC 에 있으므로 업로드 없이 같은 코드를 부른다. 읽는 양의 상한만 폴더 크기에 맞춘다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 스크립트 다섯 단계</div>
+  <h2 class="t"><code style="font-size:.8em">scripts/legalize-kr.sh load &lt;--all | --finance | --insurance&gt;</code></h2>
+  <p class="sub">한 단계라도 실패하면 오류와 대안을 찍고 멈춘다. 서버는 떠 있어도 된다 (<a href="#s6">§6</a>).</p>
+  <div class="rule"></div>
+
+<pre class="cmd"><span class="c"># 넣는 사람은 최고 관리자. 다른 관리자로: LEGALIZE_KR_AS=&lt;아이디&gt; ./scripts/legalize-kr.sh load --finance · 옵션은 반드시 하나 (없으면 오류)</span>
+./scripts/legalize-kr.sh load --finance   <span class="c"># 금융권 법령만 — 목록: scripts/lib/legalize-kr-finance.md §5-1</span>
+./scripts/legalize-kr.sh load --insurance <span class="c"># 보험법 저장소 — 법령 + 행정규칙, 목록: scripts/lib/insurance-law.md</span></pre>
+  <p><code>--insurance</code> 는 행정규칙 저장소 <a href="https://github.com/legalize-kr/admrule-kr" target="_blank" rel="noopener noreferrer">admrule-kr</a> 의 <code>국무총리/금융위원회</code> 폴더만 받아(sparse) 목록 §2 의 경로로 고른다. 스페이스 안을 <code>법령</code> · <code>행정규칙</code> 두 묶음으로 나눈다. 행정규칙 페이지의 원본 작성자 표시는 <code>국가법령정보센터 (admrule-kr)</code>.</p>
+  <p><code>--finance</code> 는 목록 파일 §5-1 표의 법령 이름과 폴더 첫 파일의 제목을 띄어쓰기 없이 맞춰 그 폴더(법률 · 시행령 · 시행규칙)만 넣는다. 목록의 법령을 저장소에서 못 찾으면(이름 변경 · 폐지) 넣지 않고 멈춘다. 같은 이름 스페이스가 있으면 페이지가 하나도 없을 때(휴지통으로 비웠을 때)만 그 스페이스에 넣는다.</p>
+
+  <div class="steps">
+    <div class="step">
+      <div class="no">1</div>
+      <div>
+        <h4>넣을 수 있는지 먼저 확인</h4>
+        <p>오래 걸리는 받기 · 변환 전에, 같은 이름 스페이스가 이미 있는지 · 넣는 사람(관리자)이 있는지만 본다. DB 에는 아무것도 쓰지 않는다.</p>
+        <p><code>python -m app.cli import-space &lt;폴더&gt; --name "금융 법령 저장소" --check</code></p>
+        <div class="where"><a href="../legalize-kr.sh">scripts/legalize-kr.sh</a> <code>cmd_load</code> · <a href="../../backend/app/cli.py">backend/app/cli.py</a> <code>import_space(check_only=True)</code></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="no">2</div>
+      <div>
+        <h4>저장소 받기</h4>
+        <p>처음: <code>git clone --depth 1 --single-branch --branch main</code> 을 <code>.part</code> 폴더에 받고 끝나면 이름을 바꾼다 (중간에 끊긴 폴더가 완성본처럼 보이지 않게).</p>
+        <p>다음부터: <code>git fetch --depth 1 origin main</code> → <code>git reset --hard FETCH_HEAD</code>. 원본 저장소가 이력을 다시 쓸 수 있다고 안내하므로(force-push) 받은 것으로 맞춘다.</p>
+        <div class="where">위치 <code>&lt;데이터 폴더&gt;/sources/legalize-kr</code> — 데이터 폴더는 서버와 같은 설정(<code>load_settings().data_dir</code>)에서 읽는다. iCloud 폴더면 멈춘다</div>
+      </div>
+    </div>
+    <div class="step hi">
+      <div class="no">3</div>
+      <div>
+        <h4>위키 형식으로 변환</h4>
+        <p>법령 파일마다 머리말(YAML) · 본문(마크다운)을 읽어 위키 페이지로 바꾸고, 페이지를 만들 때마다 바로 파일에 쓴다 (본문 전체를 메모리에 들지 않는다). 자세한 규칙은 <a href="#s4">§4</a>.</p>
+        <p><code>(cd frontend &amp;&amp; node scripts/legalize-kr-convert.mjs &lt;저장소&gt; &lt;출력 폴더&gt; "금융 법령 저장소")</code></p>
+        <div class="where">출력 <code>&lt;데이터 폴더&gt;/sources/legalize-kr-export</code> · <a href="../../frontend/scripts/legalize-kr-convert.mjs">frontend/scripts/legalize-kr-convert.mjs</a></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="no">4</div>
+      <div>
+        <h4>넣기 전 DB 백업</h4>
+        <p>정기 백업과 같은 동작을 지금 한 번 한다. 넣은 뒤 되돌리고 싶을 때 이 백업으로 복원한다 (<a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §6-2).</p>
+        <div class="where"><code>python -m app.cli backup</code> → <a href="../../backend/app/jobs.py">backend/app/jobs.py</a> <code>run_backup</code></div>
+      </div>
+    </div>
+    <div class="step hi">
+      <div class="no">5</div>
+      <div>
+        <h4>새 스페이스로 넣기</h4>
+        <p>변환 폴더를 화면 가져오기와 같은 작업으로 넣는다. 성공하면 변환 폴더를 지운다 (받은 저장소는 다음 실행을 위해 남긴다). 자세한 흐름은 <a href="#s5">§5</a>.</p>
+        <p><code>python -m app.cli import-space &lt;출력 폴더&gt; --name "금융 법령 저장소"</code></p>
+        <div class="where"><a href="../../backend/app/cli.py">backend/app/cli.py</a> <code>import_space</code> → <a href="../../backend/app/data_jobs.py">backend/app/data_jobs.py</a> <code>_run_import</code></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. 변환기 안</div>
+  <h2 class="t">법령 파일 하나가 페이지가 되기까지</h2>
+  <p class="sub">해석은 패키지가 한다 — 머리말은 <code>js-yaml</code>, 마크다운은 <code>@tiptap/markdown</code>. 변환기가 직접 하는 일은 넘기기 전 · 후의 모양 맞추기뿐이다.</p>
+  <div class="rule"></div>
+
+  <h3>4-1. 파일 하나의 처리 순서</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>순서</th><th>하는 일</th><th>왜</th><th>함수</th></tr>
+    <tr><td class="k">머리말 읽기</td><td>맨 앞 <code>---</code> 사이 YAML 을 읽는다. 날짜는 글자 그대로 둔다 (<code>CORE_SCHEMA</code>)</td><td>제목 · 법령구분 · 소관부처 · 공포 · 시행 · 상태 · 출처 · 별표를 얻는다</td><td><code>readLaw</code></td></tr>
+    <tr><td class="k">① 줄마다 문단</td><td>빈 줄이 아닌 줄을 하나씩 문단으로 나눈다. 들여쓰기는 줄바꿈 없는 공백(U+00A0)으로 바꿔 남긴다. 줄 맨 앞 <code>1.</code> · <code>-</code> · <code>&gt;</code> 는 글자로 읽게 한다</td><td>법령 파일은 한 줄이 한 항목이다. 그대로 해석하면 이어진 줄이 한 문단으로 합쳐지고, 네 칸 들여쓴 하위 항목(가. 나.)이 코드 블록이 된다</td><td><code>preprocess</code></td></tr>
+    <tr><td class="k">② 텍스트 표</td><td><code>|</code> 로 시작하는 줄 묶음을 코드 블록으로</td><td>칸 구분 줄이 없는 줄 맞춤 표라 마크다운 표가 아니다. 고정폭 글꼴이면 줄이 맞는다</td><td><code>preprocess</code></td></tr>
+    <tr><td class="k">③ 그림</td><td><code>&lt;img id="…"&gt;</code> → <code>(그림 생략 — 원문 참조)</code></td><td>원문 서버의 그림이다. 망분리 환경에서 외부를 부르지 않는다</td><td><code>preprocess</code></td></tr>
+    <tr><td class="k">마크다운 해석</td><td><code>MarkdownManager.parse</code> → Tiptap JSON</td><td>굵게(<code>**①**</code>) · 제목 · 이스케이프를 패키지가 해석한다</td><td><code>mm.parse</code></td></tr>
+    <tr><td class="k">링크 정리</td><td>http · https 가 아닌 링크는 글자만 남긴다</td><td>패키지가 이메일 주소를 <code>mailto:</code> 링크로 만든다. 위키는 http · https 만 받는다 (<a href="../../backend/app/content.py">content.py</a>)</td><td><code>dropOddLinks</code></td></tr>
+    <tr><td class="k">④ 제목 단계</td><td>페이지 제목과 같은 맨 앞 제목은 뺀다. 편 · 장 · 절 · 관은 나오는 순서대로 1 · 2 · 2…, 조(<code>#####</code>)는 3</td><td>위키 본문은 제목 1~3 단계만 받는다</td><td><code>mapHeadings</code></td></tr>
+    <tr><td class="k">첫머리 안내</td><td>본문 앞에 "법령구분 · 소관부처 · 공포 · 시행 · 상태" 한 줄, 원문(국가법령정보센터) · 저장소 링크, 별표 · 서식 링크 목록, 구분선</td><td>머리말 정보를 화면에서 보이게</td><td><code>metaNodes</code></td></tr>
+    <tr><td class="k">⑤ 큰 본문 나누기</td><td>본문이 상한을 넘으면 그 페이지에는 안내 + 하위 페이지 목록만 두고, 본문은 제목 경계에서 잘라 <code>제목 (1/N)</code> 하위 페이지로</td><td>위키 본문 크기 상한(<code>BODY_MAX_BYTES</code>)을 넘으면 서버가 거부한다</td><td><code>addLaw</code> · <code>splitNodes</code></td></tr>
+  </table></div>
+
+  <h3>4-2. 페이지 배치</h3>
+  <div class="tree">금융 법령 저장소                           <span class="c">← 스페이스 (레이블 '법령')</span>
+├─ 민법                                       <span class="c">← kr/민법/ 폴더의 첫 파일 (법률 → 대통령령 → 시행령 → 시행규칙 → 그 밖 순)</span>
+├─ 자본시장과 금융투자업에 관한 법률
+│   ├─ 자본시장과 금융투자업에 관한 법률 시행령    <span class="c">← 같은 폴더의 나머지 파일은 아래로</span>
+│   └─ 자본시장과 금융투자업에 관한 법률 시행규칙
+└─ 조세특례제한법
+    └─ 조세특례제한법 시행령                  <span class="c">← 본문이 커서 나눔: 이 페이지는 안내 + 하위 목록</span>
+        ├─ 조세특례제한법 시행령 (1/2)
+        └─ 조세특례제한법 시행령 (2/2)</div>
+  <p style="margin-top:12px">같은 스페이스 안 제목은 겹칠 수 없다. 겹치면 <code>제목 (법령구분)</code> → <code>제목 (MST 번호)</code> 순으로 붙인다 (<code>uniqueTitle</code>). 페이지의 원본 작성자 표시는 <code>국가법령정보센터 (legalize-kr)</code>.</p>
+
+  <h3>4-3. 만들어지는 폴더</h3>
+  <div class="tree">legalize-kr-export/
+├─ manifest.json         <span class="c">형식 wiki-project v1 · 스페이스 이름 · 행 수 · 파일마다 sha256 · 원본 저장소 커밋</span>
+├─ pages.jsonl           <span class="c">한 줄에 페이지 하나 — 번호 · 상위 번호 · 순서</span>
+├─ page_versions.jsonl   <span class="c">한 줄에 버전 하나 — 제목 · 본문(Tiptap JSON). 페이지마다 버전 1개</span>
+├─ images.jsonl          <span class="c">빈 파일 (형식상 필수)</span>
+├─ page_editors.jsonl    <span class="c">빈 파일</span>
+└─ project_editors.jsonl <span class="c">빈 파일</span></div>
+
+  <div class="kbox red"><b>알아둘 것</b> — 머리말 해석에 쓰는 <code>js-yaml</code> 은 <code>package.json</code> 에 적힌 패키지가 아니다. <code>eslint</code> 를 따라 설치된 것을 쓴다. 없으면 스크립트가 1단계 전에 멈춘다.</div>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 넣기 안</div>
+  <h2 class="t">import-space 가 DB 에 쓰는 순서</h2>
+  <p class="sub">위에서 아래로 시간이 흐른다. 초록 굵은 선은 DB 쓰기, 점선은 읽기 · 응답이다. ②~⑥ 은 화면 가져오기와 같은 코드다.</p>
+  <div class="rule"></div>
+
+  <div class="seq scroll">
+  <svg viewBox="0 0 1040 760" role="img" aria-label="import-space 시퀀스 다이어그램" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <defs>
+      <marker id="aN" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0B2340"/></marker>
+      <marker id="aB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2A4E7A"/></marker>
+      <marker id="aG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F7A4C"/></marker>
+    </defs>
+
+    <g font-size="12" font-weight="800" letter-spacing="1">
+      <rect x="8" y="84" width="1024" height="132" rx="8" fill="#F3F6FA"/>
+      <text x="20" y="102" fill="#16365C">① 작업 시작</text>
+      <rect x="8" y="224" width="1024" height="96" rx="8" fill="#F3F6FA"/>
+      <text x="20" y="242" fill="#16365C">② 검사 — 아직 아무것도 쓰지 않는다</text>
+      <rect x="8" y="328" width="1024" height="236" rx="8" fill="#FFF8EE"/>
+      <text x="20" y="346" fill="#C2681C">③ ④ 숨긴 스페이스에 나눠 넣기</text>
+      <rect x="8" y="572" width="1024" height="176" rx="8" fill="#F1F8F3"/>
+      <text x="20" y="590" fill="#1F7A4C">⑤ ⑥ 공개 · 끝</text>
+    </g>
+
+    <g stroke="#C8D0DA" stroke-width="1.5" stroke-dasharray="4 5">
+      <line x1="110" y1="72" x2="110" y2="748"/>
+      <line x1="320" y1="72" x2="320" y2="748"/>
+      <line x1="540" y1="72" x2="540" y2="748"/>
+      <line x1="750" y1="72" x2="750" y2="748"/>
+      <line x1="950" y1="72" x2="950" y2="748"/>
+    </g>
+    <g text-anchor="middle">
+      <rect x="35" y="14" width="150" height="56" rx="9" fill="#0B2340"/>
+      <text x="110" y="40" fill="#fff" font-size="15" font-weight="800">import-space</text>
+      <text x="110" y="58" fill="#A9BED6" font-size="11">cli.py · 주 스레드</text>
+      <rect x="235" y="14" width="170" height="56" rx="9" fill="#16365C"/>
+      <text x="320" y="40" fill="#fff" font-size="15" font-weight="800">_run_import</text>
+      <text x="320" y="58" fill="#A9BED6" font-size="11">data_jobs.py · 작업 스레드</text>
+      <rect x="455" y="14" width="170" height="56" rx="9" fill="#C2681C"/>
+      <text x="540" y="40" fill="#fff" font-size="15" font-weight="800">project_io</text>
+      <text x="540" y="58" fill="#FFE2C2" font-size="11">검사 · 넣기 · 공개</text>
+      <rect x="675" y="14" width="150" height="56" rx="9" fill="#2A4E7A"/>
+      <text x="750" y="40" fill="#fff" font-size="15" font-weight="800">변환 폴더</text>
+      <text x="750" y="58" fill="#A9BED6" font-size="11">*.jsonl</text>
+      <rect x="880" y="14" width="140" height="56" rx="9" fill="#1F7A4C"/>
+      <text x="950" y="40" fill="#fff" font-size="15" font-weight="800">SQLite</text>
+      <text x="950" y="58" fill="#CDEBD9" font-size="11">wiki.sqlite3</text>
+    </g>
+
+    <g font-size="12.5" fill="#16202C">
+      <!-- ① -->
+      <line x1="110" y1="128" x2="944" y2="128" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="520" y="121" text-anchor="middle">data_jobs 행 INSERT (kind=import · active=1) — 이미 도는 가져오기가 있으면 여기서 거부</text>
+      <line x1="110" y1="168" x2="314" y2="168" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+      <text x="212" y="161" text-anchor="middle">스레드 시작 (source=폴더)</text>
+      <text x="125" y="196" fill="#65707E">주 스레드는 2초마다 진행률을 읽어 찍는다 (아래 점선)</text>
+
+      <!-- ② -->
+      <line x1="320" y1="266" x2="534" y2="266" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+      <text x="427" y="259" text-anchor="middle">check_group</text>
+      <line x1="540" y1="290" x2="744" y2="290" stroke="#2A4E7A" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#aB)"/>
+      <text x="645" y="283" text-anchor="middle">sha256 · 구조 · 버전마다 clean_body · 제목 겹침</text>
+
+      <!-- ③ ④ -->
+      <line x1="320" y1="372" x2="534" y2="372" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+      <text x="427" y="365" text-anchor="middle">claim_target (mode=new)</text>
+      <line x1="540" y1="396" x2="944" y2="396" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="745" y="389" text-anchor="middle">projects INSERT — import_job · lock_job = 작업 번호 (목록에 안 보인다)</text>
+      <line x1="320" y1="440" x2="534" y2="440" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+      <text x="427" y="433" text-anchor="middle">insert_group</text>
+      <line x1="540" y1="468" x2="944" y2="468" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="745" y="461" text-anchor="middle">pages INSERT — BATCH 행씩 짧은 트랜잭션, import_job 표시</text>
+      <line x1="540" y1="506" x2="744" y2="506" stroke="#2A4E7A" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#aB)"/>
+      <text x="645" y="499" text-anchor="middle">다시 흘려 읽기 → clean_body</text>
+      <line x1="540" y1="540" x2="944" y2="540" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="745" y="533" text-anchor="middle">page_versions · pages_fts(검색 색인) INSERT → current_version_id</text>
+
+      <!-- ⑤ ⑥ -->
+      <line x1="320" y1="616" x2="534" y2="616" stroke="#0B2340" stroke-width="2" marker-end="url(#aN)"/>
+      <text x="427" y="609" text-anchor="middle">publish</text>
+      <line x1="540" y1="642" x2="944" y2="642" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="745" y="635" text-anchor="middle">한 트랜잭션: import_job = NULL · 잠금 해제 · audit project.import</text>
+      <line x1="320" y1="682" x2="944" y2="682" stroke="#1F7A4C" stroke-width="3" marker-end="url(#aG)"/>
+      <text x="632" y="675" text-anchor="middle">data_jobs 행 state=done</text>
+      <line x1="944" y1="722" x2="116" y2="722" stroke="#2A4E7A" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#aB)"/>
+      <text x="530" y="715" text-anchor="middle">주 스레드: 결과 읽기 → "넣었습니다: … 페이지 N개" 출력, 종료코드 0</text>
+    </g>
+  </svg>
+  </div>
+  <div class="legend">
+    <span><i class="lg-db"></i>DB 쓰기</span>
+    <span><i class="lg-plain"></i>함수 호출</span>
+    <span><i class="lg-back"></i>읽기 · 응답</span>
+  </div>
+
+  <h3>5-1. 단계별 코드 위치</h3>
+  <div class="scroll"><table class="tb">
+    <tr><th>단계</th><th>코드</th><th>하는 일</th></tr>
+    <tr><td class="k">① 시작</td><td><a href="../../backend/app/cli.py">cli.py</a> <code>import_space</code></td><td>폴더 · 넣는 사람 · 이름 확인 → <code>data_jobs._start</code> → <code>dir_source(budget=폴더 크기×3+16MB)</code> — 해시 · 검사 · 넣기로 세 번 읽기 때문 → 작업 스레드</td></tr>
+    <tr><td class="k">② 검사</td><td><a href="../../backend/app/project_io.py">project_io.py</a> <code>check_group</code></td><td>manifest 와 파일 sha256 대조, 페이지 상하 관계 · 고리, 버전마다 <code>clean_body</code> · <code>clean_title</code>, 제목 겹침. 하나라도 틀리면 아무것도 쓰지 않고 끝</td></tr>
+    <tr><td class="k">③ 자리 잡기</td><td><code>claim_target</code></td><td>같은 이름 확인 후 스페이스 행을 숨긴 채 만들고 잠근다</td></tr>
+    <tr><td class="k">④ 넣기</td><td><code>insert_group</code></td><td>부모 먼저 페이지 행 → 버전 행 · 검색 색인 → 현재 버전 연결. 짧은 트랜잭션으로 나눠 다른 사람의 쓰기가 오래 기다리지 않게 한다</td></tr>
+    <tr><td class="k">⑤ 공개</td><td><code>publish</code></td><td>숨김 표시를 한 번에 지우고 잠금을 풀고 감사 로그를 남긴다. 이 순간 화면에 스페이스가 나타난다</td></tr>
+    <tr><td class="k">⑥ 끝</td><td><a href="../../backend/app/data_jobs.py">data_jobs.py</a> <code>_run_import</code></td><td>작업 기록을 done 으로. CLI 가 넘긴 폴더는 지우지 않는다 (화면 업로드 폴더만 지운다)</td></tr>
+  </table></div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. 서버가 떠 있을 때</div>
+  <h2 class="t">서버와 CLI 가 같은 DB 파일을 쓴다</h2>
+  <p class="sub">서버를 멈추지 않고 넣는다. 서로를 깨뜨리지 않는 이유.</p>
+  <div class="rule"></div>
+  <div class="grid g2">
+    <div class="card"><h4>읽기를 막지 않는다</h4><p>SQLite 는 WAL(쓰기 앞 기록) 방식이라 CLI 가 쓰는 동안 서버가 읽을 수 있다. 쓰기는 짧은 트랜잭션으로 나눠 서버의 저장이 오래 기다리지 않는다.</p></div>
+    <div class="card"><h4>다 넣기 전에는 안 보인다</h4><p>스페이스 · 페이지에 작업 번호(<code>import_job</code>)가 붙어 있는 동안 목록 · 검색에 나오지 않는다. ⑤ 공개에서 한 번에 나타난다.</p></div>
+    <div class="card o"><h4>한 번에 하나</h4><p>작업 기록(<code>data_jobs</code>)의 '진행 중' 은 하나만 허용된다. 화면 가져오기 · 내보내기가 돌고 있으면 CLI 가 시작하지 않고, CLI 가 도는 동안 화면에서 새로 시작할 수 없다.</p></div>
+    <div class="card g"><h4>도중에 서버가 다시 켜지면</h4><p>서버는 기동할 때 진행 중이던 가져오기 작업을 찾아 넣다 만 것을 지운다 (<a href="../../backend/app/data_jobs.py">data_jobs.py</a> <code>recover</code>). CLI 는 실패로 끝난다. 잠긴 채 남지 않는다.</p></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7">
+  <div class="eyebrow">7. 실패하면</div>
+  <h2 class="t">멈추는 곳과 남는 것</h2>
+  <p class="sub">스크립트는 오류와 바로 실행할 대안을 함께 찍고 0 이 아닌 종료코드로 끝난다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>상황</th><th>멈추는 곳</th><th>DB 에 남는 것</th></tr>
+    <tr><td class="k">같은 이름 스페이스가 있음</td><td>1단계 <code>--check</code></td><td>없음. 다시 넣으려면 화면에서 그 스페이스를 지운 뒤 실행</td></tr>
+    <tr><td class="k">관리자 없음 · 아이디 틀림</td><td>1단계</td><td>없음</td></tr>
+    <tr><td class="k">저장소를 못 받음 (인터넷 없음)</td><td>2단계</td><td>없음. 받을 수 있는 PC 에서 받은 폴더를 복사해 오는 대안을 찍는다</td></tr>
+    <tr><td class="k">변환 패키지 없음 · 변환 실패</td><td>시작 전 · 3단계</td><td>없음</td></tr>
+    <tr><td class="k">백업 실패</td><td>4단계</td><td>없음 (넣기 전에 멈춘다)</td></tr>
+    <tr><td class="k">검사에서 거부 (본문 규칙 위반 등)</td><td>5단계 ②</td><td>없음. 사유를 찍는다 (예: <code>페이지 N 버전 1: link.href 값이 허용되지 않습니다</code>)</td></tr>
+    <tr><td class="k">넣는 도중 오류</td><td>5단계 ③ ④</td><td><code>discard</code> 가 작업 번호로 넣은 행을 모두 지운다. 감사 로그 <code>project.import_rejected</code></td></tr>
+  </table></div>
+  <div class="kbox blue"><b>확인한 것</b> — 시험 데이터 폴더에서: 인자 없음 → 사용법 · 종료코드 1 · 관리자 없음 · 같은 이름 다시 실행 · 검사 거부(<code>mailto:</code> 링크) 후 남은 행 0. 테스트 <a href="../../backend/tests/test_cli.py">tests/test_cli.py</a> <code>test_cli_import_space</code>.</div>
+</section>
+
+<!-- 8 -->
+<section class="s" id="s8">
+  <div class="eyebrow">8. 값 · 영향</div>
+  <h2 class="t">숫자는 여기 적지 않는다</h2>
+  <p class="sub">값은 그것을 정하는 곳 한 군데에만 있다. 이 문서는 소유 위치만 가리킨다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>값</th><th>소유 위치</th></tr>
+    <tr><td class="k">본문 크기 상한</td><td><a href="../../backend/app/policy.py">backend/app/policy.py</a> <code>BODY_MAX_BYTES</code> — 변환기는 이보다 작은 목표(<code>PART_TARGET_BYTES</code>)로 나눈다</td></tr>
+    <tr><td class="k">제목 길이 상한</td><td><code>policy.py</code> <code>TITLE_MAX_LENGTH</code> (변환기 <code>TITLE_MAX</code> 가 같은 값을 따른다)</td></tr>
+    <tr><td class="k">화면 업로드 상한</td><td><code>policy.py</code> <code>IMPORT_MAX_BYTES</code> — CLI 는 받지 않는다</td></tr>
+    <tr><td class="k">한 트랜잭션 행 수</td><td><a href="../../backend/app/project_io.py">project_io.py</a> <code>BATCH</code></td></tr>
+    <tr><td class="k">정기 백업 주기 · 보관</td><td><a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §5 값 표</td></tr>
+    <tr><td class="k">실측 (페이지 수 · 걸린 시간 · DB 크기 · 백업 1회 · 검색 시간)</td><td><a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §9-2</td></tr>
+  </table></div>
+
+  <div class="kbox red"><b>운영에 넣으면 생기는 일</b> — 실측(§9-2)으로 확인한 두 가지.
+    <br>① DB 가 수 MB 에서 GB 단위로 커지고, 정기 백업은 주기마다 DB 전체를 복사해 보관 기간 동안 두므로 백업 폴더가 그만큼씩 쌓인다.
+    <br>② 결과가 적은 검색어는 띄어쓰기 무시 검색이 모든 본문을 훑어 수 초가 걸린다. 검색은 스페이스 공통이라 다른 스페이스 사용자도 영향을 받는다 (<a href="../../backend/app/search_api.py">search_api.py</a> <code>search</code>).</div>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="06.%20keys.html">06. keys</a> · 다음 <a href="08.%20wiki-admin.html">08. wiki-admin.sh</a></p>
+</section>
+
+</div>
+</body></html>

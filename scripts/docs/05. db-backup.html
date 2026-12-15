@@ -1,0 +1,85 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>db-backup.sh · db-backup.bat — DB 백업 파일</title>
+<!-- scripts/db-backup.sh · db-backup.bat 설명. .bat 은 ASCII 만 쓰므로 한글 설명은 여기에 둔다 -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 05 · DB-BACKUP.SH / .BAT</div>
+  <h1>DB 와 이미지를 <em>암호 건 파일 하나</em>로,<br>되살릴 때는 <em>지금 것을 남기고</em> 바꾼다</h1>
+  <div class="cs">옮기거나 따로 보관하기 위한 백업. 정기 백업(데이터 폴더 backups/)과는 다르다. 키는 들어 있지 않다.</div>
+  <div class="kw"><span>export · import</span><span>암호는 화면 입력</span><span>서버 멈춘 뒤 import</span><span>macOS · WSL · Windows</span></div>
+  <div class="meta">기준 2026-11-24 · 대상 <a href="../db-backup.sh" style="color:#D6E3F0">scripts/db-backup.sh</a> · <a href="../db-backup.bat" style="color:#D6E3F0">scripts/db-backup.bat</a></div>
+  <nav class="toc"><a href="#s1">1. 명령</a><a href="#s2">2. 흐름</a><a href="#s3">3. 지키는 것</a><a href="#s4">4. 짝 스크립트</a><a href="#s5">5. 관련</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 명령</div>
+  <h2 class="t">인자는 명령 하나와 파일 하나</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>하는 일</th><th>서버</th></tr>
+    <tr><td class="k">export &lt;백업파일&gt;</td><td>DB · 이미지를 암호 건 파일 하나로. 소스 · 데이터 폴더 안에는 만들지 않는다 (통째로 옮길 때 함께 나가지 않게)</td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">import &lt;백업파일&gt;</td><td>그 파일로 되살린다. <code>restore</code> 를 입력해야 진행. 지금 데이터는 <code>*.before-restore-&lt;시각&gt;</code> 으로 남긴다</td><td><b>멈춘 뒤</b> (떠 있으면 거부)</td></tr>
+    <tr><td class="k">help · -h · --help</td><td>사용법, 종료코드 0</td><td>—</td></tr>
+    <tr><td class="k">(없음) · 모르는 명령 · 파일 없음 · 인자 많음</td><td>사용법, 종료코드 1</td><td>—</td></tr>
+  </table></div>
+<pre class="cmd">./scripts/db-backup.sh export /Volumes/USB/wiki-20261124.wikidb
+./scripts/pwa-local.sh stop
+./scripts/db-backup.sh import /Volumes/USB/wiki-20261124.wikidb
+./scripts/pwa-local.sh start</pre>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 흐름</div>
+  <h2 class="t">스크립트는 길만 열고, 일은 CLI 가 한다</h2>
+  <div class="rule"></div>
+  <div class="hflow">
+    <div class="fnode"><div class="n">스크립트</div><div class="h">db-backup.sh</div><div class="d">인자 확인 · 파일 경로를 절대 경로로 (backend 로 이동하기 전에)</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">CLI</div><div class="h">app.cli db-export · db-import</div><div class="d">터미널 확인 · 암호 입력 · 규칙 검사 · 서버 실행 여부</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">암호화</div><div class="h">db_backup.py</div><div class="d">파일 하나로 봉하기 · 열기</div></div>
+    <div class="arr">→</div>
+    <div class="fnode db"><div class="n">기록</div><div class="h">감사 로그</div><div class="d">export 는 <code>backup.export</code></div></div>
+  </div>
+  <p style="margin-top:14px">코드: <a href="../../backend/app/cli.py">backend/app/cli.py</a> <code>db_export</code> · <code>db_import</code>, <a href="../../backend/app/db_backup.py">backend/app/db_backup.py</a>.</p>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. 지키는 것</div>
+  <h2 class="t">암호는 인자로 받지 않는다</h2>
+  <div class="rule"></div>
+  <div class="grid g3">
+    <div class="card"><h4>화면 입력</h4><p>백업 암호는 보이지 않게 입력받는다. 명령 인자는 <code>ps</code> 에 보이므로 받지 않는다. 터미널이 아니면(파이프 등) 거부한다.</p></div>
+    <div class="card o"><h4>비밀번호 규칙</h4><p>export 암호는 두 번 입력해 같아야 하고, 위키 비밀번호 규칙(한 곳에서 판정 — <code>check_password_rule</code>)을 지켜야 한다.</p></div>
+    <div class="card g"><h4>키는 따로</h4><p>이 파일만으로는 감사 로그 · 비밀번호를 확인할 수 없다. 키는 <a href="06.%20keys.html">06. keys</a> 로 따로 백업한다. 파일과 암호를 함께 두지 않는다.</p></div>
+  </div>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">4. 짝 스크립트</div>
+  <h2 class="t">.sh 와 .bat 은 같은 일을 한다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th></th><th>db-backup.sh</th><th>db-backup.bat</th></tr>
+    <tr><td class="k">어디서</td><td>macOS · WSL</td><td>Windows cmd</td></tr>
+    <tr><td class="k">파이썬</td><td><code>backend/.venv</code></td><td><code>backend\.venv-win</code> (없으면 만드는 명령을 찍고 종료코드 1)</td></tr>
+    <tr><td class="k">명령 · 인자 · 종료코드</td><td colspan="2">같다 (export · import · help, 인자 오류 1)</td></tr>
+    <tr><td class="k">주석</td><td>한글</td><td>ASCII 만 — cmd 가 UTF-8 한글을 잘못 읽으면 스크립트 전체가 깨진다. 한글 설명은 이 문서에 둔다</td></tr>
+  </table></div>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">5. 관련</div>
+  <h2 class="t">정기 백업 · 복원 절차</h2>
+  <div class="rule"></div>
+  <p>정기 백업 · 지금 백업(<a href="08.%20wiki-admin.html">wiki-admin.sh backup</a>) · 복원 절차는 <a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §6.</p>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="04.%20dist.html">04. dist.sh</a> · 다음 <a href="06.%20keys.html">06. keys</a></p>
+</section>
+
+</div>
+</body></html>

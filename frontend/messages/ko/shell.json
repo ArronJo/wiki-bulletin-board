@@ -1,0 +1,426 @@
+{
+  "modal": {
+    "closeEsc": "닫기 (Esc)"
+  },
+  "ui": {
+    "showPassword": "비밀번호 보기",
+    "hidePassword": "비밀번호 숨기기"
+  },
+  "sidebar": {
+    "expand": "메뉴 펼치기",
+    "collapse": "메뉴 접기",
+    "mainNav": "기본 메뉴",
+    "spaceHome": "{name} 첫 화면",
+    "personalMine": "개인 스페이스 · 나만 보기",
+    "personalOther": "다른 사람의 개인 스페이스",
+    "exportTitle": "스페이스 내보내기 (HTML · Word · PDF)",
+    "exportLabel": "{name} 내보내기",
+    "manageLabel": "{name} 관리",
+    "manage": "관리",
+    "readOnly": "읽기 전용입니다. 페이지를 열 때마다 감사 로그에 남습니다.",
+    "resize": "메뉴 폭 조절",
+    "timeline": "타임라인",
+    "timelineLabel": "{name} 타임라인 (일정 · WBS)"
+  },
+  "star": {
+    "starNamed": "{name} 별표",
+    "unstarNamed": "{name} 별표 해제",
+    "unstar": "별표 해제",
+    "starHint": "별표 — 첫 화면 왼쪽 메뉴에 모입니다"
+  },
+  "pageStar": {
+    "favoriteNamed": "{title} 즐겨찾기",
+    "unfavoriteNamed": "{title} 즐겨찾기 해제",
+    "unfavorite": "즐겨찾기 해제",
+    "favoriteHint": "즐겨찾기 — 왼쪽 메뉴에 모입니다"
+  },
+  "mainNav": {
+    "mySpaces": "나만의 스페이스"
+  },
+  "sessionTimer": {
+    "loggedOut": "로그아웃됨",
+    "maxHint": "로그인 유지 시간이 끝나면 다시 로그인해야 합니다",
+    "idleHint": "아무 동작이 없으면 자동 로그아웃됩니다. 페이지를 열거나 저장하면 다시 채워집니다",
+    "label": "자동 로그아웃"
+  },
+  "recent": {
+    "title": "최근",
+    "loadFailed": "목록을 불러오지 못했습니다.",
+    "mine": "내 최근 작업",
+    "mineEmpty": "아직 저장한 페이지가 없습니다.",
+    "others": "최신 업데이트",
+    "othersEmpty": "다른 분이 저장한 페이지가 없습니다.",
+    "viewAll": "모든 최근 항목 보기"
+  },
+  "spaces": {
+    "title": "스페이스",
+    "lockedHint": "내보내기 · 가져오기 작업이 끝나면 열립니다",
+    "personal": "개인 스페이스",
+    "starred": "별표 표시됨",
+    "recent": "최근 스페이스",
+    "recentEmpty": "아직 들어간 스페이스가 없습니다.",
+    "viewAll": "모든 스페이스 보기",
+    "create": "스페이스 만들기",
+    "space": "스페이스"
+  },
+  "favorites": {
+    "title": "즐겨찾기",
+    "loadFailed": "즐겨찾기를 불러오지 못했습니다.",
+    "empty": "페이지 제목 옆의 ☆ 를 누르면 여기에 모입니다.",
+    "limit": "최근 별표한 {limit}개까지 보입니다."
+  },
+  "createMenu": {
+    "create": "만들기",
+    "newPage": "새 페이지",
+    "newPageDesc": "{where} 빈 페이지를 만듭니다",
+    "mdUpload": "업로드 페이지",
+    "mdUploadDesc": "{where} md · html 파일 내용으로 새 페이지를 씁니다 (저장 전까지 초안)"
+  },
+  "pageTree": {
+    "moveFailed": "옮기지 못했습니다.",
+    "empty": "페이지가 없습니다.",
+    "filterPlaceholder": "페이지 이름 찾기",
+    "filterLabel": "이 스페이스에서 페이지 이름 찾기",
+    "clearFilter": "페이지 이름 검색어 지우기",
+    "matches": "찾은 페이지",
+    "noMatches": "일치하는 페이지가 없습니다.",
+    "tree": "페이지",
+    "collapse": "접기",
+    "expand": "펼치기",
+    "unsavedTitle": "{title} (아직 저장하지 않은 새 페이지)",
+    "unsaved": "저장 전",
+    "createUnder": "‘{title}’ 아래에 만들기",
+    "under": "‘{title}’ 아래에"
+  },
+  "newPageTitle": "제목 없음",
+  "createFailed": "페이지를 만들지 못했습니다.",
+  "roles": {
+    "primary-owner": "최고 관리자",
+    "owner": "관리자",
+    "member": "사용자"
+  },
+  "userMenu": {
+    "buttonLabel": "로그인 정보 — {name}. 계정 메뉴 열기",
+    "title": "내 계정",
+    "password": "비밀번호 변경",
+    "devices": "디바이스 관리",
+    "logout": "로그아웃",
+    "settings": "내 설정",
+    "trash": "내 휴지통"
+  },
+  "adminMenu": {
+    "title": "관리",
+    "heading": "관리자(owner 이상) 메뉴",
+    "signupsLabel": "가입 요청 {count}건",
+    "signupsTitle": "처리를 기다리는 가입 요청 {count}건",
+    "signupsBadge": "가입 요청 {count}",
+    "items": {
+      "users": {
+        "label": "사용자 관리",
+        "desc": "등록 · 삭제 · 초기화 · 잠금 해제"
+      },
+      "trash": {
+        "label": "휴지통",
+        "desc": "지운 페이지 복구 · 비우기"
+      },
+      "audit": {
+        "label": "감사 로그",
+        "desc": "누가 · 언제 · 무엇을"
+      },
+      "data": {
+        "label": "데이터 관리",
+        "desc": "백업 · 이전용 스페이스 내보내기 · 가져오기"
+      },
+      "system": {
+        "label": "시스템 설정",
+        "desc": "링크 미리보기 등 위키 전체 설정"
+      },
+      "files": {
+        "label": "파일 관리",
+        "desc": "올린 파일 다운로드 · 삭제 · 되살리기"
+      },
+      "ipLocation": {
+        "label": "IP 위치 데이터",
+        "desc": "접속 주소의 나라 · 지역 자료 보기 · 올리기"
+      },
+      "dashboard": {
+        "label": "대시보드",
+        "desc": "DAU · MAU · 일자별 · 시간대별 사용자"
+      },
+      "breachNotices": {
+        "label": "유출 안내",
+        "desc": "개인정보 유출 안내 쓰기 · 게시 · 끝내기"
+      }
+    }
+  },
+  "md": {
+    "pickMd": ".md 또는 .html 파일을 고르세요.",
+    "tooLarge": "파일이 너무 큽니다 (최대 {max}KB).",
+    "reading": "읽는 중",
+    "converting": "변환 중",
+    "done": "업로드 완료",
+    "readFailed": "파일을 읽지 못했습니다."
+  },
+  "header": {
+    "home": "첫 화면",
+    "brandTitle": "<brand>{name}</brand> 위키",
+    "search": "검색",
+    "navGo": "이동",
+    "navAccount": "계정",
+    "help": "도움말"
+  },
+  "unsaved": {
+    "title": "저장하지 않은 변경이 있습니다",
+    "confirm": "저장하지 않고 이동",
+    "body": "이동하면 편집한 내용이 사라집니다."
+  },
+  "homeNav": {
+    "label": "첫 화면 메뉴",
+    "starred": "별표 표시된 스페이스",
+    "empty": "스페이스의 ☆ 을 누르면 여기에 모입니다.",
+    "locked": "내보내기 · 가져오기 중 — 끝나면 열립니다"
+  },
+  "home": {
+    "updatesLoadFailed": "최신 업데이트를 불러오지 못했습니다.",
+    "updatesTitle": "최신 업데이트 살펴보기",
+    "updatesDesc": "다른 분들이 최근에 만들거나 고친 페이지",
+    "upToLimit": " — 최근 {limit}개까지",
+    "updatesEmpty": "아직 다른 분이 저장한 페이지가 없습니다.",
+    "noBody": "본문 없음",
+    "createdBy": "<b>{name}</b> 님이 만듦",
+    "editedBy": "<b>{name}</b> 님이 고침",
+    "recentLoadFailed": "최근 작업을 불러오지 못했습니다.",
+    "recentTitle": "마지막 작업을 하던 곳",
+    "recentDesc": "내가 만들거나 고친 페이지",
+    "recentEmpty": "아직 저장한 페이지가 없습니다. <link>스페이스</link>에 들어가 페이지를 만들거나 고치면 여기에 보입니다.",
+    "iCreated": "내가 만듦",
+    "iEdited": "내가 고침",
+    "editedAfter": "이후 {name} 님이 고침"
+  },
+  "search": {
+    "failed": "검색하지 못했습니다.",
+    "title": "‘{q}’ 검색 결과",
+    "enterQuery": "검색어를 입력하세요.",
+    "searching": "찾는 중…",
+    "noResults": "찾는 페이지가 없습니다."
+  },
+  "allSpaces": {
+    "title": "모든 스페이스",
+    "newSpace": "+ 새 스페이스",
+    "desc": "모든 스페이스를 누구나 읽을 수 있습니다. 만들기와 관리는 관리자(owner 이상)만 합니다.",
+    "searchLabel": "스페이스 검색",
+    "searchPlaceholder": "이름 · 레이블 · 소유자로 찾기",
+    "clearSearch": "검색어 지우기",
+    "filterCount": "{total}개 중 <b>{shown}</b>개",
+    "emptyAdmin": "스페이스가 없습니다. 새 스페이스를 만드세요.",
+    "emptyMember": "스페이스가 없습니다. 관리자에게 요청하세요.",
+    "noMatches": "‘{q}’ 이(가) 들어간 스페이스가 없습니다.",
+    "colStar": "별표",
+    "colName": "스페이스 이름",
+    "colLabels": "레이블",
+    "colOwner": "소유자",
+    "colActions": "작업",
+    "editor": "편집자",
+    "exporting": "내보내는 중",
+    "importing": "가져오는 중",
+    "pageCount": "페이지 <b>{count}</b>개",
+    "lastUpdated": " · 최근 수정 {when}",
+    "noPagesYet": " · 아직 페이지 없음",
+    "filterByLabel": "''{label}'' 레이블로 거르기",
+    "deletedUser": "삭제된 사용자"
+  },
+  "mySpaces": {
+    "createFailed": "만들지 못했습니다.",
+    "desc": "나만 볼 수 있는 개인 스페이스입니다. 다른 사람에게는 목록 · 검색 · 최근 업데이트 어디에도 나오지 않습니다.",
+    "empty": "아직 개인 스페이스가 없습니다. 한 사람에 하나 만들 수 있습니다.",
+    "create": "개인 스페이스 만들기",
+    "nameHint": "이름은 ‘{name}의 스페이스’ 로 만들어지고, 스페이스의 ‘관리’ 에서 바꿀 수 있습니다.",
+    "ownerDeleted": "{name} (삭제된 사용자)",
+    "pageCount": "페이지 {count}개",
+    "lastUpdated": " · 마지막 수정 {when}"
+  },
+  "help": {
+    "groups": {
+      "python": "서버 (Python)",
+      "npm": "화면 (npm)",
+      "collab": "동기화 서버 (npm)"
+    },
+    "categories": {
+      "copyleft": "복사 · 재배포를 허용하되, 재배포할 때 고칠 수 있는 형태(소스)로 내놓아야 한다. 이 코드와 함께 동작하는 코드까지 같은 라이선스를 요구할 수 있다 (예: GPL · AGPL).",
+      "copyleftLimited": "고친 부분을 포함해 그 코드의 소스를 재배포하고 저작자를 표시해야 한다. 그 코드와 연결한 내 코드의 소스까지 내놓을 의무는 제한적이다 (예: LGPL · MPL).",
+      "sourceAvailable": "소스를 볼 수 있고 경우에 따라 고칠 수도 있지만, 오픈소스 기준을 반드시 만족하지는 않는다 (예: SSPL · 비상업 CC).",
+      "commercial": "공급자와 직접 상업 계약을 맺어야 쓰는 독점 소프트웨어.",
+      "proprietaryFree": "상업 라이선스는 필요 없을 수 있지만 따로 조건이 붙은 독점 소프트웨어.",
+      "freeRestricted": "Permissive 와 비슷하지만 사용에 제한이 붙어 있다. FSF 는 이런 라이선스를 진짜 오픈소스로 보지 않는다.",
+      "permissive": "카피레프트가 아닌 오픈소스. 보통 저작자 표시를 요구하고 다른 의무가 있을 수 있다.",
+      "publicDomain": "명시적 의무 없이 공개된 것. 단 라이선스 고지는 남겨야 한다."
+    },
+    "noLicenseFile": "패키지에 라이선스 파일이 들어 있지 않습니다. 위 주소에서 확인하세요.",
+    "riskyNotice": "일반 회사가 쓸 때 조건을 확인해야 하는 분류입니다 (빨간 표시). 재배포 · 공개 의무가 있는지 원문과 사내 기준으로 확인하세요.",
+    "spdxId": "SPDX 식별자",
+    "officialName": "정식 이름",
+    "category": "분류",
+    "notInScancode": "ScanCode DB 에 없음",
+    "exempt": "빨간 표시에서 뺐습니다 — {reason}",
+    "osiApproved": "OSI 승인",
+    "yes": "예",
+    "no": "아니요",
+    "osiHint": "OSI(오픈소스 이니셔티브)가 오픈소스 정의에 맞는다고 인정한 라이선스인지",
+    "original": "원문",
+    "spdxPage": "SPDX 페이지",
+    "nonSpdx": "‘{id}’ 는 SPDX 표준 식별자가 아니라 패키지가 적어 둔 표기 그대로입니다. 정확한 조건은 아래 패키지의 라이선스 전문으로 확인하세요.",
+    "sources": "이름 · OSI 승인 · 원문은 SPDX 공식 라이선스 목록(spdx-license-list), 분류는 <link>ScanCode LicenseDB</link> 에서 빌드 때 가져온 것입니다. 빨간 표시 예외 이유만 이 위키가 덧붙인 판단입니다 — 사용 조건은 원문으로 확인하세요.",
+    "packagesUsing": "이 위키에서 쓰는 패키지 {count}개",
+    "viewFullText": "{id} 전문 보기",
+    "bom": {
+      "SBOM": "SBOM(소프트웨어 구성요소 목록) — 이 위키에 들어간 오픈소스 패키지와 버전 · 라이선스를 표준 형식(CycloneDX)으로 적은 파일입니다. 취약점 점검 도구에 넣어 쓸 수 있습니다.",
+      "CBOM": "CBOM(암호 구성요소 목록) — 이 위키가 쓰는 암호 알고리즘 · 프로토콜을 표준 형식(CycloneDX)으로 적은 파일입니다. 도구가 자동으로 찾은 목록이 아니라 코드 한 곳(backend/app/crypto_inventory.py)에 선언한 목록이며, 시험이 코드와 맞는지 확인합니다. 각 항목에 쓰는 곳(파일 · 줄)이 들어 있습니다."
+    },
+    "downloading": "받는 중…",
+    "download": "내려받기",
+    "downloadFailed": "받지 못했습니다",
+    "bomDialogTitle": "{kind} 내려받기",
+    "components": "구성요소 {count}개",
+    "flagged": "빨간 분류 라이선스 {count}개: {list}",
+    "bomOpen": "{kind} 파일 {count}개 보기 · 내려받기",
+    "bomNone": "이번 빌드에는 {kind} 파일이 없습니다.",
+    "redBackground": "빨간 배경",
+    "pqcLegend": "양자 컴퓨터 공격에 취약해 바꿔야 하는 암호 — 판정 근거 <link>NIST IR 8547 (Final, 2026-10)</link>: RSA · ECDSA · EdDSA 서명과 DH · ECDH 키 교환은 2030 년 뒤 비권장, 2035 년 뒤 금지.",
+    "colCrypto": "암호",
+    "colUsage": "쓰는 곳 · 용도",
+    "colPqc": "양자내성",
+    "basis": "근거: {basis}",
+    "pqc": {
+      "vulnerable": "취약",
+      "ok": "해당 없음",
+      "out-of-scope": "판정 범위 밖"
+    },
+    "basics": {
+      "product": "제품",
+      "builtAt": "빌드 시각",
+      "buildEnv": "빌드 환경",
+      "storage": "데이터 저장소",
+      "passwordHash": "비밀번호 해시",
+      "imageCheck": "이미지 검사"
+    },
+    "basicInfo": "기본 정보",
+    "usage": "사용법",
+    "guideMissing": "위키에 ‘{title}’ 페이지가 없습니다",
+    "infoMissing": "라이선스 · SBOM 정보 파일이 없습니다. 빌드할 때 만들어집니다 (scripts/oss-info.mjs).",
+    "ossTitle": "오픈소스 라이선스",
+    "unitPackages": "개 패키지",
+    "unitLicenses": "종 라이선스",
+    "ossDesc": "이 위키가 쓰는 오픈소스 패키지입니다. 빌드할 때마다 설치된 패키지에서 다시 모읍니다. 라이선스를 누르면 설명이, 패키지 이름을 누르면 그 패키지의 전문이 열립니다.",
+    "riskyLegend": "일반 회사가 쓸 때 조건을 확인해야 하는 분류 — {categories}. 분류는 <link>ScanCode LicenseDB</link> 를 따릅니다.",
+    "viewCategories": "분류 설명 보기",
+    "roles": {
+      "title": "역할과 권한",
+      "adminOnly": "관리자에게만 보임",
+      "loadFailed": "역할 안내를 불러오지 못했습니다.",
+      "colRole": "역할",
+      "colDesc": "설명",
+      "colTask": "할 일"
+    }
+  },
+  "settings": {
+    "title": "내 설정",
+    "intro": "나에게만 적용되는 설정입니다. 다른 사람의 화면은 바뀌지 않습니다.",
+    "language": "화면 언어",
+    "languageHelp": "메뉴 · 안내 문구 · 서버 메시지의 언어입니다. 다른 기기에서 로그인해도 같은 언어로 보입니다.",
+    "change": "변경"
+  },
+  "myTrash": {
+    "title": "내 휴지통",
+    "intro": "내가 지운 페이지입니다. 지운 뒤 {days}일이 지나면 영구 삭제되고, 그 전에는 여기서 되살릴 수 있습니다. 함께 지운 하위 페이지도 같이 돌아옵니다.",
+    "empty": "내가 지운 페이지가 없습니다."
+  },
+  "passwordReminder": {
+    "title": "비밀번호 변경 안내",
+    "body": "비밀번호를 바꾼 지 {days}일이 지났습니다. 비밀번호는 {remind}일(3개월)마다 바꿔 주세요.",
+    "later": "다음에 변경하기",
+    "change": "지금 변경하기"
+  },
+  "resetViews": {
+    "title": "관리자 초기화 뒤 개인 스페이스가 열린 기록",
+    "body": "관리자가 {time} 에 이 계정의 임시 비밀번호를 발급한 뒤, 이 계정으로 개인 스페이스 페이지가 열렸습니다.",
+    "item": "{time} · 접속 주소 {ip} · {count}건",
+    "hint": "직접 연 것이 아니라면 관리자가 임시 비밀번호로 이 계정에 들어왔을 수 있습니다. 보안 담당자에게 알리세요.",
+    "ok": "확인"
+  },
+  "recentLogins": {
+    "title": "이전 로그인",
+    "previous": "직전 로그인",
+    "beforePrevious": "전전 로그인",
+    "loading": "로그인 기록을 불러오는 중…",
+    "loadFailed": "로그인 기록을 불러오지 못했습니다.",
+    "none": "이전 로그인 기록이 없습니다.",
+    "unknown": "알 수 없음",
+    "notice": "평소와 다른 IP나 브라우저, OS 환경인 경우, owner 에게 알려주세요."
+  },
+  "breachNotice": {
+    "label": "개인정보 유출 안내",
+    "more": "외 {count}건",
+    "open": "자세히 보기",
+    "modalTitle": "개인정보 유출 안내",
+    "kind": {
+      "breach": "유출",
+      "possible": "유출 가능성"
+    },
+    "field": {
+      "breach": {
+        "items": "유출된 개인정보 항목",
+        "occurred": "유출된 시점과 경위",
+        "protect": "피해를 줄이기 위해 하실 수 있는 일",
+        "response": "대응 조치와 피해 구제 절차",
+        "contact": "피해 신고 · 문의 담당 부서와 연락처",
+        "rights": "손해배상 · 분쟁조정 등 권리와 행사 방법",
+        "extra": "그 밖의 안내"
+      },
+      "possible": {
+        "items": "유출 가능성이 있는 개인정보 항목",
+        "occurred": "유출이 의심되는 시점과 경위",
+        "protect": "피해를 줄이기 위해 하실 수 있는 일",
+        "response": "대응 조치와 피해 구제 절차",
+        "contact": "피해 신고 · 문의 담당 부서와 연락처",
+        "rights": "손해배상 · 분쟁조정 등 권리와 행사 방법",
+        "extra": "그 밖의 안내"
+      }
+    },
+    "followUp": "유출 여부가 확정되면 추가로 알려 드립니다.",
+    "publishedAt": "게시 {at} (KST)",
+    "updatedAt": "고침 {at} (KST)",
+    "lookupLink": "내 유출 항목 조회",
+    "check": {
+      "metaTitle": "개인정보 유출 항목 조회",
+      "title": "개인정보 유출 항목 조회",
+      "intro": "받으신 안내에 적힌 식별값과 조회 코드를 넣으면 본인의 어떤 정보가 유출됐는지 확인할 수 있습니다.",
+      "limit": "짧은 시간에 여러 번 조회하면 이 주소에서의 조회가 한동안 막힙니다. 식별값과 조회 코드를 확인한 뒤 눌러 주세요.",
+      "none": "지금 게시 중인 유출 안내가 없습니다.",
+      "noLookup": "게시 중인 안내에는 개인별 조회가 준비되어 있지 않습니다. 아래 안내의 담당 부서로 문의하세요.",
+      "loadFailed": "안내를 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.",
+      "notice": "안내",
+      "key": "식별값",
+      "keyHint": "안내를 받은 이메일 주소 · 아이디 등 — 받으신 안내에 적혀 있습니다",
+      "code": "조회 코드",
+      "codePlaceholder": "XXXX-XXXX-XXXX",
+      "submit": "조회",
+      "busy": "조회 중…",
+      "failed": "조회하지 못했습니다. 잠시 뒤 다시 시도하세요.",
+      "foundTitle": "유출된 것으로 확인된 내 정보",
+      "foundNote": "피해를 줄이는 방법과 문의처는 안내 화면에서 확인하세요.",
+      "notFound": "일치하는 정보가 없습니다. 식별값과 조회 코드를 다시 확인하세요. 계속 조회되지 않으면 안내 화면의 담당 부서로 문의하세요.",
+      "toLogin": "로그인 화면으로",
+      "backToNotice": "← 안내로 돌아가기"
+    },
+    "lookupCta": "개인정보 유출 항목 조회",
+    "lookupIntro": "어떤 정보가 유출됐는지는 사람마다 다릅니다. 받으신 안내의 식별값과 조회 코드로 본인의 유출 항목을 확인하세요.",
+    "page": {
+      "metaTitle": "개인정보 유출 안내",
+      "title": "개인정보 유출 안내",
+      "loading": "불러오는 중…",
+      "none": "지금 게시 중인 유출 안내가 없습니다.",
+      "loadFailed": "안내를 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.",
+      "toLogin": "로그인 화면으로"
+    }
+  }
+}

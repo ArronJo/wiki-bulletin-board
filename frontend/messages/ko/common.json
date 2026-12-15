@@ -1,0 +1,25 @@
+{
+  "appTitle": "위키",
+  "appTitleWithBrand": "{brand} 위키",
+  "appDescription": "사내 위키",
+  "language": "언어",
+  "languageName": {
+    "ko": "한국어",
+    "en": "English"
+  },
+  "close": "닫기",
+  "cancel": "취소",
+  "confirm": "확인",
+  "save": "저장",
+  "delete": "삭제",
+  "loading": "불러오는 중…",
+  "networkError": "서버에 연결할 수 없습니다.",
+  "requestFailed": "요청을 처리하지 못했습니다.",
+  "languageDialog": {
+    "title": "언어 선택",
+    "firstIntro": "위키에서 쓸 언어를 고르세요. 나중에 로그인 화면 오른쪽 위나 내 설정에서 바꿀 수 있습니다.",
+    "current": "지금 언어",
+    "apply": "적용",
+    "open": "언어 바꾸기 — 지금: {name}"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "appTitle": "Wiki",
+  "appTitleWithBrand": "{brand} Wiki",
+  "appDescription": "Company wiki",
+  "language": "Language",
+  "languageName": {
+    "ko": "한국어",
+    "en": "English"
+  },
+  "close": "Close",
+  "cancel": "Cancel",
+  "confirm": "OK",
+  "save": "Save",
+  "delete": "Delete",
+  "loading": "Loading…",
+  "networkError": "Cannot connect to the server.",
+  "requestFailed": "The request could not be processed.",
+  "languageDialog": {
+    "title": "Choose language",
+    "firstIntro": "Choose the language for this wiki. You can change it later from the top right of the sign-in screen or in My settings.",
+    "current": "Current",
+    "apply": "Apply",
+    "open": "Change language — current: {name}"
+  }
+}

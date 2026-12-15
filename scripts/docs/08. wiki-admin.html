@@ -1,0 +1,85 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wiki-admin.sh — 운영 명령</title>
+<!-- scripts/wiki-admin.sh 설명. 실제 동작은 backend/app/cli.py 가 한다 -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 08 · WIKI-ADMIN.SH</div>
+  <h1>운영 명령은 <em>scripts/</em> 에서 친다,<br>backend 는 <em>불려 쓰이기만</em> 한다</h1>
+  <div class="cs">지금 백업 · 비상 비밀번호 초기화 · 페퍼 키 관리 · 스페이스 넣기. 어느 폴더에서 실행해도 같은 위키를 가리킨다.</div>
+  <div class="kw"><span>backup</span><span>reset-password</span><span>pepper-status · rotate · retire</span><span>import-space</span><span>종료코드 그대로</span></div>
+  <div class="meta">기준 2026-11-24 · 대상 <a href="../wiki-admin.sh" style="color:#D6E3F0">scripts/wiki-admin.sh</a> → <a href="../../backend/app/cli.py" style="color:#D6E3F0">backend/app/cli.py</a></div>
+  <nav class="toc"><a href="#s1">1. 구조</a><a href="#s2">2. 명령</a><a href="#s3">3. 지키는 것</a><a href="#s4">4. 다른 스크립트와</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 구조</div>
+  <h2 class="t">스크립트는 확인하고 넘긴다</h2>
+  <p class="sub">예전에는 <code>cd backend &amp;&amp; .venv/bin/python -m app.cli …</code> 를 직접 쳤다. 현재 폴더에 따라 경로가 틀어지는 일을 없애려고 진입점을 <code>scripts/</code> 로 모았다.</p>
+  <div class="rule"></div>
+  <div class="hflow">
+    <div class="fnode"><div class="n">어느 폴더에서든</div><div class="h">wiki-admin.sh &lt;명령&gt;</div><div class="d">프로젝트 위치를 이 파일 위치로 찾는다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">확인</div><div class="h">인자 검사</div><div class="d">빠진 값 · 남는 값 · 숫자 아닌 버전 · 실행 환경 없음 → 오류 + 대안, 종료코드 1</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">넘김</div><div class="h">backend 로 이동 후 exec</div><div class="d"><code>.venv/bin/python -m app.cli &lt;명령&gt;</code>. 종료코드도 그대로</div></div>
+    <div class="arr">→</div>
+    <div class="fnode db"><div class="n">결과</div><div class="h">DB · 키 · 백업 폴더</div><div class="d">서버와 같은 설정(<code>load_settings</code>)으로 찾는다</div></div>
+  </div>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 명령</div>
+  <h2 class="t">인자 없이 실행하면 사용법만 찍는다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>하는 일</th><th>서버</th></tr>
+    <tr><td class="k">backup</td><td>지금 바로 백업 — 정기 백업과 같은 동작. 데이터 폴더 <code>backups/wiki-backup-&lt;UTC시각&gt;</code></td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">ip-block-off</td><td>IP 차단(FR-165)을 끈다 — 차단 목록 · 해외 차단 모두 멈춘다 (목록 · 해외 차단 설정은 남는다) — 화면에 들어올 수 없을 때. 감사 로그(system.setting, via cli)에 남는다. 떠 있는 서버는 10초 안에 따른다</td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">reset-password &lt;아이디&gt;</td><td>난수 임시 비밀번호 발급 · 잠금 해제 · 그 사용자 세션 모두 끊기 · 감사 로그. 임시 비밀번호는 이 터미널에 한 번만 나온다. 첫 로그인에서 반드시 바꾼다</td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">pepper-status</td><td>페퍼 키 파일 위치 · 현재 버전 · 버전별 사용자 수 (읽기만)</td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">rotate-pepper</td><td>페퍼 키 새 버전을 만든다. 키 파일을 다시 보관해야 한다</td><td>다시 시작해야 적용</td></tr>
+    <tr><td class="k">retire-pepper &lt;버전&gt;</td><td>그 버전 사용자가 0명일 때만 옛 키를 지운다. 남아 있으면 종료코드 3</td><td>—</td></tr>
+    <tr><td class="k">import-space &lt;폴더&gt; --name &lt;이름&gt; [--as &lt;아이디&gt;] [--check]</td><td>스페이스 내보내기 형식 폴더를 새 스페이스로 (화면 가져오기와 같은 검사 · 작업 기록 · 감사 로그). <code>--check</code> 는 이름 · 넣는 사람만 확인. 자세한 흐름: <a href="07.%20legalize-kr.html">07. legalize-kr</a> §5</td><td>떠 있어도 된다</td></tr>
+    <tr><td class="k">help · -h · --help</td><td>사용법</td><td>종료코드 0</td></tr>
+    <tr><td class="k">(없음) · 모르는 명령 · 인자 오류</td><td>사용법 (오류 한 줄 먼저)</td><td>종료코드 1</td></tr>
+  </table></div>
+<pre class="cmd">./scripts/wiki-admin.sh backup
+./scripts/wiki-admin.sh pepper-status
+<span class="c"># 다른 폴더에서도 같다</span>
+/경로/wiki-bulletin-board/scripts/wiki-admin.sh reset-password chief</pre>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. 지키는 것</div>
+  <h2 class="t">사람이 비밀번호를 타이핑하지 않는다</h2>
+  <div class="rule"></div>
+  <div class="grid g3">
+    <div class="card o"><h4>난수 임시 비밀번호</h4><p><code>reset-password</code> 는 비밀번호를 입력받지 않는다. 화면의 초기화와 같은 규칙으로 만든 값을 한 번만 보여 준다. 로그 · 감사 로그에는 남기지 않는다. 정해진 시간이 지나면 로그인할 수 없다.</p></div>
+    <div class="card"><h4>폴더 경로</h4><p><code>import-space</code> 의 상대 경로 폴더는 backend 로 옮기기 전에 지금 폴더 기준 절대 경로로 바꾼다.</p></div>
+    <div class="card g"><h4>감사 로그</h4><p>각 명령의 기록은 cli.py 와 그것이 부르는 코드(jobs.py · project_io.py)가 남긴다 (<code>auth.password_reset_cli</code> · <code>auth.pepper_rotate</code> · <code>auth.pepper_retire</code> · <code>backup.done</code> · <code>project.import</code>).</p></div>
+  </div>
+  <p style="margin-top:14px">페퍼 키 절차 전체(유출 의심 때 순서): <a href="../../docs/design/09.%20%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%20%EC%9C%A0%EC%B6%9C%20%EB%8C%80%EC%9D%91.html">09. 비밀번호 유출 대응.html</a> · 백업 · 복구: <a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §6.</p>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">4. 다른 스크립트와</div>
+  <h2 class="t">app.cli 명령은 모두 scripts/ 로 들어온다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>app.cli 명령</th><th>실행하는 스크립트</th></tr>
+    <tr><td class="k">backup · reset-password · pepper-* · import-space</td><td>wiki-admin.sh (이 문서)</td></tr>
+    <tr><td class="k">db-export · db-import</td><td><a href="05.%20db-backup.html">db-backup.sh · .bat</a></td></tr>
+    <tr><td class="k">keys-export · keys-import</td><td><a href="06.%20keys.html">keys.sh · .bat</a></td></tr>
+    <tr><td class="k">import-space · backup (자동)</td><td><a href="07.%20legalize-kr.html">legalize-kr.sh</a></td></tr>
+  </table></div>
+  <div class="kbox blue"><b>Windows</b> — 이 스크립트의 <code>.bat</code> 짝은 없다. Windows 개발은 WSL 에서 이 <code>.sh</code> 를 쓴다 (<a href="../../CLAUDE.md">CLAUDE.md</a> §3).</div>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="07.%20legalize-kr.html">07. legalize-kr.sh</a> · 다음 <a href="10.%20fetch-db-ip.html">10. fetch-db-ip.sh</a></p>
+</section>
+
+</div>
+</body></html>

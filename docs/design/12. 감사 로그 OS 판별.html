@@ -1,0 +1,238 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12. 감사 로그 OS 판별</title>
+<!--
+  템플릿: projects-llm-report/ref/ref-report-vertical (템플릿 B · 네이비/오렌지, 세로 문서)
+  감사 로그가 브라우저의 OS 와 그 버전을 어떻게 판별하는가 — User-Agent + Sec-CH-UA-Platform-Version.
+  외부 요청 없음. 기준 2026-11-20.
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --prop:#B4560F; --propbg:#FDF4EA; --propbd:#F0D6B4;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --red:#A8392C; --redbg:#FBEFED; --redbd:#EBC7C1;
+  --font:'Pretendard Variable',Pretendard,'Noto Sans KR',-apple-system,BlinkMacSystemFont,
+    system-ui,Roboto,'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+pre{font-family:var(--mono);font-size:13px;background:#0F1E31;color:#DCE6F2;border-radius:8px;
+  padding:14px 16px;overflow-x:auto;line-height:1.55;margin:10px 0 0}
+a{color:var(--fact)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw span{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws);text-transform:uppercase}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.dim{color:var(--mute);font-weight:400}
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;
+  border-radius:20px;white-space:nowrap;vertical-align:middle}
+.t-fact{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+.t-prop{background:var(--propbg);color:var(--prop);border:1px solid var(--propbd)}
+.t-ok{background:var(--okbg);color:var(--ok);border:1px solid var(--okbd)}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)}
+.kbox.blue b{color:var(--fact)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+.hflow{display:flex;align-items:stretch;gap:0;flex-wrap:nowrap}
+.hflow .fnode{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:12px 12px;background:#fff}
+.hflow .fnode .n{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.hflow .fnode .h{font-size:14.5px;font-weight:800;color:var(--navy);margin:3px 0 5px;line-height:1.3}
+.hflow .fnode .d{font-size:12.5px;color:#5D6977;line-height:1.5}
+.hflow .fnode.hi{border-color:var(--aws);background:#FFFBF4}
+.hflow .arr{display:flex;align-items:center;justify-content:center;width:26px;flex:none;color:var(--aws);font-weight:800}
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+  .hflow{flex-direction:column}
+  .hflow .arr{width:100%;height:22px;transform:rotate(90deg)}
+}
+@media print{
+  body{background:#fff}
+  body::before{display:none}
+  section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  pre{white-space:pre-wrap}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">WIKI-BULLETIN-BOARD · 감사 로그</div>
+  <h1>OS 버전은 <em>User-Agent</em> 가 아니라<br><em>Client Hint</em> 로 바로잡는다</h1>
+  <div class="cs">감사 로그의 "OS" 칸이 어떻게 정해지는가 — Windows · macOS · Linux 를 같은 규칙으로.</div>
+  <div class="kw"><span>Sec-CH-UA-Platform-Version</span><span>Accept-CH</span><span>Windows 10 / 11</span><span>macOS</span><span>Linux</span><span>HMAC 사슬</span></div>
+  <div class="meta">기준 2026-11-20 · 결정 D-35 를 바꾼 내용 (02. 결정 기록.md 는 아직 고치지 않았다)</div>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 결론</div>
+  <h2 class="t">UA 의 OS 부분은 고정값이라, 버전은 힌트로 바로잡는다</h2>
+  <p class="sub">OS 이름은 UA 로, OS 버전은 힌트가 있으면 힌트로, 없으면 UA 로 정한다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>무엇</th><th>어떻게</th><th>상태</th></tr>
+    <tr><td class="k">문제</td><td>Windows 11 PC 의 크롬이 UA 에 <code>Windows NT 10.0</code> 을 보내 감사 로그에 <b>Windows 10</b> 으로 찍혔다</td><td><span class="tag t-fact">실측</span> <a href="#s6">§6</a></td></tr>
+    <tr><td class="k">원인</td><td>브라우저가 UA 의 OS 부분을 OS 마다 고정값으로 보낸다 — Windows · macOS · Linux 모두</td><td><span class="tag t-fact">외부 출처</span> <a href="#s2">§2</a></td></tr>
+    <tr><td class="k">대응</td><td>nginx 가 <code>Accept-CH: Sec-CH-UA-Platform-Version</code> 을 보내고, 받은 값을 감사 로그에 저장해 OS 별 규칙으로 해석한다</td><td><a href="#s3">§3</a> · <a href="#s4">§4</a></td></tr>
+    <tr><td class="k">결과</td><td>이 PC 크롬 157: 힌트 <code>19.0.0</code> → <b>Windows 11</b></td><td><span class="tag t-fact">실측</span> <a href="#s6">§6</a></td></tr>
+  </table></div>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 원인</div>
+  <h2 class="t">데스크톱 UA 의 OS 부분은 OS 마다 고정값이다</h2>
+  <p class="sub">크롬의 User-Agent Reduction. OS 를 올려도 이 글자는 바뀌지 않는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>OS</th><th>UA 에 찍히는 값</th><th>실제 OS 와의 관계</th></tr>
+    <tr><td class="k">Windows</td><td><code>Windows NT 10.0; Win64; x64</code></td><td>Windows 10 · 11 이 같은 값</td></tr>
+    <tr><td class="k">macOS</td><td><code>Macintosh; Intel Mac OS X 10_15_7</code></td><td>판과 상관없이 같은 값 — macOS 26.6 의 크롬도 <code>10.15.7</code> 로 찍혔다 (D-35, 2026-11-18 실측)</td></tr>
+    <tr><td class="k">Linux</td><td><code>X11; Linux x86_64</code></td><td>배포판 · 커널 버전 없음</td></tr>
+  </table></div>
+  <p class="src">출처: <a href="https://www.chromium.org/updates/ua-reduction/#token-reference" target="_blank" rel="noopener">Chromium — User-Agent Reduction §Token Reference</a> — 위 세 값이 데스크톱 <code>&lt;unifiedPlatform&gt;</code> 값으로 나열되고, "these strings are literal values" 라고 적혀 있다 (2026-11-20 확인).<br>
+  Windows 11 에 대해서는 Microsoft 도 같은 말을 한다: "User-Agent strings won't be updated to differentiate between Windows 11 and Windows 10" — <a href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11" target="_blank" rel="noopener">Microsoft Learn — Detect Windows 11 using User-Agent Client Hints</a> (문서 머리말 표 바로 아래, 2026-11-20 확인).</p>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 흐름</div>
+  <h2 class="t">힌트는 두 번째 요청부터 온다</h2>
+  <p class="sub">서버가 먼저 <code>Accept-CH</code> 로 달라고 해야 브라우저가 보낸다. 감사 로그는 화면이 연 뒤의 API 요청에서 남으므로 첫 화면 요청에 힌트가 없어도 빠지지 않는다.</p>
+  <div class="rule"></div>
+  <div class="hflow">
+    <div class="fnode"><div class="n">STEP 1</div><div class="h">nginx 응답</div><div class="d">모든 응답에 <code>Accept-CH: Sec-CH-UA-Platform-Version</code></div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">STEP 2</div><div class="h">브라우저</div><div class="d">다음 요청부터 <code>Sec-CH-UA-Platform-Version: "19.0.0"</code> 를 붙인다 (지원 브라우저만)</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">STEP 3</div><div class="h">Next.js → FastAPI</div><div class="d"><code>/api/*</code> rewrite 가 헤더를 그대로 넘긴다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">STEP 4</div><div class="h">감사 로그 저장</div><div class="d">숫자 · 점 형식만 받아 <code>ua_platform_version</code> 에 넣는다. 빈 값 · 이상한 값은 버린다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">STEP 5</div><div class="h">볼 때 해석</div><div class="d">UA + 힌트 → OS 이름 · 버전 (<a href="#s4">§4</a>)</div></div>
+  </div>
+  <div class="kbox blue"><b>원문을 저장하고, 해석은 볼 때 한다.</b> D-35 의 원칙 그대로다. 해석 규칙을 고쳐도 옛 기록이 새 규칙으로 다시 보인다.</div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. OS 별 해석 규칙</div>
+  <h2 class="t">한 함수가 모든 OS 를 다룬다</h2>
+  <p class="sub"><code>_os_version_from_hint</code> (<a href="../../backend/app/audit_api.py">backend/app/audit_api.py:38</a>). 힌트로 판단할 수 없으면 UA 에서 읽은 값을 쓴다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>OS (UA 로 판별)</th><th>힌트 값의 뜻</th><th>규칙</th><th>예</th><th>근거</th></tr>
+    <tr><td class="k">Windows</td><td>Windows 판이 아니라 API 계약 버전</td><td>주 버전 1~10 → <b>10</b> · 13 이상 → <b>11</b> · 그 밖(0 · 11 · 12) → UA 값</td><td><code>19.0.0</code> → 11<br><code>10.0.0</code> → 10</td><td><span class="tag t-fact">외부 출처</span> <a href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11" target="_blank" rel="noopener">Microsoft Learn</a> 머리말 표 ("values between 1.0.0 and 10.0.0" · "13.0.0 and above")<br><span class="tag t-fact">실측</span> <a href="#s6">§6</a></td></tr>
+    <tr><td class="k">macOS</td><td>OS 버전 그대로</td><td>끝의 <code>.0</code> 을 떼고 그대로 보인다</td><td><code>15.1.0</code> → 15.1<br><code>26.0.0</code> → 26</td><td><span class="tag t-prop">미검증</span> 이 PC 에 macOS 가 없어 실측 못 함. 단위 테스트로 규칙만 확인</td></tr>
+    <tr><td class="k">Linux</td><td>늘 빈 값</td><td>저장하지 않는다 → 버전 없음 (UA 에도 없다)</td><td><code>""</code> → (없음)</td><td><span class="tag t-fact">외부 출처</span> <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-CH-UA-Platform-Version#directives" target="_blank" rel="noopener">MDN §Directives</a> — "The version string on Linux is always empty" (2026-11-20 확인)</td></tr>
+    <tr><td class="k">그 밖 (Android 등)</td><td>OS 버전 (macOS 와 같은 갈래)</td><td>macOS 와 같다</td><td>—</td><td><span class="tag t-prop">미검증</span></td></tr>
+    <tr><td class="k">힌트 없음</td><td>—</td><td>UA 값 (지금까지와 같다)</td><td>Firefox → Windows 10</td><td><a href="#s7">§7</a></td></tr>
+  </table></div>
+  <div class="kbox"><b>OS 하나만 다루지 않는다.</b> 이 규칙은 프로젝트 지침 <code>CLAUDE.md §2</code> 를 따른다 — OS 별로 달라야 할 때는 Windows · macOS · Linux 를 모두 다루고, 다룰 수 없는 OS 는 이유와 결과를 적는다 (위 Linux 행).</div>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 저장과 사슬</div>
+  <h2 class="t">힌트도 감사 로그 사슬에 들어간다</h2>
+  <p class="sub">값을 나중에 고치면 사슬 검증에서 드러난다. 옛 행의 해시는 바뀌지 않는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>무엇</th><th>코드</th><th>내용</th></tr>
+    <tr><td class="k">요청 헤더</td><td><code>scripts/lib/nginx.conf.template:31</code></td><td><code>add_header Accept-CH "Sec-CH-UA-Platform-Version" always;</code> — server 단에 두어 모든 location 이 물려받는다</td></tr>
+    <tr><td class="k">칸</td><td><code>backend/app/schema_022.sql</code></td><td><code>audit_logs.ua_platform_version TEXT NULL</code></td></tr>
+    <tr><td class="k">받기</td><td><code>backend/app/audit.py:156</code> <code>RequestUserAgent</code></td><td>UA 와 함께 요청마다 읽는다. 형식 <code>_PLATFORM_VERSION_RE</code> (<code>audit.py:55</code>) — 숫자 1~5자리, 점으로 최대 4마디. 맞지 않으면 버린다</td></tr>
+    <tr><td class="k">사슬</td><td><code>backend/app/audit.py:52</code> <code>_OPTIONAL_FIELDS</code></td><td><code>user_agent</code> 와 같이 <b>값이 있는 행만</b> 해시 본문에 넣는다 — 칸이 생기기 전 행의 해시는 그대로 맞는다</td></tr>
+    <tr><td class="k">해석</td><td><code>backend/app/audit_api.py:65</code> <code>describe_ua</code></td><td>목록 API 가 <code>ua_platform_version</code> 원문과 해석한 <code>os</code> · <code>os_version</code> 을 함께 준다</td></tr>
+  </table></div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. 실측</div>
+  <h2 class="t">이 PC 의 크롬은 19.0.0 을 보낸다</h2>
+  <p class="sub">2026-11-20 19:09 KST, 이 PC 크롬에서 감사 로그 화면을 연 기록 (audit_logs id 26).</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>항목</th><th>값</th></tr>
+    <tr><td class="k">OS</td><td><code>Microsoft Windows [Version 10.0.26300.10075]</code> (<code>cmd /c ver</code>) — Windows 11 Pro</td></tr>
+    <tr><td class="k">User-Agent</td><td><code>Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36</code></td></tr>
+    <tr><td class="k">Sec-CH-UA-Platform-Version</td><td><code>19.0.0</code></td></tr>
+    <tr><td class="k">해석 (힌트 있음)</td><td><code>{'browser': 'Chrome', 'browser_version': '157.0.0.0', 'os': 'Windows', 'os_version': '11'}</code></td></tr>
+    <tr><td class="k">해석 (힌트 없음)</td><td><code>{'browser': 'Chrome', 'browser_version': '157.0.0.0', 'os': 'Windows', 'os_version': '10'}</code></td></tr>
+  </table></div>
+  <h3>재현</h3>
+  <p>서버를 띄우고 크롬에서 감사 로그 화면을 연 뒤, WSL 에서 마지막 기록을 해석한다.</p>
+<pre>curl -skI https://127.0.0.1:3300/login | grep -i accept-ch
+# Accept-CH: Sec-CH-UA-Platform-Version
+
+cd backend
+.venv/bin/python -c "
+import sqlite3; from app.audit_api import describe_ua
+c = sqlite3.connect('file:../../wiki-bulletin-board-data/db/wiki.sqlite3?mode=ro', uri=True)
+ua, pv = c.execute('select user_agent, ua_platform_version from audit_logs where user_agent is not null order by id desc limit 1').fetchone()
+print(pv, describe_ua(ua, pv))"</pre>
+  <h3>단위 테스트</h3>
+  <p><code>backend/tests/test_audit_view.py</code> — <code>test_os_version_rule_per_os</code> (Windows 11 · 10 · 0.x · 힌트 없음 · Firefox, macOS 15.1 · 26 · 힌트 없음, Linux), <code>test_platform_version_hint_tells_windows_11</code> (저장 · 이상한 값 버림), <code>test_platform_version_hint_is_in_chain</code> (값을 고치면 사슬이 끊김), <code>test_empty_linux_hint_is_not_stored</code>.</p>
+<pre>cd backend && .venv-test/bin/python -m pytest -q tests/test_audit_view.py</pre>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7">
+  <div class="eyebrow">7. 한계</div>
+  <h2 class="t">힌트를 보내지 않는 곳은 지금처럼 UA 로 본다</h2>
+  <p class="sub">틀린 값을 만들지 않고, 모르면 UA 값을 그대로 둔다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>경우</th><th>결과</th><th>근거</th></tr>
+    <tr><td class="k">Firefox</td><td>힌트를 보내지 않는다 → Windows 11 도 Windows 10 으로 보인다</td><td><span class="tag t-fact">외부 출처</span> <a href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11#browsers-that-support-user-agent-client-hints" target="_blank" rel="noopener">Microsoft Learn §Browsers that support User-Agent Client Hints</a> — Firefox: No</td></tr>
+    <tr><td class="k">Safari</td><td>보내지 않는 것으로 본다 → macOS 는 UA 고정값 10.15.7</td><td><span class="tag t-prop">미검증</span> 실측 · 출처 확인 못 함</td></tr>
+    <tr><td class="k">Linux</td><td>OS 버전을 알 수 없다 (빈 값)</td><td><a href="#s4">§4</a></td></tr>
+    <tr><td class="k">2026-11-20 이전 기록</td><td>칸이 없던 때라 힌트가 없다 → UA 값 그대로</td><td>schema_022</td></tr>
+    <tr><td class="k">요청 밖 기록 (CLI · 백업)</td><td>UA · 힌트 모두 없음</td><td><code>audit.py</code> <code>current_user_agent</code> 기본값 None</td></tr>
+    <tr><td class="k">HTTPS 가 아닐 때</td><td>브라우저가 힌트를 보내지 않을 수 있다. 이 서버는 nginx 가 HTTPS 로만 받는다</td><td><span class="tag t-fact">외부 출처</span> <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-CH-UA-Platform-Version" target="_blank" rel="noopener">MDN</a> — "available only in secure contexts (HTTPS), in some or all supporting browsers"</td></tr>
+  </table></div>
+</section>
+
+</div>
+</body></html>

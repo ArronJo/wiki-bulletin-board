@@ -1,0 +1,86 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dist.sh — macOS 배포본</title>
+<!-- scripts/dist.sh 설명. 대상 · 접속 · 포트 등 값은 docs/design/08. 실행.md §8-2 가 소유한다 -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 04 · DIST.SH</div>
+  <h1>이 PC 의 실행 환경을 <em>통째로 담아</em>,<br>받는 사람은 <em>설치 없이</em> 연다</h1>
+  <div class="cs">Python · Node.js · nginx 와 빌드된 위키를 zip 하나로 만든다. 내 DB · 이미지 · 키는 넣지 않는다.</div>
+  <div class="kw"><span>Apple Silicon</span><span>경로 재배치</span><span>임시 서명</span><span>안전 검사</span><span>dist/</span></div>
+  <div class="meta">기준 2026-11-24 · 대상 <a href="../dist.sh" style="color:#D6E3F0">scripts/dist.sh</a> · 보조 <a href="../lib/dist-macos-relocate.py" style="color:#D6E3F0">scripts/lib/dist-macos-relocate.py</a></div>
+  <nav class="toc"><a href="#s1">1. 명령</a><a href="#s2">2. 다섯 단계</a><a href="#s3">3. 결과물</a><a href="#s4">4. 받는 사람</a><a href="#s5">5. 값</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 명령</div>
+  <h2 class="t">먼저 빌드, 그다음 build</h2>
+  <p class="sub">최종 시험 때 만든다. 개발 중에는 만들지 않는다.</p>
+  <div class="rule"></div>
+<pre class="cmd">./scripts/build.sh
+./scripts/dist.sh build</pre>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>하는 일</th></tr>
+    <tr><td class="k">build</td><td>프로젝트 <code>dist/</code> 에 실행 폴더와 zip 을 만든다. 마지막 줄 <code>만들었습니다: …/dist/wiki-macos-arm64-&lt;YYMMDD&gt;.zip</code></td></tr>
+    <tr><td class="k">help · -h · --help</td><td>사용법, 종료코드 0</td></tr>
+    <tr><td class="k">(없음) · 모르는 명령</td><td>사용법, 종료코드 1</td></tr>
+  </table></div>
+  <p style="margin-top:12px">시작 전 확인: 결과 폴더가 iCloud 안이면 멈춘다 · macOS Apple Silicon 이 아니면 멈춘다 · 빌드(<code>server.js</code>)와 Python 프레임워크가 없으면 멈춘다.</p>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 다섯 단계</div>
+  <h2 class="t">숨긴 작업 폴더에 모은 뒤 마지막에 이름을 바꾼다</h2>
+  <p class="sub">작업 폴더 <code>dist/.wiki-macos-arm64.stage</code> — 중간에 멈춘 결과가 완성본처럼 보이지 않게.</p>
+  <div class="rule"></div>
+  <div class="steps">
+    <div class="step"><div class="no">1</div><div><h4>위키 복사</h4><p>백엔드 코드 · 파이썬 패키지 · Next.js standalone · 동기화 서버 · 운영 스크립트(board-ctl · pwa-local · keys · db-backup, <code>lib/nginx.conf.template</code>)를 넣는다. 빌드 기록에 남은 이 PC 의 경로는 <code>/opt/wiki</code> 로 바꾼다.</p></div></div>
+    <div class="step"><div class="no">2</div><div><h4>실행 환경 복사</h4><p>Python — <code>backend/.venv</code> 가 실제로 쓰는 파이썬(<code>sys.base_prefix</code>)과 그 버전을 읽어 넣는다. uv 독립 빌드(python-build-standalone)여야 하고, 아니면 멈춘다. 시험 · IDLE · Tk · 헤더 · pip 는 뺀다. 그리고 <code>node</code>, <code>nginx</code> 실행 파일.</p></div></div>
+    <div class="step hi"><div class="no">3</div><div><h4>다른 PC 에서 돌도록 경로 고치기</h4><p><a href="../lib/dist-macos-relocate.py">lib/dist-macos-relocate.py</a> 가 실행 파일 · 라이브러리가 가리키는 이 PC 의 절대 경로를 상대 경로로 바꾸고(<code>install_name_tool</code>), 임시 서명(ad-hoc)을 다시 하고, 바깥을 가리키는 참조가 남았는지 검사한다. 이어서 배포본용 <code>python</code> · <code>uvicorn</code> 감싸기, <code>bin/wiki-ctl.sh</code>, <code>시작.command</code> · <code>중지.command</code> · <code>사용법.txt</code> 를 만든다.</p></div></div>
+    <div class="step"><div class="no">4</div><div><h4>라이선스 · 안전 검사</h4><p>라이선스 파일을 <code>licenses/</code> 에 넣는다. 들어가면 안 되는 것 — DB 파일 · 키 파일 · 인증서 키 · 구글 키 모양 · 개인 키 · 이 PC 홈 경로 — 이 하나라도 있으면 멈춘다.</p></div></div>
+    <div class="step"><div class="no">5</div><div><h4>압축</h4><p>작업 폴더를 <code>dist/wiki-macos-arm64</code> 로 옮기고 <code>ditto</code> 로 zip. zip 권한은 600.</p></div></div>
+  </div>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. 결과물</div>
+  <h2 class="t">dist/ 의 모양</h2>
+  <div class="rule"></div>
+  <div class="tree">dist/
+├─ wiki-macos-arm64/
+│   ├─ 시작.command · 중지.command · 사용법.txt
+│   ├─ bin/wiki-ctl.sh        <span class="c">← 배포본 제어. 내부에서 app/scripts/pwa-local.sh 를 부른다</span>
+│   ├─ app/                   <span class="c">← 위키 (backend · frontend · collab · scripts)</span>
+│   ├─ runtime/               <span class="c">← python · node · nginx</span>
+│   └─ licenses/
+└─ wiki-macos-arm64-&lt;YYMMDD&gt;.zip</div>
+  <p style="margin-top:12px"><code>dist/</code> 는 저장소에서 제외한다 (<code>.gitignore</code>).</p>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">4. 받는 사람</div>
+  <h2 class="t">bin/wiki-ctl.sh 가 하는 일</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>하는 일</th></tr>
+    <tr><td class="k">start [--no-open]</td><td>OS 확인 → 데이터 폴더(<code>~/.wiki-bulletin-board</code>) 준비 → pwa-local.sh start → 처음이면 등록 토큰을 찍는다 → 브라우저를 연다</td></tr>
+    <tr><td class="k">stop · status · restart · tail</td><td>pwa-local.sh 로 넘긴다</td></tr>
+  </table></div>
+  <div class="kbox red"><b>포트를 바꿀 수 없다</b> — API 주소가 빌드에 고정돼 있어, 포트를 바꾸면 화면이 같은 PC 의 다른 위키 API 에 붙는다. 그래서 wiki-ctl.sh 는 포트 환경변수를 지운다.</div>
+  <div class="kbox blue"><b>확인하지 못한 것</b> — 다른 Mac 에서의 실행 · Gatekeeper 동작은 확인하지 않았다 (<a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §8).</div>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">5. 값</div>
+  <h2 class="t">대상 · 접속 · 서명</h2>
+  <div class="rule"></div>
+  <p>대상 OS · 접속 범위 · 데이터 위치 · 포함하지 않는 것 · 서명 방식은 <a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §8-2 값 표가 소유한다.</p>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="03.%20build.html">03. build.sh</a> · 다음 <a href="05.%20db-backup.html">05. db-backup</a></p>
+</section>
+
+</div>
+</body></html>

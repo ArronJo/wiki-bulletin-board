@@ -1,0 +1,103 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fetch-db-ip.sh — IP 위치 데이터 받기 · 화면 업로드</title>
+<!-- scripts/fetch-db-ip.sh 와, 받은 파일을 넣는 화면 업로드(FR-159-3) 설명. 실측 값은 2026-11 판 기준 (재는 법: §5) -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 10 · FETCH-DB-IP.SH</div>
+  <h1>스크립트는 <em>받기만</em>,<br>넣기는 <em>화면 업로드</em>로</h1>
+  <div class="cs">디바이스 관리의 나라 · 지역 · 도시를 찾는 IP 위치 데이터. 서버는 실행 중에 외부를 부르지 않고 DB 의 표만 읽는다.</div>
+  <div class="kw"><span>DB-IP City Lite</span><span>CC BY 4.0</span><span>fetch · list</span><span>초기화 후 새로 넣기</span><span>합치기</span></div>
+  <div class="meta">기준 2026-11-24 · 대상 <a href="../fetch-db-ip.sh" style="color:#D6E3F0">scripts/fetch-db-ip.sh</a> · 화면 → <a href="../../backend/app/ip_location_api.py" style="color:#D6E3F0">ip_location_api.py</a> → <a href="../../backend/app/ip_location_load.py" style="color:#D6E3F0">ip_location_load.py</a></div>
+  <nav class="toc"><a href="#s1">1. 흐름</a><a href="#s2">2. 스크립트 명령</a><a href="#s3">3. 화면 업로드</a><a href="#s4">4. 출처 · 라이선스</a><a href="#s5">5. 실측</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 흐름</div>
+  <h2 class="t">받기는 밖에서, 넣기는 화면에서</h2>
+  <div class="rule"></div>
+  <div class="hflow">
+    <div class="fnode"><div class="n">인터넷 쪽 PC</div><div class="h">fetch-db-ip.sh fetch</div><div class="d"><code>dbip-city-lite-YYYY-MM.csv.gz</code>. 끝에 <b>다운로드 위치</b> · sha256 을 찍는다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">망분리면</div><div class="h">파일 반입</div><div class="d">sha256 으로 같은 파일인지 대조</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">위키 화면 (관리자)</div><div class="h">IP 위치 데이터 → 업로드</div><div class="d">파일 · 방식(초기화 후 새로 넣기 / 합치기)을 골라 올린다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode db"><div class="n">서버 백그라운드</div><div class="h">검사 → 새 표 → 바꿔치기</div><div class="d">틀린 파일이면 아무것도 바꾸지 않는다. 감사 로그 <code>ip_location.load</code></div></div>
+  </div>
+  <div class="kbox blue"><b>위치를 알 수 없는 주소</b> — 이 PC(127.0.0.1)와 사내망(사설 주소 10.x · 172.16~31.x · 192.168.x 등)은 표를 보지 않는다. 인터넷 주소로 들어온 접속만 위치가 나온다.</div>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 스크립트 명령</div>
+  <h2 class="t">인자 없이 실행하면 사용법만 찍는다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>하는 일</th><th>종료코드</th></tr>
+    <tr><td class="k">fetch [YYYY-MM] [--to 폴더]</td><td>그 달 판을 <code>.part</code> 로 받고 압축 검사(<code>gzip -t</code>)를 통과하면 이름을 바꾼다. 판을 안 정하면 이번 달, 아직 안 나왔으면 지난달. 이미 있으면 받지 않는다. 끝에 <code>sha256</code> · <code>다운로드 위치</code>(전체 경로)를 찍는다</td><td>0 · 1 (받기 실패 · 깨짐 · 그 판 없음 · 인자 오류)</td></tr>
+    <tr><td class="k">list [--to 폴더]</td><td>폴더 위치와 받아 둔 파일 · 크기 · sha256</td><td>0 · 3 (없음)</td></tr>
+    <tr><td class="k">help · -h · --help</td><td>사용법</td><td>0</td></tr>
+    <tr><td class="k">(없음) · 모르는 명령</td><td>사용법</td><td>1</td></tr>
+  </table></div>
+<pre class="cmd">./scripts/fetch-db-ip.sh fetch
+<span class="c"># [fetch-db-ip] 다운로드 위치: …/wiki-bulletin-board-data/sources/ip-location/dbip-city-lite-2026-11.csv.gz</span>
+./scripts/fetch-db-ip.sh fetch --to /Volumes/USB   <span class="c"># 망분리 반입용</span></pre>
+  <p>기본 폴더는 위키 데이터 폴더의 <code>sources/ip-location/</code> 이다. iCloud 폴더는 거부한다. 출처가 매월 1일께 새 판을 내므로 같은 순서를 매월 반복한다.</p>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. 화면 업로드</div>
+  <h2 class="t">두 방식 모두 구간 경계를 정확히 자른다</h2>
+  <p class="sub">계정 메뉴 → IP 위치 데이터 → <code>업로드</code> (관리자만 보인다). 다른 사용자는 등록된 판과 검색(IP 주소 · 나라 · 지역 · 도시)만 쓴다.</p>
+  <div class="rule"></div>
+  <div class="grid g2">
+    <div class="card o"><h4>초기화 후 새로 넣기 (replace)</h4><p>지금 데이터를 버리고 이 파일로 바꾼다. 파일에 없는 주소는 위치 미확인이 된다. 매월 새 판을 넣을 때.</p></div>
+    <div class="card"><h4>합치기 (merge)</h4><p>파일에 있는 구간만 그 위치로 바꾸고, 나머지 주소는 지금 위치 그대로. 일부 구간만 고칠 때. 주소 전체를 담은 판을 합치면 결과는 새로 넣기와 같다.</p></div>
+  </div>
+  <div class="kbox"><b>왜 덮어쓰기(upsert)가 아닌가</b> — 표는 시작 주소만 두고 '시작 ≤ 주소인 가장 큰 시작' 으로 찾는다. 옛 구간 경계를 그대로 남기면 새 구간을 잘라 먹어 일부 주소가 옛 장소로 나온다. 그래서 지금 구간과 파일 구간을 처음부터 끝까지 한 번 훑으며 경계를 잘라 새 구간 목록을 만든다 (<code>_sweep</code>).</div>
+  <div class="steps" style="margin-top:16px">
+    <div class="step"><div class="no">1</div><div><h4>받기</h4><p>본문을 조금씩 디스크(<code>data/jobs/&lt;작업&gt;/</code>)에 쓴다. 상한 <code>IP_LOCATION_UPLOAD_MAX_BYTES</code>. 이 경로만 nginx 가 FastAPI 로 바로 보낸다 (<a href="../lib/nginx.conf.template">nginx.conf.template</a>). 작업 기록(<code>data_jobs</code>, kind <code>ip_location</code>)으로 한 번에 하나만 돈다.</p></div></div>
+    <div class="step"><div class="no">2</div><div><h4>검사하며 임시 표에</h4><p>IP 형식 · 시작 ≤ 끝 · 나라 코드 · 글자 수. 시작 주소 순 임시 표(<code>ip_stage_*</code>)에 넣고 구간이 겹치면 거부. 줄 순서는 상관없다.</p></div></div>
+    <div class="step hi"><div class="no">3</div><div><h4>새 표 만들기 → 바꿔치기</h4><p>방식에 따라 지금 표와 합쳐 <code>ip_*_new</code> 를 짧은 트랜잭션으로 채우고, 한 트랜잭션으로 옛 표와 바꾼다. 실패하면 작업용 표만 지운다 — 지금 데이터는 그대로. 서버가 도중에 다시 시작되면 <code>data_jobs.recover</code> 가 지운다.</p></div></div>
+    <div class="step"><div class="no">4</div><div><h4>정리 · 기록</h4><p><code>VACUUM</code> 으로 옛 표 자리를 돌려준다 (그동안 다른 쓰기가 잠깐 기다린다). 감사 로그 <code>ip_location.load</code>(방식 · 파일 · sha256 · 구간 수) 또는 <code>ip_location.load_rejected</code>(사유).</p></div></div>
+  </div>
+</section>
+
+<section class="s" id="s4">
+  <div class="eyebrow">4. 출처 · 라이선스</div>
+  <h2 class="t">DB-IP IP to City Lite</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>항목</th><th>내용</th><th>근거</th></tr>
+    <tr><td class="k">라이선스</td><td>Creative Commons Attribution 4.0</td><td><a href="https://db-ip.com/db/download/ip-to-city-lite" target="_blank" rel="noopener noreferrer">db-ip.com 다운로드 페이지</a> (2026-11-24 확인)</td></tr>
+    <tr><td class="k">표기 조건</td><td>웹 화면에 DB-IP 로 가는 링크. 디바이스 관리 · IP 위치 데이터 화면의 <code>IP Geolocation by DB-IP</code> 링크 (데이터가 있을 때만)</td><td>같은 페이지</td></tr>
+    <tr><td class="k">갱신</td><td>매월</td><td>같은 페이지</td></tr>
+    <tr><td class="k">고른 이유</td><td>계정 · 키 · 옛 데이터 삭제 의무가 없어 망분리 반입이 가장 단순하다. 다른 후보와의 비교: <a href="../../docs/design/02.%20%EA%B2%B0%EC%A0%95%20%EA%B8%B0%EB%A1%9D.md">02. 결정 기록.md</a> D-70</td><td>2026-11-24 요청자 결정</td></tr>
+  </table></div>
+  <div class="kbox"><b>정확도</b> — 위치는 접속 주소로 추정한 값이다. 회사 · 통신사의 공용 출구 주소로 접속하면 그 출구의 위치가 나온다.</div>
+</section>
+
+<section class="s" id="s5">
+  <div class="eyebrow">5. 실측</div>
+  <h2 class="t">2026-11 판, 빈 시험 DB</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>항목</th><th>값</th></tr>
+    <tr><td class="k">받는 파일</td><td>86MB (<code>.csv.gz</code>, 풀면 692MB) · 7,777,816 구간 · 장소 194,074곳</td></tr>
+    <tr><td class="k">초기화 후 새로 넣기</td><td>59초 (서버 안 처리 시간. 올리는 시간 별도)</td></tr>
+    <tr><td class="k">합치기 (같은 판을 다시)</td><td>58초 — 결과가 새로 넣기와 같다</td></tr>
+    <tr><td class="k">결과 구간</td><td>7,256,082 (이웃한 같은 장소 구간을 합친 수)</td></tr>
+    <tr><td class="k">DB 크기</td><td>약 147MB (빈 공간 정리 뒤)</td></tr>
+    <tr><td class="k">찾는 시간</td><td>주소 하나 1.5ms 이하</td></tr>
+  </table></div>
+  <p style="margin-top:10px">재는 법: 빈 DB 에 <code>ip_location_load.load(conn, 파일, 시각, 이름, "replace")</code> 뒤 같은 파일로 <code>"merge"</code> — <a href="../../backend/tests/test_ip_location.py">tests/test_ip_location.py</a> 와 같은 함수.</p>
+  <div class="kbox red"><b>운영 영향</b> — DB 가 커진 만큼 정기 백업 한 번의 크기도 늘어난다 (주기 · 보관: <a href="../../docs/design/08.%20%EC%8B%A4%ED%96%89.md">08. 실행.md</a> §5).</div>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="08.%20wiki-admin.html">08. wiki-admin.sh</a></p>
+</section>
+
+</div>
+</body></html>

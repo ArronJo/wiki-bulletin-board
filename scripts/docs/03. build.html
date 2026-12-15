@@ -1,0 +1,60 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>build — 설치 · 빌드</title>
+<!-- scripts/build.sh · build.bat 설명. 틀: scripts/docs/assets/report.css (ref-report-vertical). .bat 은 ASCII 만 쓰므로 한글 설명은 여기에 둔다 -->
+<link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">SCRIPTS · 03 · BUILD.SH / .BAT</div>
+  <h1>패키지는 목록이 바뀔 때만 설치하고, <em>빌드는 코드만</em> 다시 묶는다</h1>
+  <div class="meta">기준 2026-11-29 · <a href="../build.sh" style="color:#D6E3F0">scripts/build.sh</a> · <a href="../build.bat" style="color:#D6E3F0">scripts/build.bat</a> → <a href="../lib/build_win.py" style="color:#D6E3F0">lib/build_win.py</a></div>
+  <nav class="toc"><a href="#s1">1. 명령</a><a href="#s2">2. 하는 일</a><a href="#s3">3. 다시 빌드할 때</a></nav>
+</header>
+
+<section class="s" id="s1">
+  <div class="eyebrow">1. 명령</div>
+  <h2 class="t">인자 없이 실행한다</h2>
+  <div class="rule"></div>
+<pre class="cmd">./scripts/build.sh          # Linux · macOS · WSL
+scripts\build.bat           # Windows (파이썬 3.12 이상을 실제 버전으로 골라 쓴다)
+
+기대 결과: 마지막 줄  build ok: …/frontend/.next/standalone/server.js
+
+  WIKI_PYTHON=&lt;경로&gt;          가상환경을 만들 파이썬
+  WIKI_FORCE_INSTALL=1         판정 없이 다시 설치
+  WIKI_BACKEND_URL=&lt;주소&gt;      API 포트를 바꿨을 때 (Next.js 가 빌드 때 고정한다)</pre>
+  <p>인터넷이 되는 곳에서 실행한다. Windows 는 소스 경로가 90자 이하여야 한다 — 설치 파일 경로가 Windows 한도(259자)를 넘지 않게 (<a href="../../docs/04.%20%EC%84%A4%EC%B9%98%EC%99%80%20%EB%B9%8C%EB%93%9C.md">docs/04</a> §4).</p>
+</section>
+
+<section class="s" id="s2">
+  <div class="eyebrow">2. 하는 일</div>
+  <h2 class="t">네 단계</h2>
+  <div class="rule"></div>
+<pre class="cmd">1. 운영 가상환경   backend/.venv  (Windows .venv-win)        ← requirements.txt
+2. 빌드 도구       backend/.venv-build (Windows .venv-build-win) ← requirements-build.txt  (라이선스 목록 · SBOM, 운영과 나눈다)
+3. 동기화 서버     collab/node_modules                         ← npm ci
+4. 화면            frontend: npm ci → npm run build (SBOM 생성 포함) → standalone 에 static · public 복사</pre>
+  <p>SBOM: <a href="../../docs/09.%20SBOM%EA%B3%BC%20%EC%98%A4%ED%94%88%EC%86%8C%EC%8A%A4.md">docs/09</a></p>
+</section>
+
+<section class="s" id="s3">
+  <div class="eyebrow">3. 다시 빌드할 때</div>
+  <h2 class="t">설치 폴더마다 목록 파일 해시를 둔다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>상태</th><th>결과</th></tr>
+    <tr><td class="k">설치 폴더의 <code>.deps-stamp</code> = 목록 파일 sha256</td><td>건너뜀 (<code>skip: …</code>) — 코드만 다시 묶는다</td></tr>
+    <tr><td class="k">목록 파일이 바뀜 · 설치 폴더가 없거나 깨짐</td><td>설치</td></tr>
+    <tr><td class="k">WSL ↔ Windows 를 오감</td><td><code>node_modules</code> 는 하나라 다른 OS 용으로 다시 설치 (가상환경은 이름이 달라 따로 남는다)</td></tr>
+    <tr><td class="k"><code>WIKI_FORCE_INSTALL=1</code></td><td>항상 설치</td></tr>
+  </table></div>
+  <div class="kbox red"><b>설치를 도중에 끊지 않는다</b> — <code>npm ci</code> 는 <code>node_modules</code> 를 먼저 지운다. 끊으면 패키지가 깨져 화면이 500 을 낸다.</div>
+  <p>개발 중에는 빌드하지 않고 <code>board-ctl start dev</code> 로 확인하고, 기능이 끝났을 때 한 번 <code>stop → build → start</code> (<a href="01.%20board-ctl.html">01. board-ctl</a>).</p>
+  <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="02.%20pwa-local.html">02. pwa-local.sh</a> · 다음 <a href="04.%20dist.html">04. dist.sh</a></p>
+</section>
+
+</div>
+</body></html>

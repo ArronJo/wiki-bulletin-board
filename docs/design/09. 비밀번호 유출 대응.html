@@ -1,0 +1,454 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>비밀번호 유출 대응</title>
+<!--
+  DB 유출 · 페퍼 유출 · 둘 다 유출일 때 무슨 일이 생기고 무엇을 하는지.
+  템플릿: projects-llm-report/ref/ref-report-vertical (세로 문서).
+  외부 요청이 하나도 없다 (망분리). 그림은 인라인 SVG 와 CSS.
+  수치는 소유 문서를 가리킨다 (§9).
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --warn:#9A5B00; --warnbg:#FFF7E6; --warnbd:#F0D6A4;
+  --red:#A8392C; --redbg:#FBEFED; --redbd:#EBC7C1;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,
+    'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:40px;line-height:1.22;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw a{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;text-decoration:none;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws)}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+h3{font-size:17px;color:var(--navy);font-weight:800;margin:26px 0 10px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.dim{color:var(--mute);font-weight:400}
+
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;
+  border-radius:20px;white-space:nowrap;vertical-align:middle}
+.t-ok{background:var(--okbg);color:var(--ok);border:1px solid var(--okbd)}
+.t-warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warnbd)}
+.t-red{background:var(--redbg);color:var(--red);border:1px solid var(--redbd)}
+.t-fact{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.grid>*,.step>*{min-width:0}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:#fff}
+.card h4{font-size:15.5px;color:var(--navy);font-weight:800;margin:0 0 6px}
+.card p{font-size:14px;margin:0}
+.card.o{border-top:3px solid var(--aws)} .card.r{border-top:3px solid var(--red)} .card.g{border-top:3px solid var(--ok)}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)} .kbox.blue b{color:var(--fact)}
+.kbox.red{border-left-color:var(--red);background:var(--redbg)} .kbox.red b{color:var(--red)}
+
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:620px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+
+.fig{border:1px solid var(--line);border-radius:12px;background:#FBFCFD;padding:10px 8px}
+.fig svg{display:block;width:100%;height:auto}
+.fig.wide svg{min-width:820px}
+.fig.mid svg{min-width:620px}
+
+.hflow{display:flex;align-items:stretch;gap:0}
+.hflow .fnode{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff}
+.hflow .fnode .n{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:#9AA6B4}
+.hflow .fnode .h{font-size:14.5px;font-weight:800;color:var(--navy);margin:3px 0 5px;line-height:1.3}
+.hflow .fnode .d{font-size:12.5px;color:#5D6977;line-height:1.5}
+.hflow .fnode.hi{border-color:var(--aws);background:#FFFBF4}
+.hflow .arr{display:flex;align-items:center;justify-content:center;width:26px;flex:none;color:var(--aws);font-weight:800}
+
+.steps{display:flex;flex-direction:column;gap:12px}
+.step{display:grid;grid-template-columns:64px 1fr;gap:16px;border:1px solid var(--line);
+  border-radius:10px;padding:16px 18px;background:#fff}
+.step.hi{border-color:var(--aws);background:#FFFBF4}
+.step .no{min-width:44px;height:44px;padding:0 9px;justify-self:start;border-radius:22px;background:var(--navy);color:#fff;font-weight:800;
+  display:flex;align-items:center;justify-content:center;font-size:15px}
+.step.hi .no{background:linear-gradient(145deg,#FFA724,#E8871A)}
+.step h4{margin:0 0 4px;font-size:16px;color:var(--navy);font-weight:800}
+.step p{font-size:14px;margin:0 0 6px}
+.step .where{font-size:12.5px;color:var(--mute)}
+pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF7;border-radius:8px;
+  padding:10px 14px;margin:6px 0 4px;overflow-x:auto;white-space:pre}
+
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:30px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+  .g3{grid-template-columns:1fr}
+  .hflow{flex-direction:column}
+  .hflow .arr{width:100%;height:22px;transform:rotate(90deg)}
+  .step{grid-template-columns:1fr;gap:8px}
+}
+@media print{
+  body{background:#fff} body::before{display:none}
+  section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">WIKI · 비밀번호 저장 · 유출 대응</div>
+  <h1>DB 와 페퍼는 <em>따로 있어야</em> 지킨다<br>— 셋 중 무엇이 새었나에 따라 할 일이 다르다</h1>
+  <div class="cs">DB 만, 페퍼만, 둘 다 새었을 때 공격자가 할 수 있는 일과 운영자가 할 일.</div>
+  <div class="kw"><a href="#s4">DB 유출</a><a href="#s5">페퍼 유출</a><a href="#s6">DB + 페퍼 유출</a><a href="#s8">지금 남은 한계</a></div>
+  <div class="meta">기준 2026-11-19 · 코드 대조 <code style="background:none;border:none;color:#A9BED6">backend/app/passwords.py</code> (FR-135, D-54)</div>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 무엇이 어디 있나</div>
+  <h2 class="t">해시는 DB 에, 페퍼는 DB 밖 폴더에</h2>
+  <p class="sub">페퍼(pepper — 모든 비밀번호에 같이 섞는 서버 비밀값)는 DB · 백업과 다른 폴더에 있다. 두 곳이 <b>함께</b> 새어야 비밀번호를 맞혀 볼 수 있다.</p>
+  <div class="rule"></div>
+
+  <div class="fig wide scroll">
+  <svg viewBox="0 0 1000 380" role="img" aria-label="데이터 폴더와 설정 폴더에 무엇이 있는지" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <!-- 데이터 폴더 -->
+    <rect x="20" y="20" width="560" height="340" rx="12" fill="#F3F6FA" stroke="#C8D0DA"/>
+    <text x="40" y="50" font-size="15" font-weight="800" fill="#0B2340">데이터 폴더 · 백업 폴더</text>
+    <text x="40" y="70" font-size="12" fill="#65707E">wiki-bulletin-board-data/ — DB 파일과 정기 백업 zip</text>
+
+    <rect x="40" y="90" width="250" height="250" rx="10" fill="#fff" stroke="#DCE1E8"/>
+    <text x="56" y="116" font-size="13.5" font-weight="800" fill="#16365C">db/wiki.sqlite3</text>
+    <g font-size="12" fill="#43505F">
+      <rect x="56" y="130" width="218" height="54" rx="7" fill="#FFF8EE" stroke="#E8871A"/>
+      <text x="68" y="150" font-weight="700" fill="#8A4A0C">users.password_hash</text>
+      <text x="68" y="170" font-family="ui-monospace,Menlo,monospace" font-size="11">pv1:$argon2id$…</text>
+      <text x="68" y="206">users.login_id · display_name</text>
+      <text x="68" y="226">must_change_password</text>
+      <text x="68" y="252">sessions.id_hash <tspan fill="#65707E">(SHA-256)</tspan></text>
+      <text x="68" y="278">audit_logs <tspan fill="#65707E">(HMAC 사슬)</tspan></text>
+      <text x="68" y="304">pages · 이미지 정보 …</text>
+    </g>
+
+    <rect x="310" y="90" width="250" height="250" rx="10" fill="#fff" stroke="#DCE1E8"/>
+    <text x="326" y="116" font-size="13.5" font-weight="800" fill="#16365C">backups/*.zip</text>
+    <text x="326" y="140" font-size="12" fill="#43505F">DB 복사본 + 이미지</text>
+    <text x="326" y="160" font-size="12" fill="#43505F">→ 그 시점의 password_hash 도 들어 있다</text>
+    <text x="326" y="190" font-size="12" fill="#43505F">키 파일은 넣지 않는다</text>
+    <text x="326" y="210" font-size="11.5" fill="#65707E">(<a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md" fill="#1B5E9E">03. 아키텍처.md §7-3-3 · §9-6</a>)</text>
+
+    <!-- 설정 폴더 -->
+    <rect x="640" y="20" width="340" height="340" rx="12" fill="#FBEFED" stroke="#EBC7C1"/>
+    <text x="660" y="50" font-size="15" font-weight="800" fill="#A8392C">설정 폴더 (데이터 폴더 밖)</text>
+    <text x="660" y="70" font-size="12" fill="#7A2E24">~/.config/wiki-bulletin-board/ · 폴더 700</text>
+    <rect x="660" y="90" width="300" height="110" rx="10" fill="#fff" stroke="#E8871A" stroke-width="1.5"/>
+    <text x="676" y="116" font-size="13.5" font-weight="800" fill="#8A4A0C">password-pepper.keys <tspan font-weight="400" fill="#65707E">(600)</tspan></text>
+    <text x="676" y="140" font-size="11" font-family="ui-monospace,Menlo,monospace" fill="#43505F">1 5f3c…(64자리)</text>
+    <text x="676" y="158" font-size="11" font-family="ui-monospace,Menlo,monospace" fill="#43505F">2 a91e…  ← 가장 큰 번호 = 현재</text>
+    <text x="676" y="184" font-size="12" fill="#43505F">한 줄에 버전 하나 · 32바이트 키</text>
+    <rect x="660" y="216" width="300" height="70" rx="10" fill="#fff" stroke="#DCE1E8"/>
+    <text x="676" y="242" font-size="13.5" font-weight="800" fill="#16365C">audit-hmac.key <tspan font-weight="400" fill="#65707E">(600)</tspan></text>
+    <text x="676" y="264" font-size="12" fill="#43505F">감사 로그 사슬 키 — 같은 폴더</text>
+    <text x="660" y="316" font-size="12" fill="#7A2E24">위치 바꾸기: conf/keys.env 의</text>
+    <text x="660" y="334" font-size="12" fill="#7A2E24">WIKI_KEY_DIR (<a href="08.%20%EC%8B%A4%ED%96%89.md" fill="#7A2E24">08. 실행.md §5</a>)</text>
+
+    <!-- 연결 -->
+    <path d="M274,150 H298 V80 H620 V145 H656" fill="none" stroke="#E8871A" stroke-width="2" stroke-dasharray="6 5"/>
+  </svg>
+  </div>
+  <p class="src">점선: 해시의 <code>pv1</code> 이 키 파일의 <code>1</code> 번 줄을 가리킨다. 해시만으로는 키를 알 수 없다.</p>
+
+  <h3>저장 과정</h3>
+  <div class="hflow">
+    <div class="fnode"><div class="n">입력</div><div class="h">비밀번호</div><div class="d">화면에서 봉투(FR-134)로 암호화돼 와서 서버 안에서만 풀린다</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">1</div><div class="h">HMAC-SHA256(페퍼 vN)</div><div class="d">현재 버전 페퍼 키로 섞는다 (HMAC — 비밀 키를 넣어 만드는 해시)</div></div>
+    <div class="arr">→</div>
+    <div class="fnode hi"><div class="n">2</div><div class="h">Argon2id</div><div class="d">사용자마다 다른 솔트 · 메모리 64 MiB · 반복 3 · 병렬 4 (argon2-cffi 25.1.0 기본값)</div></div>
+    <div class="arr">→</div>
+    <div class="fnode"><div class="n">저장</div><div class="h"><code>pv&lt;N&gt;:</code> + 결과</div><div class="d">앞의 번호로 어떤 페퍼를 썼는지 안다. 접두사가 없으면 페퍼 도입 전(v0)</div></div>
+  </div>
+  <p class="src">Argon2 값은 <code>.venv/bin/python -c "from argon2 import PasswordHasher as P; p=P(); print(p.memory_cost, p.time_cost, p.parallelism)"</code> → <code>65536 3 4</code> (KiB · 회 · 스레드). OWASP 최소 권장(19 MiB · 2 · 1)보다 크다 — <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" target="_blank" rel="noopener noreferrer">OWASP Password Storage Cheat Sheet</a>.</p>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 한눈에</div>
+  <h2 class="t">무엇이 새었나에 따라 네 칸</h2>
+  <p class="sub">오프라인 대입(offline guessing — 훔친 해시를 자기 컴퓨터로 가져가 후보 비밀번호를 끝없이 넣어 보는 공격)이 되느냐가 갈림길이다. 로그인 화면으로 하는 대입은 실패 횟수 잠금(<code>LOGIN_MAX_FAILURES</code>, <a href="#s9">§9</a>)이 막지만, 오프라인 대입은 막을 것이 계산 비용뿐이다.</p>
+  <div class="rule"></div>
+
+  <div class="fig mid scroll">
+  <svg viewBox="0 0 760 400" role="img" aria-label="DB 유출과 페퍼 유출 조합별 결과" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <text x="470" y="26" text-anchor="middle" font-size="14" font-weight="800" fill="#0B2340">페퍼 키 파일</text>
+    <text x="345" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#43505F">안전</text>
+    <text x="600" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#A8392C">유출</text>
+    <text x="40" y="230" text-anchor="middle" font-size="14" font-weight="800" fill="#0B2340" transform="rotate(-90 40 230)">DB · 백업</text>
+    <text x="120" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#43505F">안전</text>
+    <text x="120" y="310" text-anchor="middle" font-size="13" font-weight="700" fill="#A8392C">유출</text>
+
+    <rect x="220" y="66" width="250" height="150" rx="12" fill="#F1F8F3" stroke="#BFDCC9"/>
+    <text x="345" y="110" text-anchor="middle" font-size="15" font-weight="800" fill="#1F7A4C">평상시</text>
+    <text x="345" y="136" text-anchor="middle" font-size="12.5" fill="#43505F">로그인 화면 대입만 가능</text>
+    <text x="345" y="156" text-anchor="middle" font-size="12.5" fill="#43505F">→ 실패 횟수 잠금</text>
+
+    <rect x="480" y="66" width="250" height="150" rx="12" fill="#FFF7E6" stroke="#F0D6A4"/>
+    <text x="605" y="102" text-anchor="middle" font-size="15" font-weight="800" fill="#9A5B00">페퍼만 <a href="#s5"><tspan font-size="12" text-decoration="underline">(§5)</tspan></a></text>
+    <text x="605" y="128" text-anchor="middle" font-size="12.5" fill="#43505F">해시가 없어 맞혀 볼 수 없다</text>
+    <text x="605" y="148" text-anchor="middle" font-size="12.5" fill="#43505F">보호층 하나를 잃었다</text>
+    <text x="605" y="172" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9A5B00">→ 새 버전으로 교체</text>
+
+    <rect x="220" y="226" width="250" height="150" rx="12" fill="#FFF7E6" stroke="#F0D6A4"/>
+    <text x="345" y="262" text-anchor="middle" font-size="15" font-weight="800" fill="#9A5B00">DB 만 <a href="#s4"><tspan font-size="12" text-decoration="underline">(§4)</tspan></a></text>
+    <text x="345" y="288" text-anchor="middle" font-size="12.5" fill="#43505F">pv1 이상: 맞혀 볼 수 없다</text>
+    <text x="345" y="308" text-anchor="middle" font-size="12.5" font-weight="700" fill="#A8392C">v0 사용자: 오프라인 대입 가능</text>
+    <text x="345" y="332" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9A5B00">→ v0 · 임시 비밀번호 계정 정리</text>
+
+    <rect x="480" y="226" width="250" height="150" rx="12" fill="#FBEFED" stroke="#A8392C" stroke-width="1.5"/>
+    <text x="605" y="262" text-anchor="middle" font-size="15" font-weight="800" fill="#A8392C">둘 다 <a href="#s6"><tspan font-size="12" text-decoration="underline">(§6)</tspan></a></text>
+    <text x="605" y="288" text-anchor="middle" font-size="12.5" fill="#43505F">페퍼가 없는 것과 같다</text>
+    <text x="605" y="308" text-anchor="middle" font-size="12.5" fill="#43505F">전원 오프라인 대입 가능</text>
+    <text x="605" y="332" text-anchor="middle" font-size="12.5" font-weight="700" fill="#A8392C">→ 전원 비밀번호 변경</text>
+  </svg>
+  </div>
+
+  <div class="kbox"><b>어느 칸인지 모르면 아래 칸(둘 다)으로 본다.</b> 서버 운영체제 계정을 빼앗긴 경우, 그 계정은 데이터 폴더와 설정 폴더를 모두 읽을 수 있다. 백업 매체나 DB 파일 복사본만 새었다고 확인될 때만 "DB 만" 으로 본다.</div>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 공통 첫 조치</div>
+  <h2 class="t">어느 경우든 먼저 할 일</h2>
+  <p class="sub">유출 범위를 정해야 <a href="#s4">§4</a> ~ <a href="#s6">§6</a> 중 무엇을 할지 고를 수 있다.</p>
+  <div class="rule"></div>
+  <div class="steps">
+    <div class="step"><div class="no">1</div><div>
+      <h4>새어 나간 것을 정한다</h4>
+      <p>DB 파일 · 백업 zip · 설정 폴더(<code>password-pepper.keys</code> · <code>audit-hmac.key</code>) 중 무엇이 어느 시점 것인지. 백업이 새었다면 <b>그 백업을 만든 시점의 해시</b>가 기준이다.</p></div></div>
+    <div class="step"><div class="no">2</div><div>
+      <h4>버전별 사용자 수를 본다</h4>
+      <pre class="cmd">./scripts/wiki-admin.sh pepper-status</pre>
+      <p>기대 결과: <code>현재 버전 vN</code> 과 <code>v0 …명 (페퍼 도입 전 — 다음 로그인 때 바뀜)</code> 같은 줄. 2026-11-19 운영에서 실행했을 때 <code>v0 3명 · v1 0명</code> — 아직 아무도 새 방식으로 로그인하지 않았다.</p></div></div>
+    <div class="step"><div class="no">3</div><div>
+      <h4>감사 로그를 남기고 본다</h4>
+      <p>감사 로그 화면(<code>/admin/audit</code>)에서 로그인 실패 · 비밀번호 변경 · 초기화 흐름을 확인한다. 감사 로그는 HMAC 사슬이라 감사 키가 안전하면 DB 를 가진 사람이 기록을 고쳐도 기동 로그에 <code>chain BROKEN at N</code> 으로 드러난다 (<a href="#s5">§5</a> — 감사 키도 새었다면 다르다).</p></div></div>
+    <div class="step"><div class="no">4</div><div>
+      <h4>신고 · 통지 의무를 확인한다</h4>
+      <p>DB 에는 아이디 · 이름 · 문서 내용이 있다. 금융회사 · 개인정보 관련 신고 대상인지, 기한이 언제인지는 <b>미확인 — 확인 필요</b>. 기관의 개인정보보호 · 정보보호 담당 부서와 원문으로 확인한다. 요청자가 전달한 법적 기준(개별 통지 72시간 이내, 대체 수단으로 홈페이지 30일 이상 게시)은 <a href="../08.%20%EC%BB%B4%ED%94%8C%EB%9D%BC%EC%9D%B4%EC%96%B8%EC%8A%A4.md">08. 컴플라이언스.md §5</a> 에 있다 — 조문 원문은 대조 전이다.</p></div></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. DB 만 유출</div>
+  <h2 class="t">페퍼를 쓰는 해시는 지켜진다 — 단, 예외가 둘</h2>
+  <p class="sub">DB 파일 또는 백업 zip 이 새었고 설정 폴더는 안전한 경우.</p>
+  <div class="rule"></div>
+
+  <div class="scroll"><table class="tb">
+    <tr><th>DB 에 있는 것</th><th>공격자가 할 수 있는 것</th><th>판정</th></tr>
+    <tr><td class="k"><code>pv1:</code> 이상 해시</td><td>맞혀 볼 수 없다. 후보 비밀번호마다 HMAC 을 먼저 계산해야 하는데 256비트 페퍼 키를 모른다</td><td><span class="tag t-ok">안전</span></td></tr>
+    <tr><td class="k">접두사 없는 해시 (v0)</td><td>페퍼 도입 전 해시라 Argon2id 만 걸려 있다. 오프라인 대입이 된다 — 계산 비용(<a href="#s1">§1</a>)만큼 느릴 뿐, 흔한 비밀번호는 찾힌다</td><td><span class="tag t-red">위험</span></td></tr>
+    <tr><td class="k"><code>must_change_password = 1</code></td><td>관리자가 만들거나 초기화한 뒤 아직 안 바꾼 계정. 비밀번호는 발급 때마다 다른 난수이고 24시간 뒤 만료된다(FR-64). 만료 전이면 <b>어느 계정이 임시 비밀번호 상태인지</b>는 알게 된다</td><td><span class="tag t-warn">주의</span></td></tr>
+    <tr><td class="k">세션 (<code>sessions.id_hash</code>)</td><td>쿠키 값의 SHA-256 만 있다. 쿠키를 만들어 낼 수 없어 로그인된 세션을 가로챌 수 없다</td><td><span class="tag t-ok">안전</span></td></tr>
+    <tr><td class="k">감사 로그</td><td>읽을 수 있다. 고쳐서 되돌려 놓으면 HMAC 사슬이 끊겨 드러난다 (감사 키가 설정 폴더에 있다)</td><td><span class="tag t-warn">읽힘</span></td></tr>
+    <tr><td class="k">아이디 · 이름 · 문서 · 이미지</td><td>그대로 읽힌다. 비밀번호 저장 방식과 관계없다</td><td><span class="tag t-red">노출</span></td></tr>
+  </table></div>
+
+  <h3>대응</h3>
+  <div class="steps">
+    <div class="step hi"><div class="no">1</div><div>
+      <h4>v0 사용자에게 비밀번호를 바꾸게 한다</h4>
+      <p><a href="#s3">§3</a> 2번의 <code>v0</code> 사용자가 대상이다. <b>로그인만으로는 부족하다</b> — 로그인하면 해시가 v1 으로 바뀌지만 비밀번호 자체는 같으므로, 새어 나간 v0 해시를 대입해 찾은 비밀번호가 그대로 통한다. 본인이 비밀번호 변경 화면에서 <b>다른 값으로</b> 바꿔야 한다.</p>
+      <div class="where">변경하면 그 사용자의 다른 세션이 모두 끊긴다 — <code>auth_api.py</code> change_password</div></div></div>
+    <div class="step hi"><div class="no">2</div><div>
+      <h4>임시 비밀번호 상태 계정을 정리한다</h4>
+      <p>사용자 관리 화면에서 상태가 <b>임시 비밀번호</b>인 계정을 확인한다. 쓰지 않는 계정이면 삭제한다. 쓰는 계정이면 다시 초기화해 새 임시 비밀번호를 본인에게 직접 전달한다.</p></div></div>
+    <div class="step"><div class="no">3</div><div>
+      <h4>페퍼는 바꾸지 않아도 된다</h4>
+      <p>페퍼가 안전하면 v1 이상 해시는 계속 안전하다. 다만 DB 가 어떻게 새었는지 모르면 <a href="#s2">§2</a> 의 원칙대로 <a href="#s6">§6</a> 을 따른다.</p></div></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5">
+  <div class="eyebrow">5. 페퍼만 유출</div>
+  <h2 class="t">당장 풀리는 비밀번호는 없다 — 다음 DB 유출에 대비해 바꾼다</h2>
+  <p class="sub">설정 폴더의 <code>password-pepper.keys</code> 가 새었고 DB · 백업은 안전한 경우.</p>
+  <div class="rule"></div>
+
+  <div class="grid g3">
+    <div class="card g"><h4>지금</h4><p>해시가 없으니 페퍼만으로는 아무 비밀번호도 알 수 없다.</p></div>
+    <div class="card o"><h4>잃은 것</h4><p>보호층 하나. 이 상태에서 DB 가 새면 <a href="#s6">§6</a> 과 같아진다. <b>보관 중인 백업</b>도 같은 위험을 안고 있다.</p></div>
+    <div class="card r"><h4>함께 새었을 것</h4><p>같은 폴더의 <code>audit-hmac.key</code>. 감사 키가 새면 DB 를 고칠 수 있는 사람이 사슬을 다시 계산해 고친 흔적을 지울 수 있다.</p></div>
+  </div>
+
+  <h3>대응 — 페퍼 새 버전으로 바꾸기</h3>
+  <div class="fig wide scroll">
+  <svg viewBox="0 0 1000 200" role="img" aria-label="페퍼 교체 순서" font-family="'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#E8871A"/></marker></defs>
+    <g font-size="12">
+      <rect x="10" y="30" width="170" height="120" rx="10" fill="#FFFBF4" stroke="#E8871A"/>
+      <text x="95" y="58" text-anchor="middle" font-weight="800" font-size="14" fill="#0B2340">① rotate-pepper</text>
+      <text x="95" y="82" text-anchor="middle" fill="#43505F">키 파일에 v2 추가</text>
+      <text x="95" y="102" text-anchor="middle" fill="#43505F">감사: auth.pepper_rotate</text>
+      <text x="95" y="130" text-anchor="middle" fill="#A8392C" font-weight="700">서버는 아직 v1</text>
+      <line x1="184" y1="90" x2="214" y2="90" stroke="#E8871A" stroke-width="2.5" marker-end="url(#ar)"/>
+
+      <rect x="218" y="30" width="170" height="120" rx="10" fill="#fff" stroke="#DCE1E8"/>
+      <text x="303" y="58" text-anchor="middle" font-weight="800" font-size="14" fill="#0B2340">② 재기동</text>
+      <text x="303" y="82" text-anchor="middle" fill="#43505F">board-ctl.sh restart</text>
+      <text x="303" y="102" text-anchor="middle" fill="#43505F">새 해시는 v2 로</text>
+      <text x="303" y="130" text-anchor="middle" fill="#1F7A4C" font-weight="700">password_pepper = 현재 v2</text>
+      <line x1="392" y1="90" x2="422" y2="90" stroke="#E8871A" stroke-width="2.5" marker-end="url(#ar)"/>
+
+      <rect x="426" y="30" width="170" height="120" rx="10" fill="#fff" stroke="#DCE1E8"/>
+      <text x="511" y="58" text-anchor="middle" font-weight="800" font-size="14" fill="#0B2340">③ 키 파일 보관</text>
+      <text x="511" y="82" text-anchor="middle" fill="#43505F">바뀐 파일을 다시</text>
+      <text x="511" y="102" text-anchor="middle" fill="#43505F">서버 밖에 복사</text>
+      <a href="08.%20%EC%8B%A4%ED%96%89.md"><text x="511" y="130" text-anchor="middle" fill="#1B5E9E" text-decoration="underline">08. 실행.md §6-5</text></a>
+      <line x1="600" y1="90" x2="630" y2="90" stroke="#E8871A" stroke-width="2.5" marker-end="url(#ar)"/>
+
+      <rect x="634" y="30" width="170" height="120" rx="10" fill="#fff" stroke="#DCE1E8"/>
+      <text x="719" y="58" text-anchor="middle" font-weight="800" font-size="14" fill="#0B2340">④ 로그인 때 전환</text>
+      <text x="719" y="82" text-anchor="middle" fill="#43505F">v0 · v1 → v2</text>
+      <text x="719" y="102" text-anchor="middle" fill="#43505F">감사: auth.password_rehash</text>
+      <text x="719" y="130" text-anchor="middle" fill="#65707E">pepper-status 로 남은 수</text>
+      <line x1="808" y1="90" x2="838" y2="90" stroke="#E8871A" stroke-width="2.5" marker-end="url(#ar)"/>
+
+      <rect x="842" y="30" width="148" height="120" rx="10" fill="#F1F8F3" stroke="#BFDCC9"/>
+      <text x="916" y="58" text-anchor="middle" font-weight="800" font-size="14" fill="#1F7A4C">⑤ retire-pepper 1</text>
+      <text x="916" y="82" text-anchor="middle" fill="#43505F">v1 사용자 0명일 때만</text>
+      <text x="916" y="102" text-anchor="middle" fill="#43505F">감사: auth.pepper_retire</text>
+      <text x="916" y="130" text-anchor="middle" fill="#65707E">남았으면 종료코드 3</text>
+    </g>
+    <text x="500" y="185" text-anchor="middle" font-size="12" fill="#65707E">④ 는 사용자가 로그인해야 일어난다 — 평문 비밀번호가 있어야 다시 해시할 수 있기 때문 (D-54)</text>
+  </svg>
+  </div>
+
+  <div class="kbox red"><b>④ 에서 멈춰 있는 사용자는 계속 새어 나간 페퍼로 남는다.</b> OWASP 는 페퍼가 유출되면 이전 페퍼로 보호된 사용자 전원에게 비밀번호 변경을 강제해야 한다고 적는다 (<a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" target="_blank" rel="noopener noreferrer">Password Storage Cheat Sheet — Peppering</a>). 이 시스템에서 그것을 강제하는 수단의 한계는 <a href="#s8">§8</a>.</div>
+  <p class="src">"버전을 붙여 관리한다" 는 이 시스템의 설계(D-54)다. OWASP 원문은 페퍼를 바꿔야 한다고만 하고 버전 표기는 다루지 않는다 — 자체 판정.</p>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6">
+  <div class="eyebrow">6. DB + 페퍼 유출</div>
+  <h2 class="t">페퍼가 없는 것과 같다 — 전원 비밀번호를 바꿔야 한다</h2>
+  <p class="sub">DB(또는 백업)와 설정 폴더가 함께 새었거나, 서버 계정을 빼앗겨 범위를 모르는 경우.</p>
+  <div class="rule"></div>
+
+  <div class="scroll"><table class="tb">
+    <tr><th>무슨 일이</th><th>왜</th></tr>
+    <tr><td class="k">모든 계정이 오프라인 대입 대상</td><td>공격자가 HMAC 을 직접 계산할 수 있다. 남은 방어는 Argon2id 계산 비용(<a href="#s1">§1</a>)뿐이다</td></tr>
+    <tr><td class="k">약한 비밀번호부터 풀린다</td><td>규칙(8자 이상 · 네 종류 조합)을 지켜도 <code>Password1!</code> 같은 흔한 꼴은 후보 목록 앞쪽에 있다</td></tr>
+    <tr><td class="k">페퍼를 바꿔도 이미 새어 나간 해시는 그대로</td><td>공격자는 새어 나간 해시와 페퍼를 갖고 있다. 새 페퍼는 <b>앞으로</b> 저장되는 해시만 지킨다</td></tr>
+    <tr><td class="k">다른 시스템까지 번진다</td><td>같은 비밀번호를 다른 곳에서도 쓰는 사용자는 그곳도 위험하다</td></tr>
+    <tr><td class="k">감사 기록을 믿기 어렵다</td><td>감사 키가 같은 폴더에 있어 함께 새었을 가능성이 높다. DB 를 고칠 수 있었다면 사슬을 다시 계산해 흔적을 지울 수 있다</td></tr>
+  </table></div>
+
+  <h3>대응</h3>
+  <div class="steps">
+    <div class="step hi"><div class="no">1</div><div>
+      <h4>새어 나간 경로를 막는다</h4>
+      <p>서버 계정을 빼앗긴 경우라면 키 파일을 새로 만들어도 다시 읽힌다. 침입 경로를 막은 뒤에 2번으로 간다.</p></div></div>
+    <div class="step hi"><div class="no">2</div><div>
+      <h4>페퍼를 새 버전으로 바꾸고 재기동한다</h4>
+      <pre class="cmd">./scripts/wiki-admin.sh rotate-pepper
+./scripts/board-ctl.sh restart</pre>
+      <p>앞으로 바뀔 비밀번호를 새 페퍼로 저장하기 위해서다 (<a href="#s5">§5</a> 의 그림 ① ~ ③).</p></div></div>
+    <div class="step hi"><div class="no">3</div><div>
+      <h4>전원이 비밀번호를 <b>다른 값으로</b> 바꾸게 한다</h4>
+      <p>로그인만으로 해시를 바꾸는 것(④)으로는 부족하다 — 비밀번호가 같으면 공격자가 대입으로 찾은 값이 그대로 통한다. 사용자에게 알려 직접 바꾸게 하고, 다른 시스템에서 같은 비밀번호를 쓰면 그것도 바꾸게 한다. 바꾸면 그 사용자의 세션이 모두 끊긴다.</p>
+      <div class="where">강제 수단의 한계는 <a href="#s8">§8</a></div></div></div>
+    <div class="step"><div class="no">4</div><div>
+      <h4>바꾸지 않은 계정을 추적한다</h4>
+      <p>감사 로그에서 각 계정의 <code>auth.password_change</code> 를 유출 시점 이후로 확인한다. 바꾸지 않은 계정은 잠재적으로 노출된 계정이다.</p></div></div>
+    <div class="step"><div class="no">5</div><div>
+      <h4>옛 페퍼를 지운다</h4>
+      <p><code>pepper-status</code> 에서 옛 버전이 0명이 되면 <code>retire-pepper &lt;버전&gt;</code>. 다만 새어 나간 백업에는 옛 해시가 남아 있으므로, 이것은 정리일 뿐 보호가 아니다.</p></div></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7">
+  <div class="eyebrow">7. 명령</div>
+  <h2 class="t">대응에 쓰는 명령과 확인 상태</h2>
+  <p class="sub">모두 <code>backend</code> 폴더에서 실행한다. 키 파일만 바꾸고, 실행 중인 서버는 재기동해야 새 키를 읽는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>명령</th><th>결과</th><th>확인한 방법</th></tr>
+    <tr><td class="k"><code>./scripts/wiki-admin.sh pepper-status</code></td><td>현재 버전 · 버전별 사용자 수. 종료코드 0</td><td>2026-11-19 운영에서 실행 · <code>tests/test_password_pepper.py</code> (모듈로 실제 실행)</td></tr>
+    <tr><td class="k"><code>./scripts/wiki-admin.sh rotate-pepper</code></td><td><code>페퍼 키 vN 을 만들었습니다</code>. 종료코드 0</td><td>시험 <code>test_rotate_then_rehash_then_retire</code>. <b>운영에서는 실행하지 않음</b></td></tr>
+    <tr><td class="k"><code>./scripts/wiki-admin.sh retire-pepper &lt;버전&gt;</code></td><td>0명이면 지움(0). 사용자가 남으면 3, 현재 버전 · 없는 버전이면 2</td><td>같은 시험. <b>운영에서는 실행하지 않음</b></td></tr>
+    <tr><td class="k"><code>./scripts/board-ctl.sh restart</code></td><td>기동 로그에 <code>password_pepper = … 현재 vN</code></td><td>2026-11-19 운영 재기동에서 확인</td></tr>
+  </table></div>
+  <p class="src">키 파일 보관 · 복원 절차: <a href="08.%20%EC%8B%A4%ED%96%89.md"><code>08. 실행.md §6-5</code></a>. 키 파일이 없거나 DB 가 쓰는 버전이 빠졌으면 서버가 기동하지 않는다 (<code>passwords.prepare</code>).</p>
+</section>
+
+<!-- 8 -->
+<section class="s" id="s8">
+  <div class="eyebrow">8. 지금 남은 한계</div>
+  <h2 class="t">대응을 막거나 늦추는 것</h2>
+  <p class="sub">2026-11-19 코드 기준. 무엇이 문제인지와 어떤 상황에서 드러나는지만 적는다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>한계</th><th>드러나는 상황</th><th>근거</th></tr>
+    <tr><td class="k">운영 사용자 전원이 아직 v0</td><td>지금 DB 만 새어도 전원 오프라인 대입 대상이다 (<a href="#s4">§4</a>). 각자 로그인해야 v1 이 된다</td><td><code>pepper-status</code> 2026-11-19: <code>v0 3명</code></td></tr>
+    <tr><td class="k">비밀번호를 둔 채 "다음 로그인 때 변경" 만 거는 기능이 없다</td><td><a href="#s5">§5</a> · <a href="#s6">§6</a> 에서 전원 변경을 강제할 수 없다. 사용자에게 알려 스스로 바꾸게 하는 수밖에 없다</td><td><code>must_change_password</code> 를 1 로 만드는 곳은 관리자 초기화 · 계정 생성뿐 (<code>users_api.py</code>)</td></tr>
+    <tr><td class="k">페퍼 키와 감사 키가 같은 폴더</td><td>설정 폴더 하나가 새면 둘 다 새어 <a href="#s5">§5</a> 의 "함께 새었을 것" 이 된다</td><td><code>config.py</code> — 페퍼 기본 위치 = 감사 키 폴더</td></tr>
+    <tr><td class="k">감사 키를 바꾸는 명령이 없다</td><td>감사 키가 새었을 때 새 키로 사슬을 다시 이을 방법이 없다 (처음 HMAC 도입 때 한 번만 한다)</td><td><code>audit._rekey</code> — 옛 SHA-256 사슬 전환 전용</td></tr>
+    <tr><td class="k">페퍼가 파일에 있다</td><td>OWASP 는 비밀 보관소(vault)나 HSM(하드웨어 보안 모듈)을 권한다. 지금은 운영체제 파일 권한(600)만 막는다</td><td><a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" target="_blank" rel="noopener noreferrer">OWASP — Peppering</a></td></tr>
+    <tr><td class="k">백업에 옛 해시가 남는다</td><td>페퍼를 바꿔도 보관 기간 안의 백업은 옛 버전 해시를 담는다. 옛 페퍼와 함께 새면 대입 가능</td><td>백업 보관 기간: <a href="01.%20%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD%20%EC%A0%95%EC%9D%98.md"><code>01. 요구사항 정의.md §7</code></a></td></tr>
+    <tr><td class="k">페퍼 교체는 재기동해야 적용된다</td><td><a href="#s5">§5</a> 그림의 ①과 ② 사이에 저장된 비밀번호는 옛 버전으로 저장된다</td><td><code>passwords.prepare</code> 는 기동 때만 키를 읽는다</td></tr>
+  </table></div>
+</section>
+
+<!-- 9 -->
+<section class="s" id="s9">
+  <div class="eyebrow">9. 값과 근거</div>
+  <h2 class="t">숫자는 소유한 곳에 있다</h2>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>값</th><th>소유</th></tr>
+    <tr><td class="k">로그인 실패 잠금 횟수</td><td><code>backend/app/policy.py</code> <code>LOGIN_MAX_FAILURES</code> · <a href="01.%20%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD%20%EC%A0%95%EC%9D%98.md"><code>01. 요구사항 정의.md §7</code></a></td></tr>
+    <tr><td class="k">비밀번호 규칙</td><td><code>passwords.check_password_rule</code> · <a href="01.%20%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD%20%EC%A0%95%EC%9D%98.md"><code>01. 요구사항 정의.md §7</code></a></td></tr>
+    <tr><td class="k">키 파일 위치 · 환경변수</td><td><a href="08.%20%EC%8B%A4%ED%96%89.md"><code>08. 실행.md §5</code></a> · <a href="03.%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98.md"><code>03. 아키텍처.md §9-5 · §9-6</code></a></td></tr>
+    <tr><td class="k">저장 형식 · 교체 방식 결정</td><td><code>02. 결정 기록.md D-54</code> · FR-135</td></tr>
+    <tr><td class="k">Argon2id 설정</td><td>argon2-cffi 기본값 (<code>passwords.PepperedArgon2Hasher</code> 가 <code>PasswordHasher()</code> 를 인자 없이 만든다)</td></tr>
+  </table></div>
+</section>
+
+</div>
+</body></html>
