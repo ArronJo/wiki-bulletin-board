@@ -12,7 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import i18n
+from . import i18n, proxy_trust
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -44,3 +44,34 @@ def origin_allowed(origin: str | None, host: str | None, allowed: frozenset[str]
     if origin.rstrip("/") in allowed:
         return True
     return bool(host) and urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
+
+
+LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+
+class LoopbackHostGuard:
+    """127.0.0.1 TCP 포트로 온 요청은 Host 가 루프백 이름이거나 nginx 표(X-Wiki-Proxy)가 있어야 한다. 421 로 거절한다.
+
+    DNS 리바인딩(공격자 도메인을 127.0.0.1 로 바꿔 브라우저가 이 포트를 부르게 하는 것)을 막는다 — 그 요청은 Host 가 공격자
+    도메인이라, Host 와 Origin 을 비교하는 OriginGuard 를 지나갔다 (보안 점검 5차 F12). 정상 경로는 지나간다:
+    Next.js 는 Host 를 127.0.0.1:포트 로 바꿔 보내고(next proxy-request changeOrigin), nginx 는 표를 붙인다.
+    유닉스 소켓으로 온 요청 · 시험(TestClient)은 server 가 127.0.0.1 포트가 아니라 보지 않는다."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        server = scope.get("server")
+        if scope["type"] in ("http", "websocket") and server and server[0] == "127.0.0.1" and isinstance(server[1], int):
+            headers = dict(scope["headers"])
+            host = headers.get(b"host", b"").decode("latin-1").strip().lower()
+            name = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
+            mark = headers.get(b"x-wiki-proxy", b"").decode("latin-1") or None
+            if name not in LOOPBACK_NAMES and not proxy_trust.trusted(mark):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
+                await send({"type": "http.response.start", "status": 421, "headers": [(b"content-length", b"0")]})
+                await send({"type": "http.response.body", "body": b""})
+                return
+        await self.app(scope, receive, send)
