@@ -164,5 +164,21 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 
 ## 11. 라이선스
 
-[MIT License](LICENSE) · Copyright (c) 2026 mcharima5@gmail.com
+```text
+Copyright (C) 2026 Aaron Jo (mcharima5@gmail.com)
+
+Licensed under the MIT License (the "License").
+You may obtain a copy of the License in the LICENSE file of this repository,
+or at
+
+      https://opensource.org/license/mit
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+전문: [LICENSE](LICENSE)
 
