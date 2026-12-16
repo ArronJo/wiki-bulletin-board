@@ -2,7 +2,7 @@
 
 ## 1. 소개
 
-컨플루언스를 단순화한 자체 호스팅 위키 게시판. [Claude Code](https://claude.com/claude-code) 로 만들었다 ([§12](#12-만든-방법)).
+컨플루언스를 단순화한 자체 호스팅 위키 게시판. [Claude Code](https://claude.com/claude-code) 로 만들었다.
 
 ![위키 소개 영상](docs/manual/video/intro.webp)
 
@@ -181,13 +181,3 @@ limitations under the License.
 ```
 
 전문: [LICENSE](LICENSE)
-
-## 12. 만든 방법
-
-이 프로젝트는 [Claude Code](https://claude.com/claude-code)(Anthropic 의 AI 코딩 도구)로 만들었다. 요구사항 · 설계 결정 · 검토는 사람이 하고, 코드 · 시험 · 문서 작성은 Claude Code 가 했다.
-
-| 저장소에 남은 것 | 뜻 |
-|---|---|
-| `CLAUDE.md` | Claude Code 가 이 저장소에서 따르는 작업 지침 |
-| `.claude/skills/` | 시험 서버로 검증하기 · Windows(WSL) 개발 절차 |
-| 커밋의 `Co-Authored-By: Claude …` 줄 | 그 커밋을 Claude Code 와 함께 만들었다는 표시 |
