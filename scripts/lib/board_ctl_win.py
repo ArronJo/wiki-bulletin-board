@@ -751,7 +751,9 @@ def cmd_run() -> int:
             if gone:
                 reason = " ".join(gone)
                 break
-            time.sleep(1)
+            # 0.05초마다 본다 — 죽은 프로그램의 포트가 비면 다른 계정이 잡을 수 있고, 알아채기 전까지 nginx · Next.js 가
+            # 그쪽으로 로그인 쿠키를 보냈다. 예전에는 1초 (보안 점검 5차 F4, board-ctl.sh 와 같다). 알아채면 아래가 nginx 부터 끈다
+            time.sleep(0.05)
     finally:
         # nginx 는 자기 신호(-s stop)로 멈춘다 — master 만 죽이면 worker 가 포트를 쥔 채 남을 수 있다
         if procs["nginx"].poll() is None:

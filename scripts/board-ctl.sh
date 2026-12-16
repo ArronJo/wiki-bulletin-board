@@ -738,10 +738,12 @@ cmd_run() {
   "$NGINX" -e "$LOG_DIR/nginx-error.log" -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR" -g "daemon off;" &
   NGX_PID=$!
 
-  # 하나라도 끝나면 나머지도 멈춘다 (bash 3.2 에는 wait -n 이 없어 1초마다 확인)
+  # 하나라도 끝나면 나머지도 멈춘다 (bash 3.2 에는 wait -n 이 없어 돌며 확인). 0.05초마다 본다 — 죽은 프로그램의 포트가 비면
+  # 같은 PC 의 다른 계정이 그 포트를 잡을 수 있고, 알아채기 전까지 nginx · Next.js 가 그쪽으로 로그인 쿠키를 계속 보냈다.
+  # 예전에는 1초마다 봐서 그 틈이 1초였다 (보안 점검 5차 F4). 알아채면 cleanup 이 nginx 부터 끈다
   while kill -0 "$API_PID" 2>/dev/null && kill -0 "$WEB_PID" 2>/dev/null && kill -0 "$NGX_PID" 2>/dev/null \
         && kill -0 "$COL_PID" 2>/dev/null; do
-    sleep 1
+    sleep 0.05
   done
   local gone=""
   kill -0 "$API_PID" 2>/dev/null || gone="$gone FastAPI"
