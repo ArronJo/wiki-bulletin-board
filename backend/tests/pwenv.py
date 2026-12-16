@@ -17,9 +17,11 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi.testclient import TestClient
 
 PATHS = {"/api/auth/login": "login", "/api/setup": "setup", "/api/auth/password": "change",
-         "/api/admin/google-maps-key/reveal": "reauth"}
-FIELDS = {"login": ("password",), "setup": ("password",), "change": ("current_password", "new_password"),
-          "reauth": ("password",)}
+         "/api/admin/google-maps-key/reveal": "reauth", "/api/signup": "signup"}
+# 봉투에 넣는 필드 — 서버 password_transport.FIELDS 와 같다. 시험은 예전처럼 평문 필드로 적고, 이 클라이언트가 봉투로 옮긴다
+FIELDS = {"login": ("login_id", "password"), "setup": ("token", "login_id", "display_name", "password"),
+          "change": ("current_password", "new_password"), "reauth": ("password",),
+          "signup": ("login_id", "display_name", "department", "email", "reason")}
 
 
 def seal(client, purpose: str, fields: dict, *, key: dict | None = None, aad_purpose: str | None = None) -> dict:

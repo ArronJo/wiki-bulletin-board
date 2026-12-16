@@ -14,7 +14,7 @@ from tests.pwenv import seal
 
 
 def _login(client, env, **kw):
-    return client.post("/api/auth/login", json={"login_id": "kim", "password_envelope": env}, raw=True, **kw)
+    return client.post("/api/auth/login", json={"password_envelope": env}, raw=True, **kw)
 
 
 def test_plaintext_password_is_rejected(env):
@@ -32,7 +32,7 @@ def test_plaintext_password_is_rejected(env):
 def test_envelope_logs_in_once_and_replay_fails(env):
     client, _, _ = setup_with_member(env)
     client.post("/api/auth/logout")
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     assert _login(client, e).status_code == 200
     client.post("/api/auth/logout")
     r = _login(client, e)  # 가로챈 봉투를 다시 보낸다
@@ -48,21 +48,21 @@ def test_purpose_is_bound(env):
     r = _login(client, e)
     assert r.status_code == 400 and r.json()["code"] == "PASSWORD_ENVELOPE_INVALID"
     # AAD 용도만 바꿔도 안 된다
-    e = seal(client, "login", {"password": GOOD_PW}, aad_purpose="change")
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW}, aad_purpose="change")
     assert _login(client, e).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
 
 
 def test_tampered_or_wrong_fields_rejected(env):
     client, _, _ = setup_with_member(env)
     client.post("/api/auth/logout")
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     ct = bytearray(base64.b64decode(e["ct"]))
     ct[0] ^= 1
     e["ct"] = base64.b64encode(bytes(ct)).decode()
     assert _login(client, e).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
-    e = seal(client, "login", {"password": GOOD_PW, "extra": "x"})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW, "extra": "x"})
     assert _login(client, e).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     e["kem_ct"] = base64.b64encode(b"x" * 10).decode()
     assert _login(client, e).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
 
@@ -70,12 +70,12 @@ def test_tampered_or_wrong_fields_rejected(env):
 def test_old_key_and_expired_challenge(env, monkeypatch):
     client, _, _ = setup_with_member(env)
     client.post("/api/auth/logout")
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     e["key_id"] = "0" * 16  # 서버를 다시 띄워 키가 바뀐 경우
     assert _login(client, e).json()["code"] == "PASSWORD_KEY_EXPIRED"
 
     monkeypatch.setattr(password_transport, "PASSWORD_CHALLENGE_TTL_SECONDS", -1)
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     assert _login(client, e).json()["code"] == "PASSWORD_KEY_EXPIRED"
 
 
@@ -90,7 +90,7 @@ def test_issuing_keys_remembers_nothing():
 def test_forged_challenge_is_refused(env):
     """서버가 서명하지 않은 challenge 는 받지 않는다 — 다른 서버 · 다시 띄우기 전 것 · 지어낸 값"""
     client = env[0]
-    e = seal(client, "login", {"password": GOOD_PW})
+    e = seal(client, "login", {"login_id": "kim", "password": GOOD_PW})
     raw = bytearray(base64.b64decode(e["challenge"]))
     raw[15] ^= 1  # 만료 칸을 늘려 보기
     e["challenge"] = base64.b64encode(bytes(raw)).decode()
@@ -141,11 +141,11 @@ def test_lone_surrogate_envelope_is_rejected_before_counting(env):
     client, _, settings = setup_with_member(env)
     client.post("/api/auth/logout")
     for _ in range(6):
-        r = _login(client, seal(client, "login", {"password": LONE}))
+        r = _login(client, seal(client, "login", {"login_id": "kim", "password": LONE}))
         assert r.status_code == 400 and r.json()["code"] == "PASSWORD_ENVELOPE_INVALID"
     row, _, _ = _kim(settings)
     assert row["failed_login_count"] == 0 and row["locked_at"] is None  # 봉투에서 거절 — 횟수를 올리지 않는다
-    assert _login(client, seal(client, "login", {"password": GOOD_PW})).status_code == 200
+    assert _login(client, seal(client, "login", {"login_id": "kim", "password": GOOD_PW})).status_code == 200
 
     # 비밀번호 변경 봉투도 같다 (현재 · 새 비밀번호 어느 쪽이든)
     for fields in ({"current_password": LONE, "new_password": "Newpass2@"},
@@ -232,15 +232,28 @@ def test_algorithm_swap_issues_new_version_and_still_opens_old(monkeypatch):
         salt = base64.b64decode(k["challenge"])
         key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=f"{label}|login".encode()).derive(shared)
         iv = os.urandom(12)
-        ct = AESGCM(key).encrypt(iv, json.dumps({"password": GOOD_PW}).encode(), f"{label}|{k['key_id']}|login".encode())
+        ct = AESGCM(key).encrypt(iv, json.dumps({"login_id": "kim", "password": GOOD_PW}).encode(), f"{label}|{k['key_id']}|login".encode())
         b = lambda x: base64.b64encode(x).decode()  # noqa: E731
         return password_transport.Envelope(v=v, key_id=k["key_id"], challenge=k["challenge"], kem_ct=b(kem_ct), iv=b(iv), ct=b(ct))
 
     k = t.issue()
     assert k["v"] == 2 and k["alg"] == TestSuite.alg
-    assert t.open(envelope(2, TestSuite.label, k, base64.b64decode(k["public_key"])), "login") == {"password": GOOD_PW}
+    assert t.open(envelope(2, TestSuite.label, k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
     # 배포 전에 열어 둔 옛 화면(1판만 안다)이 "1" 을 알려 오면 1판 키를 주고, 그 봉투도 연다
     k = t.issue([1])
     assert k["v"] == 1 and k["alg"] == "ML-KEM-768+HKDF-SHA256+AES-256-GCM"
-    assert t.open(envelope(1, "wiki-pwenv-v1", k, base64.b64decode(k["public_key"])), "login") == {"password": GOOD_PW}
+    assert t.open(envelope(1, "wiki-pwenv-v1", k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
     assert t.issue([1, 2])["v"] == 2 and t.issue([9])["v"] == 2  # 둘 다 알면 높은 판, 겹치는 판이 없으면 지금 판
+
+
+def test_personal_fields_travel_only_in_envelope(env):
+    """로그인 · 회원가입은 아이디 · 이름 · 소속 · 이메일 · 사유도 봉투로만 받는다 (2026-12-16) — 평문 본문 · 봉투 밖 필드는 거절"""
+    client, _, _ = setup_with_member(env)
+    client.put("/api/admin/settings/signup_request", json={"value": "on"})
+    client.post("/api/auth/logout")
+    # 봉투에 비밀번호만 넣은 예전 형식 (아이디는 평문) — 봉투의 필드가 맞지 않아 거절
+    old = seal(client, "login", {"password": GOOD_PW})
+    assert client.post("/api/auth/login", json={"login_id": "kim", "password_envelope": old}, raw=True).status_code == 400
+    req = {"login_id": "newbie", "display_name": "새사람", "department": "기획", "email": "n@example.com", "reason": "업무"}
+    assert client.post("/api/signup", json=req, raw=True).status_code == 400  # 평문
+    assert client.post("/api/signup", json=req).status_code == 200            # 봉투

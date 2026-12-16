@@ -105,7 +105,7 @@ def test_validation_and_throttle(env):
 
 def test_request_reason_is_required(env):
     client, settings = _setup(env)
-    for bad in ({k: v for k, v in REQ.items() if k != "reason"}, REQ | {"reason": "   "}, REQ | {"reason": "x" * 501}):
+    for bad in (REQ | {"reason": ""}, REQ | {"reason": "   "}, REQ | {"reason": "x" * 501}):
         r = client.post("/api/signup", json=bad)
         assert r.status_code == 400 and r.json()["code"] == "INVALID_REASON"
 

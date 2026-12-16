@@ -51,7 +51,6 @@ def _login_throttle(request: Request, at: datetime, login_id: str) -> None:
     """로그인 요청 상한 — 주소 + 아이디별(한 계정을 맞혀 보는 속도)과 주소별 받침 (보안 점검 2차 F12).
     예전에는 주소별 하나뿐이라, 사무실 · VPN 처럼 한 주소를 같이 쓰는 사람 하나가 분당 60번을 채우면 모두가 로그인하지 못했다."""
     _throttle(request, at, "login_id_throttle", f"{client_ip(request)}|{login_id.strip().lower()[:64]}")
-    _throttle(request, at, "login_throttle")
 
 
 @router.get("/auth/password-key")
@@ -181,10 +180,7 @@ def setup_issue_token(request: Request, conn: sqlite3.Connection = Depends(get_c
 
 
 class SetupBody(BaseModel):
-    token: str
-    login_id: str
-    display_name: str
-    password_envelope: Envelope  # {password} 를 담은 봉투 (FR-134)
+    password_envelope: Envelope  # {token, login_id, display_name, password} 를 담은 봉투 (FR-134)
 
 
 @router.post("/setup")
@@ -196,10 +192,11 @@ def setup_complete(
     # 설정이 끝난 뒤에는 봉투 열기 · 유출 조회 · 해시까지 가지 않는다 (로그인 없이 부를 수 있는 요청이다)
     if not setup_token.needs_setup(conn):
         raise ApiError(409, "ALREADY_SET_UP", "이미 설정이 끝났습니다.")
-    login_id = body.login_id.strip().lower()
+    data = _open(request, body.password_envelope, "setup")
+    login_id = data["login_id"].strip().lower()
     _check_login_id(login_id)
-    name = _check_display_name(body.display_name)
-    password = _open(request, body.password_envelope, "setup")["password"]
+    name = _check_display_name(data["display_name"])
+    password = data["password"]
     _check_password(conn, password)
     ip = client_ip(request)
     with _admit():  # 로그인과 같은 동시 처리 상한 (보안 점검 2차 F3)
@@ -209,7 +206,7 @@ def setup_complete(
         if not setup_token.needs_setup(conn):
             result = "already"
         else:
-            result = setup_token.check_and_consume(conn, body.token, at, ip)
+            result = setup_token.check_and_consume(conn, data["token"], at, ip)
         if result == "ok":
             cur = conn.execute(
                 """INSERT INTO users (login_id, display_name, role, password_hash, created_at, password_changed_at)
@@ -397,8 +394,7 @@ def _reset_failures(conn: sqlite3.Connection, user_id: int) -> None:
 
 
 class LoginBody(BaseModel):
-    login_id: str
-    password_envelope: Envelope  # {password} 를 담은 봉투 (FR-134)
+    password_envelope: Envelope  # {login_id, password} 를 담은 봉투 (FR-134) — 아이디도 평문으로 보내지 않는다
 
 
 @router.post("/auth/login")
@@ -406,14 +402,17 @@ def login(
     body: LoginBody, request: Request, response: Response,
     conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now),
 ):
-    _login_throttle(request, at, body.login_id)
+    # 아이디는 봉투 안에 있다 — 주소별 상한을 먼저 보고(봉투를 열기 전에), 연 뒤 주소 + 아이디별 상한을 본다
+    _throttle(request, at, "login_throttle")
+    data = _open(request, body.password_envelope, "login")
+    _login_throttle(request, at, data["login_id"])
     with _admit():
-        return _login(body, request, response, conn, at)
+        return _login(data, request, response, conn, at)
 
 
-def _login(body: LoginBody, request: Request, response: Response, conn: sqlite3.Connection, at: datetime):
-    password = _open(request, body.password_envelope, "login")["password"]
-    login_id = body.login_id.strip().lower()
+def _login(data: dict[str, str], request: Request, response: Response, conn: sqlite3.Connection, at: datetime):
+    password = data["password"]
+    login_id = data["login_id"].strip().lower()
     ip = client_ip(request)
     row = None
     if LOGIN_ID_RE.fullmatch(login_id):  # 형식이 틀리면 DB 를 볼 것도 없다

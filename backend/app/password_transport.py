@@ -69,16 +69,19 @@ SUITES: dict[int, _MlKem768Suite] = {1: _MlKem768Suite()}
 VERSION = 1
 ALG = SUITES[VERSION].alg
 
-Purpose = Literal["login", "setup", "change", "reauth"]
+Purpose = Literal["login", "setup", "change", "reauth", "signup"]
+# 봉투에 담는 필드. 로그인 · 최초 설정 · 회원가입 요청은 비밀번호뿐 아니라 사람이 입력한 개인정보(아이디 · 이름 · 소속 · 이메일 ·
+# 사유 · 최초 등록 토큰)도 담는다 — HTTPS 가 없어도 이 값들이 평문으로 다니지 않게 (2026-12-16 요청자 지시)
 FIELDS: dict[str, frozenset[str]] = {
-    "login": frozenset({"password"}),
-    "setup": frozenset({"password"}),
+    "login": frozenset({"login_id", "password"}),
+    "setup": frozenset({"token", "login_id", "display_name", "password"}),
+    "signup": frozenset({"login_id", "display_name", "department", "email", "reason"}),
     "change": frozenset({"current_password", "new_password"}),
     "reauth": frozenset({"password"}),  # 비밀값을 보기 전 본인 재확인 (FR-148-1)
 }
 
 _IV_BYTES = 12
-_CT_MAX = 4096
+_CT_MAX = 8192  # 회원가입 요청(사유 500자 등)이 들어가는 크기
 # challenge 32바이트 = 난수 12 + 만료(기동 뒤 초, 4바이트) + HMAC-SHA256 앞 16바이트. 화면은 그대로 HKDF salt 로 쓴다
 _NONCE_BYTES, _EXP_BYTES, _MAC_BYTES = 12, 4, 16
 
@@ -157,7 +160,7 @@ class PasswordTransport:
             self._used[raw] = expires
 
     def open(self, env: Envelope, purpose: Purpose) -> dict[str, str]:
-        """봉투를 열어 비밀번호 필드를 돌려준다. 틀리면 400 (어디서 틀렸는지는 알려주지 않는다)."""
+        """봉투를 열어 담긴 필드(FIELDS[purpose])를 돌려준다. 틀리면 400 (어디서 틀렸는지는 알려주지 않는다)."""
         suite = SUITES.get(env.v)
         if suite is None:
             raise _invalid()

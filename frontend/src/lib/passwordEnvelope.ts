@@ -1,13 +1,19 @@
+import { gcm } from "@noble/ciphers/aes.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { api, ApiError, clientMessages } from "@/lib/api";
 
-// 비밀번호 전송 봉투 — TLS 와 별도로 비밀번호를 한 번 더 암호화해 보낸다 (FR-134, D-53).
-// 서버 짝: backend/app/password_transport.py. 암호 구현은 이 두 파일에만 둔다 (KCMVP 모듈로 바꿀 때 경계).
-//   ML-KEM-768 캡슐화(@noble/post-quantum) → HKDF-SHA256 → AES-256-GCM (WebCrypto)
+// 전송 봉투 — TLS 와 별도로 비밀번호와 로그인 · 최초 설정 · 회원가입에서 입력한 개인정보를 한 번 더 암호화해 보낸다 (FR-134, D-53).
+// HTTPS 가 없어도(http) 이 값들이 평문으로 다니지 않는다 (2026-12-16 요청자 지시). 담는 필드: 서버 password_transport.FIELDS.
+// 서버 짝: backend/app/password_transport.py. 암호 구현은 이 두 파일에만 둔다 (교체 경계).
+//   ML-KEM-768 캡슐화(@noble/post-quantum) → HKDF-SHA256(@noble/hashes) → AES-256-GCM(@noble/ciphers)
+// WebCrypto(crypto.subtle) 를 쓰지 않는다 — https · localhost 에서만 있어, 다른 PC 에서 http 로 열면 봉투를 만들지 못해
+// 로그인이 되지 않았다. 난수는 crypto.getRandomValues (http 에서도 있다)
 // 알고리즘 교체 (2026-12-09): 판(v) 마다 구현을 SUITES 에 둔다. 서버(password_transport.SUITES)와 같은 판 번호 · 같은 구현으로 맞춘다.
 // 서버가 내준 키의 판을 보고 그 판의 구현으로 봉투를 만든다 — 모르는 판이면 만들지 않는다 (화면을 새로 고치면 새 코드를 받는다)
 
-type Purpose = "login" | "setup" | "change" | "reauth";
+type Purpose = "login" | "setup" | "change" | "reauth" | "signup";
 type PasswordKey = { v: number; alg: string; key_id: string; public_key: string; challenge: string; expires_in: number };
 export type PasswordEnvelope = { v: number; key_id: string; challenge: string; kem_ct: string; iv: string; ct: string };
 
@@ -29,22 +35,12 @@ type Sealed = { kem_ct: string; iv: string; ct: string };
 async function sealV1(k: PasswordKey, purpose: Purpose, fields: Record<string, string>): Promise<Sealed> {
   const LABEL = "wiki-pwenv-v1";
   const { cipherText, sharedSecret } = ml_kem768.encapsulate(b64d(k.public_key));
-  const ikm = await crypto.subtle.importKey("raw", new Uint8Array(sharedSecret), "HKDF", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: b64d(k.challenge), info: enc.encode(`${LABEL}|${purpose}`) },
-    ikm,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt"],
-  );
+  const key = hkdf(sha256, sharedSecret, b64d(k.challenge), enc.encode(`${LABEL}|${purpose}`), 32);
   sharedSecret.fill(0);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: enc.encode(`${LABEL}|${k.key_id}|${purpose}`) },
-    key,
-    enc.encode(JSON.stringify(fields)),
-  );
-  return { kem_ct: b64e(cipherText), iv: b64e(iv), ct: b64e(new Uint8Array(ct)) };
+  const ct = gcm(key, iv, enc.encode(`${LABEL}|${k.key_id}|${purpose}`)).encrypt(enc.encode(JSON.stringify(fields)));
+  key.fill(0);
+  return { kem_ct: b64e(cipherText), iv: b64e(iv), ct: b64e(ct) };
 }
 
 // 판 번호 → 구현. 새 알고리즘은 판을 더한다 (서버와 같은 번호). 다 옮긴 옛 판은 지운다
@@ -66,8 +62,8 @@ const SAME_REQUEST_MS = 100;
 const inFlight = new Map<string, Promise<unknown>>();
 
 /**
- * 비밀번호를 봉투에 넣어 보낸다. 서버가 키를 바꿨으면(재기동 · 만료) 새 키로 한 번 더 보낸다.
- * fields 는 봉투에 넣을 비밀번호들, rest 는 함께 보낼 평문 필드(아이디 등).
+ * 값을 봉투에 넣어 보낸다. 서버가 키를 바꿨으면(재기동 · 만료) 새 키로 한 번 더 보낸다.
+ * fields 는 봉투에 넣을 값들(비밀번호 · 개인정보 — 서버 password_transport.FIELDS 와 같은 이름), rest 는 함께 보낼 평문 필드.
  */
 export async function postWithPassword<T>(
   path: string,

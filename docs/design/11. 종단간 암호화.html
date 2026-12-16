@@ -236,8 +236,8 @@ pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF
   <div class="scroll"><table class="tb">
     <tr><th>단계</th><th>방식</th><th>서버 구현</th><th>브라우저 구현</th></tr>
     <tr><td class="k">키 나눠 갖기</td><td>ML-KEM-768 (FIPS 203 — 양자 컴퓨터로도 풀기 어렵게 만든 키 교환)</td><td rowspan="3"><code>cryptography</code> 50.0.2 (OpenSSL 4.0.3)</td><td><code>@noble/post-quantum</code> 0.7.1</td></tr>
-    <tr><td class="k">키 유도</td><td>HKDF-SHA256 — salt = challenge, info = 버전 · 용도</td><td rowspan="2">WebCrypto (<code>crypto.subtle</code>)</td></tr>
-    <tr><td class="k">암호화</td><td>AES-256-GCM — IV 12바이트, AAD = 버전 · key_id · 용도</td></tr>
+    <tr><td class="k">키 유도</td><td>HKDF-SHA256 — salt = challenge, info = 버전 · 용도</td><td><code>@noble/hashes</code> 2.4.0 — WebCrypto 는 https · localhost 에서만 있어 http 에서 봉투를 만들지 못했다 (2026-12-16)</td></tr>
+    <tr><td class="k">암호화</td><td>AES-256-GCM — IV 12바이트, AAD = 버전 · key_id · 용도</td><td><code>@noble/ciphers</code> 2.4.0</td></tr>
     <tr><td class="k">난수</td><td>challenge · key_id · IV</td><td>Python <code>secrets</code></td><td><code>crypto.getRandomValues</code></td></tr>
   </table></div>
   <p class="src">암호 구현은 이 두 파일에만 있다 — 검증필 암호모듈(KCMVP)로 바꿀 때 <code>password_transport.py</code> · <code>passwordEnvelope.ts</code> 만 고친다. 기동 로그 확인: <code>startup check password_transport = ML-KEM-768+HKDF-SHA256+AES-256-GCM · cryptography 50.0.2 (OpenSSL 4.0.3 …)</code> (<a href="07.%20%ED%8C%A8%ED%82%A4%EC%A7%80.md"><code>07. 패키지.md §4</code></a>).</p>

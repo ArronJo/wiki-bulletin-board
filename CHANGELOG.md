@@ -11,6 +11,7 @@
 
 ### 변경
 
+- 로그인 · 최초 설정 · 회원가입 요청에서 입력한 아이디 · 이름 · 소속 · 이메일 · 사유 · 최초 등록 토큰도 비밀번호와 같은 ML-KEM-768 봉투로만 보낸다 — HTTPS 가 없어도 평문으로 다니지 않는다. 봉투의 HKDF · AES-GCM 을 WebCrypto 대신 `@noble/hashes` · `@noble/ciphers` 로 만들어, https · localhost 가 아닌 http 주소에서도 로그인 · 회원가입이 된다
 - 기본 서버 인증서 모드를 `mldsa`(ML-DSA 만)에서 `both`(RSA-2048 + ML-DSA-65)로 바꿨다 — ML-DSA 를 지원하지 않는 브라우저도 접속한다. 키 교환(X25519MLKEM768)과 로그인 비밀번호 봉투(ML-KEM-768)는 그대로 양자내성이다
 - FastAPI ↔ 동기화 서버 내부 요청에 `collab.key` 원문 대신 요청마다 서명(HMAC-SHA256 · 시각 · 1회용 값)을 보낸다. 모든 OS 에서 같다 (`backend/app/collab_sig.py`, 보안 점검 5차 F4 · F14)
 - 프로그램 하나가 멈춘 것을 1초가 아니라 0.05초마다 확인하고 nginx 부터 끈다 — 빈 포트로 로그인 쿠키가 가는 틈을 줄였다 (5차 F4)

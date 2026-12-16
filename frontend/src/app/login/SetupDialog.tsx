@@ -60,7 +60,7 @@ export function SetupDialog({
     setErr(null);
     setNotice(null);
     try {
-      const me = await postWithPassword<Me>("/api/setup", "setup", { password }, { token, login_id: loginId, display_name: name }, { redirectOnAuth: false });
+      const me = await postWithPassword<Me>("/api/setup", "setup", { token, login_id: loginId, display_name: name, password }, {}, { redirectOnAuth: false });
       // 고른 언어를 방금 만든 최고 관리자 계정에도 남긴다 — 다른 기기에서 로그인해도 같은 언어
       await saveLocale(locale).catch(() => {});
       onDone({ ...me, locale });

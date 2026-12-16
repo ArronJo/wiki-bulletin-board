@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Modal } from "@/components/Modal";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { postWithPassword } from "@/lib/passwordEnvelope";
 import { ErrorText, Field, PrimaryButton, TextInput } from "@/components/ui";
 
 // 회원가입 요청 팝업 (FR-87) — 로그인 화면에서 연다. 최고 관리자가 승인하면 사내 이메일로 연락해 본인 확인 뒤 임시 비밀번호를 전한다.
@@ -27,11 +28,9 @@ export function SignupDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/signup", {
-        method: "POST",
-        body: { login_id: loginId, display_name: name, department, email, reason },
-        redirectOnAuth: false,
-      });
+      // 개인정보를 평문으로 보내지 않는다 — 비밀번호와 같은 봉투(ML-KEM-768)에 넣는다 (2026-12-16)
+      await postWithPassword("/api/signup", "signup", { login_id: loginId, display_name: name, department, email, reason }, {},
+        { redirectOnAuth: false });
       setDone(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("signup.failed"));

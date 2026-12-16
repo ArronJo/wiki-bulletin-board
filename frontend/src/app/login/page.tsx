@@ -103,7 +103,7 @@ function LoginForm() {
     setError(null);
     setExpiredShown(false);
     try {
-      const me = await postWithPassword<Me>("/api/auth/login", "login", { password }, { login_id: loginId }, { redirectOnAuth: false });
+      const me = await postWithPassword<Me>("/api/auth/login", "login", { login_id: loginId, password }, {}, { redirectOnAuth: false });
       afterLogin(me, password);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("login.failed"));

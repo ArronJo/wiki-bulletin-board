@@ -26,6 +26,7 @@ from .auth_api import _check_display_name, _check_login_id
 from .db import iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
+from .password_transport import Envelope
 from .policy import (SIGNUP_PENDING_EXPIRE, SIGNUP_PENDING_PER_SOURCE, SIGNUP_DEPARTMENT_MAX, SIGNUP_EMAIL_MAX, SIGNUP_IP_REQUESTS, SIGNUP_IP_WINDOW,
                      SIGNUP_PENDING_MAX, SIGNUP_REASON_MAX, SIGNUP_REJECT_REASON_MAX)
 from .sessions import CurrentUser, admin_user
@@ -80,11 +81,9 @@ def signup_status(conn: sqlite3.Connection = Depends(get_conn)):
 
 
 class SignupBody(BaseModel):
-    login_id: str
-    display_name: str
-    department: str
-    email: str
-    reason: str = ""  # 필수 (2026-12-04 요청자 지시) — 빈 값은 아래에서 거절한다. 예전 화면이 보내지 않아도 422 대신 알아볼 수 있는 400 이 되게
+    # {login_id, display_name, department, email, reason} 을 담은 봉투 (FR-134) — 개인정보를 평문으로 보내지 않는다 (2026-12-16).
+    # reason 은 필수 (2026-12-04 요청자 지시) — 빈 값은 아래에서 거절한다
+    password_envelope: Envelope
 
 
 @router.post("/signup")
@@ -92,16 +91,17 @@ def request_signup(body: SignupBody, request: Request, conn: sqlite3.Connection 
                    at: datetime = Depends(now)):
     if get_setting(conn, "signup_request") != "on":
         raise ApiError(403, "SIGNUP_OFF", "지금은 회원가입 요청을 받지 않습니다. 관리자에게 문의하세요.")
-    login_id = body.login_id.strip().lower()
+    data = request.app.state.password_transport.open(body.password_envelope, "signup")
+    login_id = data["login_id"].strip().lower()
     _check_login_id(login_id)
-    name = _check_display_name(_one_line(body.display_name))
-    dept = _one_line(body.department)
+    name = _check_display_name(_one_line(data["display_name"]))
+    dept = _one_line(data["department"])
     if not 1 <= len(dept) <= SIGNUP_DEPARTMENT_MAX:
         raise ApiError(400, "INVALID_DEPARTMENT", "소속은 1~{max}자여야 합니다.", params={"max": SIGNUP_DEPARTMENT_MAX})
-    email = body.email.strip()
+    email = data["email"].strip()
     if len(email) > SIGNUP_EMAIL_MAX or not EMAIL_RE.fullmatch(email):
         raise ApiError(400, "INVALID_EMAIL", "이메일 주소 형식이 맞지 않습니다.")
-    reason = body.reason.strip()
+    reason = data["reason"].strip()
     if not 1 <= len(reason) <= SIGNUP_REASON_MAX:
         raise ApiError(400, "INVALID_REASON", "요청 사유를 1~{max}자로 적어 주세요.", params={"max": SIGNUP_REASON_MAX})
     ip = client_ip(request)

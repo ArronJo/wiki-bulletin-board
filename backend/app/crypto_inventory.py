@@ -190,18 +190,17 @@ INVENTORY: list[dict] = [
         "primitive": "kdf",
         "functions": ["keyderive"],
         "purpose": "비밀번호 봉투 — ML-KEM 공유 비밀에서 AES 키를 만든다. salt = 일회용 challenge, info = 버전 + 용도 (FR-134). 업로드 파일 키 — DB 비밀값 키에서 파일용 키를 따로 뽑는다 (info = wiki-file-store-v1, 2026-12-04)",
-        "implementation": "서버: cryptography · 브라우저: WebCrypto (crypto.subtle)",
+        "implementation": "서버: cryptography · 브라우저: @noble/hashes 2.4.0 hkdf (http 에서도 동작 — WebCrypto 는 https · localhost 전용)",
         "pqc": ("ok", "§4.1.3 — HMAC-SHA256 기반 대칭 방식, 128비트 이상은 최소 Category 1"),
         "purpose_en": "Password envelope — derives the AES key from the ML-KEM shared secret. salt = one-time challenge, info = version + purpose (FR-134). Upload file key — derives a separate file key from the DB secrets key (info = wiki-file-store-v1, 2026-12-04)",
-        "implementation_en": "Server: cryptography · Browser: WebCrypto (crypto.subtle)",
+        "implementation_en": "Server: cryptography · Browser: @noble/hashes 2.4.0 hkdf (works over http — WebCrypto is https · localhost only)",
         "pqc_basis_en": "§4.1.3 — symmetric scheme based on HMAC-SHA256; 128 bits or more is at least Category 1",
         "pqc_level": 1,
         "uses": [
             ("backend/app/password_transport.py", "HKDF(algorithm=hashes.SHA256(), length=32"),
             ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=self.info)"),  # 판마다 키를 비밀값 키에서 따로 뽑는다 (업로드 파일 등)
             ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO)"),  # 개인별 유출 항목 조회의 HMAC 키
-            ("frontend/src/lib/passwordEnvelope.ts", "crypto.subtle.importKey(\"raw\", new Uint8Array(sharedSecret), \"HKDF\""),
-            ("frontend/src/lib/passwordEnvelope.ts", "crypto.subtle.deriveKey("),
+            ("frontend/src/lib/passwordEnvelope.ts", "hkdf(sha256, sharedSecret, b64d(k.challenge)"),
         ],
     },
     {
@@ -224,11 +223,11 @@ INVENTORY: list[dict] = [
         "asset": "algorithm",
         "primitive": "ae",
         "functions": ["encrypt", "decrypt"],
-        "purpose": "비밀번호 봉투 — 비밀번호 JSON 을 암호화한다. AAD = 버전 + 키 번호 + 용도 (FR-134). 키 백업 파일 — 감사 로그 키 · 페퍼 키 · 비밀값 키를 암호로 잠근다 (key_backup.py). DB 비밀값 — 구글 지도 키를 DB 밖 키로 암호화한다 (secret_store.py). DB 백업 파일 — DB · 이미지를 백업 암호로 잠근다 (db_backup.py). 업로드 파일 — 이미지 · 첨부 파일 · 타임라인 문서를 디스크에 암호문으로 둔다 (file_store.py, 2026-12-04)",
-        "implementation": "서버: cryptography · 브라우저: WebCrypto (crypto.subtle), IV 는 crypto.getRandomValues 12바이트",
+        "purpose": "비밀번호 봉투 — 비밀번호와 로그인 · 최초 설정 · 회원가입에서 입력한 개인정보 JSON 을 암호화한다. AAD = 버전 + 키 번호 + 용도 (FR-134). 키 백업 파일 — 감사 로그 키 · 페퍼 키 · 비밀값 키를 암호로 잠근다 (key_backup.py). DB 비밀값 — 구글 지도 키를 DB 밖 키로 암호화한다 (secret_store.py). DB 백업 파일 — DB · 이미지를 백업 암호로 잠근다 (db_backup.py). 업로드 파일 — 이미지 · 첨부 파일 · 타임라인 문서를 디스크에 암호문으로 둔다 (file_store.py, 2026-12-04)",
+        "implementation": "서버: cryptography · 브라우저: @noble/ciphers 2.4.0 gcm (http 에서도 동작), IV 는 crypto.getRandomValues 12바이트",
         "pqc": ("ok", "§4.1.3 — 128비트 이상 대칭 방식은 최소 Category 1"),
-        "purpose_en": "Password envelope — encrypts the password JSON. AAD = version + key ID + purpose (FR-134). Key backup file — locks the audit log key · pepper key · secret key with a passphrase (key_backup.py). DB secrets — encrypts the Google Maps key with a key kept outside the DB (secret_store.py). DB backup file — locks the DB · images with a backup passphrase (db_backup.py). Upload files — keeps images · attachments · timeline documents encrypted on disk (file_store.py, 2026-12-04)",
-        "implementation_en": "Server: cryptography · Browser: WebCrypto (crypto.subtle), IV is 12 bytes from crypto.getRandomValues",
+        "purpose_en": "Password envelope — encrypts the JSON of passwords and the personal data entered at login · initial setup · sign-up. AAD = version + key ID + purpose (FR-134). Key backup file — locks the audit log key · pepper key · secret key with a passphrase (key_backup.py). DB secrets — encrypts the Google Maps key with a key kept outside the DB (secret_store.py). DB backup file — locks the DB · images with a backup passphrase (db_backup.py). Upload files — keeps images · attachments · timeline documents encrypted on disk (file_store.py, 2026-12-04)",
+        "implementation_en": "Server: cryptography · Browser: @noble/ciphers 2.4.0 gcm (works over http), IV is 12 bytes from crypto.getRandomValues",
         "pqc_basis_en": "§4.1.3 — symmetric schemes of 128 bits or more are at least Category 1",
         "pqc_level": 1,
         "uses": [
@@ -238,7 +237,7 @@ INVENTORY: list[dict] = [
             ("backend/app/key_backup.py", "Cipher(algorithms.AES(key), modes.GCM(nonce))"),  # DB 백업 파일 — 큰 파일이라 흘려서 (db_backup.FORMATS 가 같은 구현을 쓴다)
             ("backend/app/secret_store.py", "AESGCM(key).encrypt(nonce, data, aad)"),  # 비밀값 · 업로드 파일 — 판 표(SECRET_SUITES · FILE_SUITES)의 1판
             ("backend/app/secret_store.py", "AESGCM(key).decrypt(nonce, ct, aad)"),
-            ("frontend/src/lib/passwordEnvelope.ts", "crypto.subtle.encrypt("),
+            ("frontend/src/lib/passwordEnvelope.ts", "gcm(key, iv, enc.encode("),
             ("frontend/src/lib/passwordEnvelope.ts", "crypto.getRandomValues(new Uint8Array(12))"),
         ],
     },
