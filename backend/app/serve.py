@@ -30,7 +30,9 @@ def main() -> None:
     uds = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     uds.bind(a.uds)
     os.chmod(a.uds, 0o600)
-    uvicorn.Server(uvicorn.Config("app.main:create_app", factory=True)).run(sockets=[tcp, uds])
+    # proxy_headers=False: X-Forwarded-For 를 uvicorn 이 먼저 믿지 않게 한다 — 접속 주소는 app/proxy_trust.py 가 X-Wiki-Proxy 표를
+    # 보고 정한다. 켜 두면 127.0.0.1 에서 온 X-Forwarded-For 를 그대로 받아 같은 PC 의 프로그램이 IP 를 위조했다 (보안 점검 5차 F9)
+    uvicorn.Server(uvicorn.Config("app.main:create_app", factory=True, proxy_headers=False)).run(sockets=[tcp, uds])
 
 
 if __name__ == "__main__":

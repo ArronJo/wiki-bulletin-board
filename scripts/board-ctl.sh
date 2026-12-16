@@ -379,9 +379,14 @@ print_urls() {
   if [ "$tls" = "1" ]; then
     web="https://$host:$WEB_PORT/"
     pwa="$web 에서 '앱 설치' — 브라우저가 인증서를 신뢰할 때만. 자체 서명이면 안 된다 (이 PC 전용 앱: scripts/pwa-local.sh)"
-  elif [ "$host" = "127.0.0.1" ]; then
+  elif [ "$host" = "127.0.0.1" ] && grep -q "^listen unix:" "$RUN_DIR/listen.conf" 2>/dev/null; then   # 내 PC 전용 모드
     web="http://localhost:$WEB_PORT/  (이 PC 에서만. 127.0.0.1 이 아니라 localhost 로 연다)"
     pwa="http://localhost:$WEB_PORT/ 에서 크롬 · 엣지 주소창 오른쪽 '앱 설치'"
+  elif [ "$host" = "127.0.0.1" ]; then
+    # 시험용 http 방식은 127.0.0.1 로만 안내한다 — localhost 로 열면 브라우저가 [::1] 을 먼저 시도하는데 이 방식은 [::1] 을
+    # 막지 않아, 다른 계정이 [::1]:포트 를 잡고 로그인 · 최초 등록 토큰을 받을 수 있었다 (보안 점검 5차 F13)
+    web="http://127.0.0.1:$WEB_PORT/  (시험 전용 — localhost 가 아니라 127.0.0.1 로 연다)"
+    pwa="설치 안 됨 — 이 PC 전용 앱은 scripts/pwa-local.sh 로 띄운다"
   else
     web="http://$host:$WEB_PORT/"
     pwa="설치 안 됨 — https 가 아니다 (이 PC 전용 앱: scripts/pwa-local.sh)"

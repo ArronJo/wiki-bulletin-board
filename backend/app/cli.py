@@ -21,6 +21,7 @@ import json
 import os
 import socket
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -133,13 +134,19 @@ def reset_all_passwords(out_file: Path | None = None, confirm: Callable[[str], s
                 w.writerows([csv_text(v) for v in (*row, expires)] for row in issued)
         print(f"임시 비밀번호를 발급했습니다: {len(issued)}명 · 만료 {expires} (UTC)", file=out)
         for login_id, name, _role, temp in issued:
-            print(f"  {login_id:<24} {temp}   {name}", file=out)
+            print(f"  {_tty(login_id):<24} {temp}   {_tty(name)}", file=out)
         if out_file is not None:
             print(f"CSV: {out_file} (권한 600). 전달이 끝나면 지우세요 — rm '{out_file}'", file=out)
         print("이 값은 다시 볼 수 없습니다. 각자 첫 로그인에서 반드시 바꿔야 합니다.", file=out)
         return 0
     finally:
         conn.close()
+
+
+def _tty(v: object) -> str:
+    """터미널에 찍을 사용자 값 — 제어 문자(ESC 등)를 ? 로 바꾼다. 이름에 넣은 터미널 제어 코드가 운영자 터미널에서
+    실행되지 않게 (보안 점검 5차 F15)"""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf") else c for c in str(v))
 
 
 def key_command(cmd: str, version: int | None, out=None) -> int:

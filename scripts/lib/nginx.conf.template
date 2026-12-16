@@ -29,6 +29,9 @@ http {
     # 브라우저 하나가 보통 연결 6개 + 공동 편집 1개를 쓴다. 넘으면 503. 공동 편집(/collab)도 같은 몫에서 센다
     limit_conn_zone $binary_remote_addr zone=wiki_per_ip:10m;
     limit_conn wiki_per_ip 300;
+    # 공동 편집 소켓은 IP 하나에 따로 16개까지 — 화면은 편집 탭마다 하나를 연다. 로그인 전 소켓 하나가 끝나지 않은 메시지를
+    # 17MiB 까지 붙잡을 수 있어, 300개면 IP 하나로 약 5GiB 를 쓰게 할 수 있었다 (보안 점검 5차 F3)
+    limit_conn_zone $binary_remote_addr zone=wiki_collab:1m;
     limit_conn_log_level warn;
     # 아무것도 보내지 않고 연결만 붙잡는 것을 빨리 끊는다 (기본 60초 · 75초). 머리글 시간은 TLS 악수에도 걸린다
     client_header_timeout 15s;
@@ -93,6 +96,7 @@ http {
         # (예: "//collab:x" — nginx 는 // 를 합쳐 /collab:x 로 맞춰 보지만 보낼 때는 원래 값을 보낸다)이 그대로 가서
         # 동기화 서버가 그 주소를 읽다 죽었다 (보안 점검 F1). /collab/... · /collab:x 같은 다른 주소는 여기로 오지 않는다
         location = /collab {
+            limit_conn wiki_collab 16;
             proxy_pass http://@COLLAB_UPSTREAM@/collab;
             proxy_http_version 1.1;
             proxy_set_header Upgrade $http_upgrade;

@@ -712,7 +712,9 @@ def cmd_run() -> int:
     procs: dict[str, subprocess.Popen] = {}
     procs["FastAPI"] = subprocess.Popen(
         [str(VENV_PY), "-X", "utf8", "-m", "uvicorn", "app.main:create_app", "--factory",
-         "--host", "127.0.0.1", "--port", str(API_PORT)], cwd=str(ROOT / "backend"), **common)
+         "--host", "127.0.0.1", "--port", str(API_PORT),
+         # 접속 주소는 app/proxy_trust.py 가 X-Wiki-Proxy 표를 보고 정한다 — uvicorn 이 먼저 X-Forwarded-For 를 믿지 않게 (5차 F10)
+         "--no-proxy-headers"], cwd=str(ROOT / "backend"), **common)
     # 뒤에 띄우는 것들이 이 포트로 비밀값 · 쿠키를 보낸다 — FastAPI 가 포트를 잡은 것을 확인한 뒤에 띄운다 (3차 F14)
     if not wait_owned("FastAPI", API_PORT, procs["FastAPI"]):
         kill_tree(procs["FastAPI"].pid)

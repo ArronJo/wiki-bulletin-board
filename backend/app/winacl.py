@@ -49,11 +49,20 @@ def restrict_dir(path: Path) -> None:
     if not m:
         raise AclError(f"지금 계정의 SID 를 읽지 못해 폴더 권한을 좁히지 못했습니다: {path}", "whoami /user 가 동작하는지 확인하세요")
     sid = m.group(1)
-    owner = _owner_sid(path)
-    # 관리자 권한으로 띄우면 새 폴더의 소유자가 Administrators 가 된다 — 그 그룹은 원래 모든 것을 읽을 수 있어 받는다
-    if owner not in (sid, "S-1-5-32-544", "S-1-5-18"):
-        raise AclError(f"폴더의 소유자가 지금 계정이 아닙니다 (소유자 {owner or '읽지 못함'}): {path}",
-                       "다른 계정이 먼저 만든 폴더일 수 있습니다. 안의 파일을 확인한 뒤 폴더를 지우고 다시 시작하세요 — "
+    # 관리자 권한으로 띄우면 새 폴더의 소유자가 Administrators 가 된다 — 그 그룹은 원래 모든 것을 읽을 수 있어 받는다.
+    # 맨 위 폴더만 보지 않고 아래 폴더 · 파일까지 본다 — 폴더를 만든 뒤 권한을 좁히기 전 틈에 다른 계정이 심은 것은 그 계정이
+    # 소유자로 남아 권한을 다시 고칠 수 있었다 (보안 점검 5차 F8)
+    ok = (sid, "S-1-5-32-544", "S-1-5-18")
+    owner, bad = _owner_sid(path), path
+    if owner in ok:
+        for p in path.rglob("*"):
+            owner, bad = _owner_sid(p), p
+            if owner not in ok:
+                break
+    if owner not in ok:
+        raise AclError(f"소유자가 지금 계정이 아닙니다 (소유자 {owner or '읽지 못함'}): {bad}",
+                       "다른 계정이 만든 것일 수 있습니다. 안의 내용을 확인한 뒤 그것만 지우거나, 믿을 수 있으면 관리자 명령 프롬프트에서 "
+                       f'icacls "{bad}" /setowner "%USERNAME%" 로 소유자를 바꾸고 다시 하세요. '
                        "키 폴더라면 그 안의 키는 남이 읽었을 수 있으니 쓰지 마세요")
     r = subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r",
                         f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"],

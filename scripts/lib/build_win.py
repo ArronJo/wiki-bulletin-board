@@ -135,6 +135,15 @@ def main() -> None:
     if (major, minor) < (20, 9):
         fail(f"Node.js 20.9 이상이 필요합니다 (지금 {node_ver}).", "https://nodejs.org/")
     print(f"[build] python {sys.version.split()[0]} = {sys.executable} · node {node_ver}", flush=True)
+    # 설치 폴더(소스 · 가상환경 · node_modules)를 이 계정만 쓰게 한다 — 시작 스크립트가 여기 있는 코드를 실행하므로, 다른 계정이
+    # 바꿀 수 있으면 서버를 띄울 때 그 코드가 이 계정 권한으로 돈다 (보안 점검 5차 F6). 무엇이든 설치하기 전에
+    sys.path.insert(0, str(BACK))
+    from app.winacl import AclError, restrict_dir
+
+    try:
+        restrict_dir(ROOT)
+    except AclError as e:
+        fail(str(e), e.hint)
 
     # 1) 운영 가상환경  1-1) 빌드 도구
     venv(BACK / ".venv-win", BACK / "requirements.txt", "운영 가상환경")

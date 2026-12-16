@@ -429,6 +429,58 @@ test("4차 F11: 로그인 전 메시지의 문서 이름은 줄바꿈 없이 잘
   assert.ok(logged.length < 5000, `로그가 ${logged.length}자다`);
 });
 
+test("5차 F1: 빈 문단이 아주 많은 채우기도 서버를 멈추지 않는다", { timeout: 30000 }, async () => {
+  let go = false;
+  const { doc, provider } = client("a", 262, ({ payload }) => { if (payload === "seed:go") go = true; });
+  assert.ok(await until(() => provider.isSynced), `연결 안 됨:\n${output}`);
+  provider.sendStateless("seed?");
+  assert.ok(await until(() => go), "seed:go 를 받지 못했다");
+  doc.transact(() => {
+    const f = doc.getXmlFragment("default");
+    f.insert(0, Array.from({ length: 60000 }, () => new Y.XmlElement("paragraph"))); // 예전 정규식은 이 크기에서 약 7초 멈췄다
+    const last = new Y.XmlElement("paragraph");
+    last.insert(0, [new Y.XmlText("x")]);
+    f.insert(f.length, [last]);
+  });
+  await sleep(500);
+  provider.sendStateless("seed:done"); // 대조(trimTail)가 이 뒤에 돈다
+  // 대조가 도는 동안(몇 초) 상태 확인을 거듭 보내 가장 늦은 응답을 잰다
+  let took = 0;
+  for (const end = Date.now() + 4000; Date.now() < end;) {
+    const t0 = Date.now();
+    await fetch(`http://127.0.0.1:${port}/healthz`);
+    took = Math.max(took, Date.now() - t0);
+    await sleep(100);
+  }
+  provider.destroy();
+  assert.ok(took < 2000, `대조 중 서버가 ${took}ms 동안 답하지 않았다`);
+});
+
+test("5차 F16: 끊긴 편집자의 참여자 id 를 다른 사람이 가져가지 못한다", { timeout: 15000 }, async () => {
+  const req = createRequire(join(FRONTEND, "package.json"));
+  const { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate } = req("y-protocols/awareness");
+  const A = client("a", 324);
+  const B = client("b", 324);
+  const C = client("a", 324); // 지켜보는 쪽
+  assert.ok(await until(() => A.provider.isSynced && B.provider.isSynced && C.provider.isSynced), `연결 안 됨:\n${output}`);
+  const id = A.doc.clientID;
+  A.provider.awareness.setLocalState({ user: {}, cursor: null });
+  assert.ok(await until(() => C.provider.awareness.getStates().has(id)), "A 의 표시가 닿지 않았다");
+  A.provider.destroy();
+  assert.ok(await until(() => !C.provider.awareness.getStates().has(id)), "A 가 끊겼는데 표시가 남았다");
+  // B 가 A 의 id 로 상태를 보낸다
+  const fake = new Awareness(new Y.Doc());
+  fake.states.set(id, { user: {}, cursor: null });
+  fake.meta.set(id, { clock: 99, lastUpdated: Date.now() });
+  applyAwarenessUpdate(B.provider.awareness, encodeAwarenessUpdate(fake, [id]), "local");
+  await sleep(1000);
+  const taken = C.provider.awareness.getStates().has(id);
+  fake.destroy();
+  B.provider.destroy();
+  C.provider.destroy();
+  assert.equal(taken, false, "다른 사람이 끊긴 편집자의 id 를 가져갔다");
+});
+
 test("3차 F11: flush 를 몰아 보내도 초안 맡기기는 1초에 한 번으로 합쳐진다", { timeout: 15000 }, async () => {
   const page = 330;
   const got = [];

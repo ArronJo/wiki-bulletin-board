@@ -125,8 +125,10 @@ const saving = new Map(); // 문서 → 지금 저장 중인 사람 {userId, nam
 // 참여자 색 — 사용자 번호로 정한다. 화면 사본: frontend/src/app/(wiki)/pages/[id]/edit/page.tsx COLORS (자기 커서 색, 같은 순서)
 const PEER_COLORS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
 const peerColor = (id) => PEER_COLORS[(Number(id) || 0) % PEER_COLORS.length];
-const awarenessOwners = new Map(); // awareness clientId → 처음 보낸 연결(socketId) — 남의 참여자 상태를 고치지 못하게 (F13)
-const ownedIds = new Map(); //     socketId → 그 연결이 지금 가진 awareness clientId 들 (끊길 때 주인 표를 지운다)
+// awareness clientId → 처음 보낸 사용자 id — 남의 참여자 상태를 고치지 못하게 (F13). 연결이 끊겨도 문서가 메모리에서 내려갈
+// 때까지 둔다 — 예전에는 socketId 로 두고 끊길 때 풀어, 다른 편집자가 그 id 를 가져가 남의 표시를 숨길 수 있었다 (보안 점검 5차 F16)
+const awarenessOwners = new Map();
+const docClientIds = new Map(); //  문서 → 그 문서에서 주인을 정한 clientId 들 (문서를 내릴 때 주인 표를 지운다)
 // WebSocket → 그 소켓이 지금까지 처음 받아 간 clientId 수 — 지워도 줄지 않는다 (3차 F2 재점검).
 // socketId 로 세지 않는다: 소켓 하나에 문서 연결 여럿이 실리고, 그중 하나가 닫힐 때마다 onDisconnect 가 불려 socketId 로 센
 // 값을 지우면 상한이 처음으로 돌아갔다 (4차 F5). 소켓 객체를 열쇠로 둔 WeakMap 이라 소켓이 사라지면 함께 사라진다
@@ -144,14 +146,21 @@ const AWARENESS_META_MAX = 1024;
 // 소켓(WebSocket) 하나에 실을 수 있는 문서 연결 수. 화면은 편집 페이지마다 소켓을 하나 열어 문서 하나만 싣는다.
 // 상한이 없으면 한 소켓에 연결을 여럿 실어, 변경 하나를 연결 수만큼 복사해 보내게 할 수 있었다 (보안 점검 4차 F10)
 const CONNECTIONS_PER_SOCKET = 4;
-const socketConnections = new Map(); // socketId → 지금 열린 문서 연결 수
+// 소켓의 요청 객체 → { n: 지금 잡은 연결 수 }. WeakMap 이라 소켓이 사라지면 함께 사라진다 — socketId 로 센 Map 은
+// 로그인 확인 중에 소켓을 닫으면 onDisconnect 가 불리지 않아 끝까지 남았다 (보안 점검 5차 F2)
+const socketSlots = new WeakMap();
 // 메시지 종류별 크기 상한 (3차 F2 · F11). 동기화(Sync) 메시지만 초안 전체가 오므로 WS_MAX_PAYLOAD 까지 받는다.
 // 접속자 표시(awareness)는 커서 위치 · 이름 정도라 수백 바이트, 상태 없는 알림(stateless)은 "seed?" · "flush" 같은 짧은 글자다
 const AWARENESS_MSG_MAX = 64 * 1024;
 const STATELESS_MSG_MAX = 1024;
 const MSG_AWARENESS = 1; //        Hocuspocus MessageType (4.8.0 dist: Awareness = 1, Stateless = 5)
 const MSG_STATELESS = 5;
+const MSG_SYNC = 0;
 const discard = new Set(); //      버려진 초안 — 메모리에서 내릴 때 저장하지 않는다
+// 문서 → 마지막으로 맡긴 뒤 받은 동기화 바이트 합. 맡기기(최대 10초 간격) 전에 큰 변경을 몰아 보내 메모리를 다 쓰게 할 수
+// 있었다 (보안 점검 5차 F7). 넘으면 그 문서를 버리고 연결을 끊는다 — 초안 상한(16MiB)의 두 배는 정상 편집으로 닿지 않는다
+const sinceStore = new Map();
+const SINCE_STORE_MAX = 34 * 1024 * 1024; // 아래 WS_MAX_PAYLOAD(17MiB) 의 두 배
 const needsSeed = new Set(); //    저장된 초안이 없어 첫 화면이 마지막 저장 버전으로 채워야 하는 문서
 const seeder = new Map(); //       문서 → { connection, userId, at } 채우는 중인 화면 (한 명만 채운다 — 둘이 채우면 내용이 겹친다)
 const SEED_TIMEOUT_MS = 5000; //   채우던 화면이 그 사이 끊겼으면 다른 화면에게 넘긴다
@@ -217,7 +226,13 @@ function canonY(x) {
 
 // 문서 끝의 빈 문단은 비교에서 뺀다 — 편집기(@tiptap TrailingNode)가 표 · 코드 블록 등으로 끝나는 문서 끝에 빈 문단을 붙여,
 // 열기만 해도 저장본과 달라 '고친 사람' 으로 남았다 (2026-12-15 브라우저 실측)
-const trimTail = (c) => c.replace(/(<paragraph\{textAlign=\}>)+$/, "");
+// 정규식을 쓰지 않는다 — /(…)+$/ 는 빈 문단이 수십만 개면 되짚기가 폭발해 서버가 몇 시간 멈췄다 (보안 점검 5차 F1)
+const EMPTY_PARA = "<paragraph{textAlign=}>";
+const trimTail = (c) => {
+  let end = c.length;
+  while (end >= EMPTY_PARA.length && c.startsWith(EMPTY_PARA, end - EMPTY_PARA.length)) end -= EMPTY_PARA.length;
+  return c.slice(0, end);
+};
 
 const seedChecked = new Set(); //   이번 채우기를 이미 대조한 문서
 
@@ -336,6 +351,7 @@ async function store(documentName, document) {
     contributors: who,
   });
   if (r.status === 200) {
+    sinceStore.delete(documentName);
     const set = contributors.get(documentName);
     who.forEach((id) => set?.delete(id));
     return "stored";
@@ -362,17 +378,16 @@ const server = new Server({
   websocketOptions: { maxPayload: WS_MAX_PAYLOAD },
   maxUnauthenticatedQueueSize: PREAUTH_QUEUE_MAX,
 
-  async onAuthenticate({ requestHeaders, documentName, socketId }) {
+  async onAuthenticate({ requestHeaders, documentName, request }) {
     // 동기화를 시작하기 전에 거른다 — 연결된 뒤 닫으면 이미 동기화가 끝나 있었다. 로그인 확인(await) 전에 자리를 잡아,
     // 여러 연결의 확인이 동시에 진행돼도 상한을 넘지 않게 한다. 실패하면 되돌리고, 연결이 닫히면 onDisconnect 가 되돌린다 (4차 F10)
-    // shortcut: 로그인 확인 뒤 연결 준비가 실패해 onDisconnect 가 불리지 않으면 그 소켓의 자리 하나가 끝까지 남는다 — 실제로 나오면 연결 객체 기준으로 센다
-    if ((socketConnections.get(socketId) ?? 0) >= CONNECTIONS_PER_SOCKET) throw new Error("연결이 너무 많다");
-    socketConnections.set(socketId, (socketConnections.get(socketId) ?? 0) + 1);
-    const release = () => {
-      const n = (socketConnections.get(socketId) ?? 1) - 1;
-      if (n > 0) socketConnections.set(socketId, n);
-      else socketConnections.delete(socketId);
-    };
+    // 연결 준비가 실패해 onDisconnect 가 불리지 않으면 그 소켓의 자리 하나가 남지만, 소켓이 닫히면 WeakMap 에서 함께 사라진다
+    if (!request) throw new Error("연결 정보가 없다");
+    const slot = socketSlots.get(request) ?? { n: 0 };
+    socketSlots.set(request, slot);
+    if (slot.n >= CONNECTIONS_PER_SOCKET) throw new Error("연결이 너무 많다");
+    slot.n += 1;
+    const release = () => { slot.n -= 1; };
     // ip: nginx 가 넣은 접속 주소 — FastAPI 가 접속 차단(FR-165)을 이 값으로 본다 (이 서버가 부르는 요청은 127.0.0.1 로 보인다)
     const ip = header(requestHeaders, "x-forwarded-for");
     let r;
@@ -386,13 +401,16 @@ const server = new Server({
         proxy: header(requestHeaders, "x-wiki-proxy"), // nginx 가 붙인 표 — 맞을 때만 FastAPI 가 ip 를 믿는다 (보안 점검 F38)
       });
       if (r.status !== 200) throw new Error(r.data.message ?? "연결할 수 없습니다.");
+      // 버리는 중인 초안이 아직 메모리에 있으면 받지 않는다 — 지금 붙으면 옛 epoch 의 문서에 남아 그 뒤 초안 저장 ·
+      // '고친 사람' 기록이 멈췄다. 화면은 다시 붙고, 내려간 뒤에는 새로 불러온다 (보안 점검 5차 F11)
+      if (discard.has(documentName) && server.hocuspocus.documents.has(documentName)) throw new Error("초안을 다시 불러오는 중입니다.");
     } catch (e) {
       release();
       throw e;
     }
     // session: 이 연결의 로그인 세션 — 다른 기기 로그인에 밀리면 API 가 /kick 으로 이 값을 보내 그 연결만 끊는다 (FR-158)
     // session · ip 는 열린 연결을 주기적으로 다시 확인받는 데도 쓴다 (recheck)
-    return { user: { id: r.data.user_id, name: r.data.display_name }, session: r.data.session, ip };
+    return { user: { id: r.data.user_id, name: r.data.display_name }, session: r.data.session, ip, slot };
   },
 
   async onLoadDocument({ documentName }) {
@@ -494,20 +512,30 @@ const server = new Server({
       // '저장' 직전: 지금까지 고친 사람을 FastAPI 에 넘겨 둔다 (버전 감사 로그의 참여자 목록)
       try {
         const r = await flushDocument(documentName, document);
-        connection.sendStateless(r === "reset" ? "flush:reset" : "flush:ok");
+        // 버린 초안이라 맡기지 않았으면(skipped) 화면이 그 위에 저장하지 않게 reset 으로 알린다 (5차 F11)
+        connection.sendStateless(r === "reset" || (r === "skipped" && discard.has(documentName)) ? "flush:reset" : "flush:ok");
       } catch {
         connection.sendStateless("flush:fail");
       }
     }
   },
 
-  async beforeHandleMessage({ update }) {
+  async beforeHandleMessage({ update, documentName }) {
     // 종류별 크기 상한을 넘는 메시지는 연결을 끊는다 (예외를 던지면 Hocuspocus 가 그 연결만 닫는다) — 3차 F2 · F11
     const type = messageType(update);
     // 종류를 읽지 못한 메시지는 상한을 따질 수 없으니 받지 않는다 (3차 F2 재점검 — 못 읽으면 상한을 건너뛰었다)
     if (type < 0) throw new Error("메시지 종류를 읽지 못했다");
     if (type === MSG_AWARENESS && update.length > AWARENESS_MSG_MAX) throw new Error("접속자 표시 메시지가 너무 크다");
     if (type === MSG_STATELESS && update.length > STATELESS_MSG_MAX) throw new Error("알림 메시지가 너무 크다");
+    if (type === MSG_SYNC) {
+      const n = (sinceStore.get(documentName) ?? 0) + update.length;
+      sinceStore.set(documentName, n);
+      if (n > SINCE_STORE_MAX) {
+        discard.add(documentName);
+        server.hocuspocus.closeConnections(documentName);
+        throw new Error("맡기지 않은 변경이 너무 크다");
+      }
+    }
   },
 
   async beforeHandleAwareness({ context, states, removedClients, socketId, document, connection }) {
@@ -515,8 +543,9 @@ const server = new Server({
     // 보낸 연결의 로그인 확인 결과(context.user)로 이름을 덮어쓴다. 처음 보낸 연결의 것이 아닌 clientId 는 고치거나 지우지 못한다
     if (!context?.user) return; // 서버 내부 쓰기
     const mine = awarenessOwners;
-    const owned = ownedIds.get(socketId) ?? new Set();
-    ownedIds.set(socketId, owned);
+    const me = context.user.id;
+    const ids = docClientIds.get(document?.name) ?? new Set();
+    if (document?.name) docClientIds.set(document.name, ids);
     const sock = connection?.webSocket;
     if (!sock) { // 소켓을 모르면 상한을 셀 수 없다 — 받지 않는다 (Hocuspocus 4.8.0 은 연결에서 온 메시지에 늘 connection 을 준다)
       states.clear();
@@ -527,7 +556,7 @@ const server = new Server({
     const meta = document?.awareness?.meta;
     for (const [clientId, st] of states) {
       const owner = mine.get(clientId);
-      if (owner !== undefined && owner !== socketId) {
+      if (owner !== undefined && owner !== me) {
         states.delete(clientId); // 남의 clientId 로 보낸 상태
         continue;
       }
@@ -546,8 +575,8 @@ const server = new Server({
         continue;
       }
       if (owner === undefined) claimed += 1;
-      mine.set(clientId, socketId);
-      owned.add(clientId);
+      mine.set(clientId, me);
+      ids.add(clientId);
       // 화면이 정할 수 있는 것은 커서 위치(cursor)뿐이다. 이름 · 색은 로그인 확인 결과로 서버가 정하고, 그 밖의 칸은 버린다
       // (보안 점검 F13 남은 한계 — 예전에는 이름만 덮어써서 색 등 다른 칸은 화면이 보낸 값 그대로 나갔다)
       for (const k of Object.keys(st)) if (k !== "user" && k !== "cursor") delete st[k];
@@ -556,20 +585,15 @@ const server = new Server({
     }
     claimedIds.set(sock, claimed);
     for (const clientId of [...removedClients]) {
-      if (mine.get(clientId) !== socketId) removedClients.delete(clientId);
-      else {
-        mine.delete(clientId);
-        owned.delete(clientId);
-      }
+      if (mine.get(clientId) !== me) removedClients.delete(clientId); // 주인은 남겨 둔다 — 같은 사람만 다시 쓴다
     }
   },
 
   async onDisconnect({ documentName, context, document, socketId }) {
-    const n = (socketConnections.get(socketId) ?? 0) - 1;
-    if (n > 0) socketConnections.set(socketId, n);
-    else socketConnections.delete(socketId);
-    for (const clientId of ownedIds.get(socketId) ?? []) if (awarenessOwners.get(clientId) === socketId) awarenessOwners.delete(clientId);
-    ownedIds.delete(socketId);
+    if (context?.slot && !context.slotFreed) {
+      context.slotFreed = true;
+      context.slot.n -= 1;
+    }
     // 저장하던 사람의 연결이 끊겼다 — 기다리는 화면들에 알린다 (저장이 됐는지는 버전 이력으로 확인)
     const s = saving.get(documentName);
     if (s && context?.user?.id === s.userId) {
@@ -587,6 +611,9 @@ const server = new Server({
     seededUsers.delete(documentName);
     seedChecked.delete(documentName);
     flushes.delete(documentName);
+    sinceStore.delete(documentName);
+    docClientIds.get(documentName)?.forEach((id) => awarenessOwners.delete(id));
+    docClientIds.delete(documentName);
   },
 
   async onRequest({ request, response }) {
