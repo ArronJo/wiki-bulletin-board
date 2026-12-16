@@ -395,6 +395,15 @@ def cmd_start() -> int:
     elif not (ROOT / "frontend" / ".next" / "standalone" / "server.js").is_file():
         err("frontend 빌드가 없습니다. 먼저 scripts\\build.bat 를 실행하세요.")
         return 1
+    else:
+        # 빌드본이 /api 를 넘기는 주소가 이 API 포트와 같은가 — 다르면 다른 위키로 요청이 간다 (board-ctl.sh 와 같다)
+        from built_api import problem  # 같은 폴더
+
+        p = problem(ROOT, API_PORT, "bat")
+        if p:
+            err(f"오류: {p[0]}")
+            err(f"대안: {p[1]}")
+            return 1
     if not (ROOT / "collab" / "node_modules" / "@hocuspocus" / "server").is_dir():
         err("동기화 서버 패키지가 없습니다. 먼저 scripts\\build.bat 를 실행하세요.")
         return 1

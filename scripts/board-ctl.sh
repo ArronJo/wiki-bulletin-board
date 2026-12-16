@@ -290,6 +290,8 @@ cmd_start() {
     [ -x "$ROOT/frontend/node_modules/.bin/next" ] || { echo "frontend 패키지가 없습니다. 먼저 scripts/build.sh 를 실행하세요." >&2; return 1; }
   else
     [ -f "$ROOT/frontend/.next/standalone/server.js" ] || { echo "frontend 빌드가 없습니다. 먼저 scripts/build.sh 를 실행하세요." >&2; return 1; }
+    # 빌드본이 /api 를 넘기는 주소가 이 API 포트와 같은가 — 다르면 다른 위키로 요청이 간다 (scripts/lib/built_api.py)
+    "$ROOT/backend/.venv/bin/python" -I "$ROOT/scripts/lib/built_api.py" "$ROOT" "$API_PORT" sh || return 1
   fi
   [ -d "$ROOT/collab/node_modules/@hocuspocus/server" ] || { echo "동기화 서버 패키지가 없습니다. 먼저 scripts/build.sh 를 실행하세요." >&2; return 1; }
   command -v "$NGINX" >/dev/null 2>&1 || { echo "nginx 를 찾을 수 없습니다. 설치하거나 WIKI_NGINX 로 경로를 지정하세요." >&2; return 1; }
