@@ -27,3 +27,9 @@ Windows · WSL 에서 띄우기 · 검사 · 빌드하는 절차(§3-1 순서 ·
 - `build.sh` 는 이미 설치된 파이썬 · npm 패키지를 건너뛴다 (`.deps-stamp` · 설치 완료 흔적, `docs/design/08. 실행.md` §1).
 - `npm ci` · `pip install` · `WIKI_FORCE_INSTALL=1` 은 **사용자에게 먼저 묻는다.** 목록 파일(`requirements*.txt` · `package-lock.json`)을 바꿨을 때만 필요하다.
 - 설치 명령을 **도중에 끊지 않는다.** `npm ci` 는 `node_modules` 를 먼저 지운다 — 끊으면 패키지가 깨져 화면이 500 을 낸다 (2026-11-21 실제 발생, frontend 재설치 199초).
+
+## 4. 변경 기록 (CHANGELOG)
+
+- 코드 · 설정 · 문서를 바꿔 커밋할 때 **같은 커밋에** `CHANGELOG.md` 를 고치고 GitHub(`origin`, 계정 ArronJo)에 push 한다 (2026-12-16 요청자 지시).
+- 맨 위 날짜 절(`## YYYY-MM-DD`, 없으면 만든다) 아래 `### 추가 · 변경 · 수정 · 보안 · 삭제` 중 맞는 곳에 한 줄. 쓰는 사람에게 보이는 변화를 적는다 — 파일 이름은 찾아갈 때만.
+- CHANGELOG 만 고치는 커밋은 따로 기록하지 않는다.
