@@ -104,14 +104,14 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 
 `scripts/keys/` 에 아래 파일이 생긴다 (저장소에는 올라가지 않는다). **7-1 의 키 폴더로 옮긴 뒤** `scripts/keys/` 는 지운다.
 
-| 파일 | 역할 | 잃으면 |
-|---|---|---|
-| `audit-hmac.key` | 감사 로그에 기록마다 HMAC 서명을 이어 붙여, 고치거나 지우면 드러나게 한다 | 되살릴 수 없다 |
-| `password-pepper.keys` | 비밀번호 해시에 섞는 서버 비밀값 — DB 가 새어도 비밀번호를 대입해 볼 수 없다 | 아무도 로그인하지 못한다 |
-| `secret-store.key` | DB 에 넣는 비밀값(지도 API 키 등)을 AES-256-GCM 으로 암호화한다 | 그 값을 열 수 없다 |
-| `collab.key` | FastAPI 와 동기화 서버(공동 편집)가 서로를 확인하는 내부 비밀값 | 다시 만든다 |
-| `tls.crt` · `tls.key` | HTTPS 인증서와 개인키 — RSA-2048 (자체 서명, §8) | 다시 만든다 |
-| `tls-mldsa.crt` · `tls-mldsa.key` | HTTPS 인증서와 개인키 — 양자내성 ML-DSA-65 (자체 서명, §8) | 다시 만든다 |
+| 파일 | 알고리즘 | 역할 | 잃으면 |
+|---|---|---|---|
+| `audit-hmac.key` | HMAC-SHA256 (256비트 키) | 감사 로그에 기록마다 서명을 이어 붙여, 고치거나 지우면 드러나게 한다 | 되살릴 수 없다 |
+| `password-pepper.keys` | HMAC-SHA256 → Argon2id | 비밀번호를 해시하기 전에 섞는 서버 비밀값 — DB 가 새어도 비밀번호를 대입해 볼 수 없다 | 아무도 로그인하지 못한다 |
+| `secret-store.key` | AES-256-GCM | DB 에 넣는 비밀값(지도 API 키 등)을 암호화한다 | 그 값을 열 수 없다 |
+| `collab.key` | HMAC-SHA256 | FastAPI 와 동기화 서버(공동 편집)가 내부 요청마다 서명한다. 기동마다 새로 만든다 | 다시 만든다 |
+| `tls.crt` · `tls.key` | RSA-2048 · SHA-256 서명 | HTTPS 인증서와 개인키 (자체 서명, §8) | 다시 만든다 |
+| `tls-mldsa.crt` · `tls-mldsa.key` | ML-DSA-65 (FIPS 204, 양자내성) | HTTPS 인증서와 개인키 (자체 서명, §8) | 다시 만든다 |
 
 키를 미리 만들지 않으면 서버가 첫 기동 때 키 폴더에 스스로 만든다.
 
