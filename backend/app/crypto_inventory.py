@@ -46,10 +46,10 @@ INVENTORY: list[dict] = [
         "asset": "algorithm",
         "primitive": "mac",
         "functions": ["tag", "verify"],
-        "purpose": "감사 로그 사슬 — 각 행을 앞 행과 비밀 키로 묶는다 (03 §7-3). 비밀번호 페퍼 — Argon2id 앞에 DB 밖 키로 섞는다 (FR-135)",
+        "purpose": "감사 로그 사슬 — 각 행을 앞 행과 비밀 키로 묶는다 (03 §7-3). 비밀번호 페퍼 — Argon2id 앞에 DB 밖 키로 섞는다 (FR-135). FastAPI ↔ 동기화 서버 내부 요청 서명 — collab.key 원문 대신 (app/collab_sig.py)",
         "implementation": "Python 표준 hmac · hashlib",
         "pqc": ("ok", "§4.1.3 — 128비트 이상 대칭 방식은 최소 Category 1"),
-        "purpose_en": "Audit log chain — binds each row to the previous row with a secret key (03 §7-3). Password pepper — mixed in before Argon2id with a key kept outside the DB (FR-135)",
+        "purpose_en": "Audit log chain — binds each row to the previous row with a secret key (03 §7-3). Password pepper — mixed in before Argon2id with a key kept outside the DB (FR-135). Signing internal requests between FastAPI and the sync server — instead of sending collab.key itself (app/collab_sig.py)",
         "implementation_en": "Python standard hmac · hashlib",
         "pqc_basis_en": "§4.1.3 — symmetric schemes of 128 bits or more are at least Category 1",
         "pqc_level": 1,
@@ -60,6 +60,8 @@ INVENTORY: list[dict] = [
             ("backend/app/password_transport.py", "hmac.new(self._mac_key, body, hashlib.sha256)"),  # 봉투 challenge 서명 — 내줄 때 기억하지 않는다 (보안 점검 2차 F12)
             ("backend/app/password_transport.py", "hmac.compare_digest(mac, self._mac(body))"),
             ("backend/app/breach_notice_api.py", "hmac.new(request.app.state.secret_box.lookup_key(), msg, hashlib.sha256)"),  # 개인별 유출 항목 조회 — 식별값 · 조회 코드 대신 이 값만 저장
+            ("backend/app/collab_sig.py", "hmac.new(key.encode(), _base(method, path, ts, nonce, body), hashlib.sha256)"),  # 내부 요청 서명 (5차 F4 · F14)
+            ("backend/app/collab_sig.py", "hmac.compare_digest(want, mac)"),
         ],
     },
     {
@@ -77,6 +79,7 @@ INVENTORY: list[dict] = [
         "pqc_level": 2,
         "uses": [
             ("backend/app/sessions.py", "hashlib.sha256(session_id"),
+            ("backend/app/collab_sig.py", "hashlib.sha256(body)"),  # 내부 요청 서명에 넣는 본문 지문
             ("backend/app/setup_token.py", "hashlib.sha256(normalize(token)"),
             ("backend/app/setup_token.py", "secrets.compare_digest("),
             ("backend/app/images_api.py", "hashlib.sha256(data)"),
@@ -144,7 +147,7 @@ INVENTORY: list[dict] = [
             ("backend/app/files_api.py", "secrets.token_urlsafe(32)"),  # 파일 다운로드 표 (FR-167)
             ("backend/app/access_api.py", "secrets.token_urlsafe(24)"),
             ("backend/app/project_io.py", "secrets.token_urlsafe(24)"),
-            ("backend/app/collab.py", "hmac.compare_digest(given"),
+            ("backend/app/collab_sig.py", "secrets.token_hex(16)"),  # 동기화 서버 내부 요청 서명의 1회용 값 (5차 F4 · F14)
             ("backend/app/proxy_trust.py", "hmac.compare_digest(token.encode()"),  # nginx 를 거쳤다는 표 비교 (보안 점검 F38)
             ("scripts/board-ctl.sh", "secrets.token_hex(32)"),  # 그 표 — 기동마다 새로 (F38)
             ("scripts/lib/board_ctl_win.py", "secrets.token_hex(32)"),

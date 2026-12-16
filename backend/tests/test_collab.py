@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from app import collab_sig
 from app.db import connect
 from tests.conftest import ORIGIN
 from tests.helpers import add_user, doc, login, new_page, setup_with_member
@@ -24,7 +25,11 @@ def w(env):
 
 
 def internal(client, secret, method, path, **kw):
-    return client.request(method, f"/internal/collab{path}", headers={"x-collab-secret": secret}, **kw)
+    """동기화 서버처럼 서명해 부른다 (app/collab_sig.py)"""
+    body = json.dumps(kw.pop("json")).encode() if "json" in kw else b""
+    full = f"/internal/collab{path}"
+    headers = {collab_sig.HEADER: collab_sig.sign(secret, method, full, body), "content-type": "application/json"}
+    return client.request(method, full, headers=headers, content=body, **kw)
 
 
 def cookie_header(client) -> str:
@@ -35,7 +40,13 @@ def test_internal_api_requires_secret(w):
     client, _, secret, _ = w
     pid = new_page(client, "글")
     assert client.get(f"/internal/collab/{pid}/state").status_code == 403
-    assert client.get(f"/internal/collab/{pid}/state", headers={"x-collab-secret": "wrong"}).status_code == 403
+    assert client.get(f"/internal/collab/{pid}/state", headers={"x-collab-secret": secret}).status_code == 403  # 원문은 받지 않는다
+    assert client.get(f"/internal/collab/{pid}/state", headers={collab_sig.HEADER: "v1.0.00.00"}).status_code == 403
+    assert client.get(f"/internal/collab/{pid}/state",
+                      headers={collab_sig.HEADER: collab_sig.sign(secret, "GET", f"/internal/collab/{pid}/latest")}).status_code == 403
+    sig = collab_sig.sign(secret, "GET", f"/internal/collab/{pid}/state")
+    assert client.get(f"/internal/collab/{pid}/state", headers={collab_sig.HEADER: sig}).status_code == 200
+    assert client.get(f"/internal/collab/{pid}/state", headers={collab_sig.HEADER: sig}).status_code == 403  # 같은 서명 두 번
     assert internal(client, secret, "GET", f"/{pid}/state").json() == {"epoch": 0, "state": None}
 
 

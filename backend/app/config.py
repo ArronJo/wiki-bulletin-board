@@ -32,7 +32,6 @@ class Settings:
     key_dir: Path | None = None  # 키 폴더 (WIKI_KEY_DIR). load_settings 가 데이터 폴더 밖 기본값을 채운다 (03 §9-5)
     keys_file: Path | None = None  # 키 폴더를 읽은 설정 파일 (conf/keys.env). 없거나 비었으면 None
     collab_port: int = 8310  # 공동 편집 동기화 서버 (collab/server.mjs). 127.0.0.1 전용
-    collab_sock: str | None = None  # 동기화 서버의 유닉스 소켓 (WIKI_COLLAB_SOCK, macOS · Linux). 있으면 포트 대신 쓴다 (4차 F3)
     ca_file: Path | None = None  # 링크 미리보기가 외부 https 를 확인할 인증 기관(CA) 묶음 (WIKI_CA_FILE). 없으면 link_preview.configure 가 고른다
     branding: Branding = field(default_factory=Branding)  # 로그인 화면 회사 이름 · 로고 (FR-164, WIKI_BRAND_*)
     tls_cert_mode: str = "mldsa"  # 서버 인증서 모드 (WIKI_TLS_CERT_MODE) — TLS_CERT_MODES, 03 §2-8
@@ -208,7 +207,7 @@ def load_settings(env: dict[str, str] | None = None, source_root: Path = SOURCE_
         source_root=source_root, data_dir=data_dir, backup_dir=backup_dir,
         cookie_secure=cookie_secure, allowed_origins=allowed,
         key_dir=key_dir, keys_file=keys_file,
-        collab_port=collab_port, collab_sock=env.get("WIKI_COLLAB_SOCK") or None, tls_cert_mode=tls_cert_mode,
+        collab_port=collab_port, tls_cert_mode=tls_cert_mode,
         ca_file=_resolve(env.get("WIKI_CA_FILE"), None) if env.get("WIKI_CA_FILE") else None,
         branding=branding_from_env(env, ConfigError),
     )

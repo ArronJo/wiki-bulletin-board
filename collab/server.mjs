@@ -7,8 +7,7 @@
 // - FastAPI 내부 API(/internal/collab/*)는 키 폴더의 collab.key 비밀값으로 부른다. 키는 FastAPI 가 기동 때 만든다.
 // - 문서 이름은 page-<페이지 id>.
 
-import { timingSafeEqual } from "node:crypto";
-import { request as httpRequest } from "node:http";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Server } from "@hocuspocus/server";
@@ -24,11 +23,6 @@ for (const k of ["log", "warn", "error"]) {
 
 const PORT = Number(process.env.WIKI_COLLAB_PORT ?? 8310);
 const API = `http://127.0.0.1:${process.env.WIKI_API_PORT ?? 8300}`;
-// 유닉스 소켓 (macOS · Linux — scripts/board-ctl.sh 가 이 계정만 들어갈 수 있는 0700 폴더에 둔다). 있으면 포트 대신 쓴다.
-// 127.0.0.1 포트는 같은 PC 의 다른 계정이 먼저 잡을 수 있어, 그쪽으로 collab.key · 쿠키가 갈 수 있었다 (보안 점검 4차 F3 · F4).
-// Windows 는 쓰지 않는다 — nginx Windows 판이 유닉스 소켓으로 넘기지 못해 포트를 쓴다 (scripts/lib/board_ctl_win.py)
-const SOCK = process.env.WIKI_COLLAB_SOCK || null; //  이 서버가 듣는 곳
-const API_SOCK = process.env.WIKI_API_SOCK || null; // FastAPI 를 부르는 곳
 // 키 폴더 (backend/app/config.py 가 정한 곳 — 기동 스크립트가 넘긴다)
 const KEY_DIR = process.env.WIKI_KEY_DIR;
 if (!KEY_DIR) {
@@ -48,43 +42,52 @@ function collabSecret() {
   return secret;
 }
 
-// 내부 요청의 비밀값 확인 — 걸린 시간으로 값을 짐작하지 못하게 길이가 같을 때만 고정 시간 비교
-function secretOk(given) {
-  let want;
+// ---- 내부 요청 서명 (HMAC-SHA256) — 짝: backend/app/collab_sig.py. 형식을 함께 바꾼다 ----
+// collab.key 원문을 보내지 않고 요청마다 서명만 보낸다. 127.0.0.1 포트는 같은 PC 의 다른 계정이 먼저 잡을 수 있어, 원문을 보내면
+// 한 번 받아 간 키로 내부 API 를 계속 부를 수 있었다 (보안 점검 4차 F3 · F4, 5차 F4 · F14). 모든 OS 에서 같다.
+//   머리글 x-collab-sig: v1.<유닉스 초>.<1회용 값 32자 hex>.<HMAC hex>
+//   서명할 글: <방법>\n<경로?질의>\n<초>\n<1회용 값>\n<본문 SHA-256 hex>
+const SIG_SKEW_S = 60; //          서명 시각과 받은 시각의 차이 상한 (초)
+const SIG_RE = /^v1\.(\d{1,12})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
+const seenNonces = new Map(); //   1회용 값 → 지울 시각(ms). 넣은 순서 = 지울 시각 순서
+const sigBase = (method, path, ts, nonce, body) =>
+  `${method.toUpperCase()}\n${path}\n${ts}\n${nonce}\n${createHash("sha256").update(body ?? "").digest("hex")}`;
+function sign(method, path, body) {
+  const ts = Math.floor(Date.now() / 1000);
+  const nonce = randomBytes(16).toString("hex");
+  return `v1.${ts}.${nonce}.${createHmac("sha256", collabSecret()).update(sigBase(method, path, ts, nonce, body)).digest("hex")}`;
+}
+function verifySig(header, method, path, body) {
+  const m = SIG_RE.exec(typeof header === "string" ? header : "");
+  if (!m) return false;
+  const now = Date.now();
+  if (Math.abs(now / 1000 - Number(m[1])) > SIG_SKEW_S) return false;
+  let key;
   try {
-    want = Buffer.from(collabSecret());
+    key = collabSecret();
   } catch {
     return false;
   }
-  const got = Buffer.from(typeof given === "string" ? given : "");
-  return got.length === want.length && timingSafeEqual(got, want);
+  const want = createHmac("sha256", key).update(sigBase(method, path, Number(m[1]), m[2], body)).digest();
+  if (!timingSafeEqual(want, Buffer.from(m[3], "hex"))) return false;
+  for (const [n, exp] of seenNonces) {
+    if (exp > now) break;
+    seenNonces.delete(n);
+  }
+  if (seenNonces.has(m[2])) return false;
+  seenNonces.set(m[2], now + 2 * SIG_SKEW_S * 1000);
+  return true;
 }
 
 async function api(method, path, body) {
-  const headers = { "content-type": "application/json", "x-collab-secret": collabSecret() };
   const payload = body === undefined ? undefined : JSON.stringify(body);
-  if (!API_SOCK) {
-    const res = await fetch(API + path, { method, headers, body: payload });
-    const data = await res.json().catch(() => ({}));
-    return { status: res.status, data };
-  }
-  // fetch 는 유닉스 소켓을 받지 않는다 — node:http 의 socketPath 로 부른다
-  return new Promise((resolve, reject) => {
-    const req = httpRequest({ socketPath: API_SOCK, path, method, headers: { ...headers, host: "127.0.0.1" } }, (res) => {
-      const chunks = [];
-      res.on("data", (c) => chunks.push(c));
-      res.on("end", () => {
-        let data = {};
-        try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* 본문이 JSON 이 아니다 */ }
-        resolve({ status: res.statusCode, data });
-      });
-      res.on("error", reject);
-    });
-    req.on("error", reject);
-    req.setTimeout(30000, () => req.destroy(new Error("FastAPI 응답 시간 초과")));
-    if (payload !== undefined) req.write(payload);
-    req.end();
+  const res = await fetch(API + path, {
+    method,
+    headers: { "content-type": "application/json", "x-collab-sig": sign(method, path, payload ?? "") },
+    body: payload,
   });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
 }
 
 // Hocuspocus 메시지 앞머리: 문서 이름(lib0 varString = varUint 길이 + UTF-8) 다음에 종류(varUint)
@@ -650,15 +653,22 @@ async function route(request, response, url) {
   if (url.pathname === "/kick") {
     // docs: 프로젝트를 내보내거나 가져오는 동안 잠갔다 — 그 페이지 연결을 끊는다. 초안은 버리지 않고 맡긴다 (FR-127)
     // sessions: 다른 기기 로그인에 밀려 끊긴 세션 — 그 세션의 연결만 끊는다. 새로 로그인한 기기의 연결은 그대로 (FR-158)
-    const ok = request.method === "POST" && secretOk(request.headers["x-collab-secret"]);
     let docs = [];
     let sessions = [];
-    if (ok) {
-      let raw = "";
+    const chunks = [];
+    let size = 0;
+    if (request.method === "POST") {
       for await (const chunk of request) {
-        raw += chunk;
-        if (raw.length > 4_000_000) break;
+        size += chunk.length;
+        if (size > 4_000_000) break;
+        chunks.push(chunk);
       }
+    }
+    const rawBuf = Buffer.concat(chunks);
+    const ok = request.method === "POST" && size <= 4_000_000
+      && verifySig(request.headers["x-collab-sig"], "POST", url.pathname + url.search, rawBuf);
+    if (ok) {
+      const raw = rawBuf.toString("utf8");
       try {
         const body = JSON.parse(raw);
         docs = (body.docs ?? []).filter((d) => typeof d === "string" && DOC_RE.test(d));
@@ -682,7 +692,7 @@ async function route(request, response, url) {
     throw null;
   }
   if (url.pathname !== "/reset") return;
-  const ok = request.method === "POST" && secretOk(request.headers["x-collab-secret"]);
+  const ok = request.method === "POST" && verifySig(request.headers["x-collab-sig"], "POST", url.pathname + url.search, "");
   const doc = url.searchParams.get("doc") ?? "";
   if (ok && DOC_RE.test(doc)) {
     discard.add(doc);
@@ -728,11 +738,5 @@ async function recheck() {
 }
 setInterval(recheck, RECHECK_MS).unref();
 
-if (SOCK) {
-  // Hocuspocus 4.8.0 Server.listen 은 포트만 받는다 — 같은 http 서버를 소켓 경로로 직접 연다. 끝내기 신호 처리도 listen 과 같게
-  for (const sig of ["SIGINT", "SIGQUIT", "SIGTERM"]) process.on(sig, async () => { await server.destroy(); process.exit(0); });
-  await new Promise((resolve, reject) => server.httpServer.once("error", reject).listen(SOCK, resolve));
-} else {
-  await server.listen();
-}
-console.log(`[collab] ${SOCK ?? `127.0.0.1:${PORT}`} · api ${API_SOCK ?? API}`);
+await server.listen();
+console.log(`[collab] 127.0.0.1:${PORT} · api ${API}`);

@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import json
+
 import io
 
 import pytest
 from PIL import Image
 
+from app import collab_sig
 from app.db import connect
 from tests.conftest import ORIGIN
 from tests.helpers import add_user, doc, login, new_page, setup_with_member
@@ -77,8 +80,10 @@ def test_invisible_to_everyone_else(w):
         assert client.post("/api/pages", json={"title": "끼어들기", "project_id": space}).status_code == 404
         assert client.patch(f"/api/projects/{space}", json={"name": "뺏기"}).status_code == 404
         cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
-        r = client.post("/internal/collab/auth", headers={"x-collab-secret": secret},
-                        json={"page_id": pid, "cookie": cookie, "origin": ORIGIN, "host": "testserver"})
+        body = json.dumps({"page_id": pid, "cookie": cookie, "origin": ORIGIN, "host": "testserver"}).encode()
+        r = client.post("/internal/collab/auth", content=body,
+                        headers={collab_sig.HEADER: collab_sig.sign(secret, "POST", "/internal/collab/auth", body),
+                                 "content-type": "application/json"})
         assert r.status_code == 404
     # owner 의 관리 화면에서도
     assert client.get("/api/admin/users").status_code == 200

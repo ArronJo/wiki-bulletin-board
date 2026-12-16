@@ -108,7 +108,7 @@ def create_app(
             # 예전 위치(uploads 바로 아래)의 파일 · 이동 중 꺼져 남은 파일을 제자리로 옮긴다
             placed = image_store.settle(conn, settings.uploads_dir)
             log.info("image_store = %s · moved %s · missing %s", image_store.LAYOUT, placed["moved"], placed["missing"])
-            log.info("collab = %s · key %s", settings.collab_sock or f"127.0.0.1:{settings.collab_port}", settings.collab_key_path)
+            log.info("collab = 127.0.0.1:%s · key %s", settings.collab_port, settings.collab_key_path)
         finally:
             conn.close()
         conn = connect(settings.db_path)

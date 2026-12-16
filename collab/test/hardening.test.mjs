@@ -15,7 +15,8 @@ import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // 다른 파일(예: 고치기 전 사본)을 시험할 때만 COLLAB_SERVER 로 바꾼다
@@ -153,4 +154,26 @@ test("F8: 상한 안의 메시지는 1009 로 끊기지 않는다", async () => 
   const code = await wsClose(msg);
   assert.equal(code, 4205); // Hocuspocus 의 ResetConnection — 대기열 상한에 걸렸다 (1009 가 아니다)
   assert.equal(child.exitCode, null);
+});
+
+// 5차 F4 · F14 — 내부 요청은 collab.key 원문이 아니라 요청마다 서명으로 받는다 (짝: backend/app/collab_sig.py)
+function sig(method, path, body, { ts = Math.floor(Date.now() / 1000), nonce = randomBytes(16).toString("hex") } = {}) {
+  const key = readFileSync(join(keyDir, "collab.key"), "utf8").trim();
+  const base = `${method}\n${path}\n${ts}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`;
+  return `v1.${ts}.${nonce}.${createHmac("sha256", key).update(base).digest("hex")}`;
+}
+const kick = (headers, body = '{"docs":[]}') =>
+  fetch(`http://127.0.0.1:${port}/kick`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+test("5차 F14: /kick 은 서명한 요청만 받고, 같은 서명 · 오래된 서명 · 원문 키는 받지 않는다", async () => {
+  const key = readFileSync(join(keyDir, "collab.key"), "utf8").trim();
+  assert.equal((await kick({ "x-collab-secret": key })).status, 403);
+  const good = sig("POST", "/kick", '{"docs":[]}');
+  assert.equal((await kick({ "x-collab-sig": good })).status, 200);
+  assert.equal((await kick({ "x-collab-sig": good })).status, 403); // 같은 서명 두 번
+  assert.equal((await kick({ "x-collab-sig": sig("POST", "/kick", '{"docs":["page-1"]}') })).status, 403); // 본문이 다르다
+  const old = sig("POST", "/kick", '{"docs":[]}', { ts: Math.floor(Date.now() / 1000) - 600 });
+  assert.equal((await kick({ "x-collab-sig": old })).status, 403);
+  const reset = await fetch(`http://127.0.0.1:${port}/reset?doc=page-1`, { method: "POST", headers: { "x-collab-sig": sig("POST", "/reset?doc=page-1", "") } });
+  assert.equal(reset.status, 200);
 });
