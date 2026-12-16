@@ -97,8 +97,8 @@ TLS_KEY = (KEY_DIR or DATA_DIR) / "tls.key"
 # 양자내성(ML-DSA-65) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
 TLS_PQ_CERT = (KEY_DIR or DATA_DIR) / "tls-mldsa.crt"
 TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa.key"
-# 서버 인증서 모드 — mldsa(ML-DSA 만, 기본) · both(RSA + ML-DSA) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
-TLS_CERT_MODE = (ENV.get("WIKI_TLS_CERT_MODE") or "mldsa").strip().lower().replace("-", "").replace("_", "")
+# 서버 인증서 모드 — both(RSA + ML-DSA, 기본) · mldsa(ML-DSA 만) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
+TLS_CERT_MODE = (ENV.get("WIKI_TLS_CERT_MODE") or "both").strip().lower().replace("-", "").replace("_", "")
 TLS_CERTS = RUN_DIR / "tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다
 TLS_CA = RUN_DIR / "tls-ca.pem"   # 상태 확인이 믿을 인증서 묶음 (모드가 거는 인증서 전부).
 # 상태 확인은 이 스크립트를 돌리는 파이썬의 ssl 로 한다 — 그 파이썬의 OpenSSL 이 ML-DSA 를 모르면 mldsa 모드의 상태 확인이 실패한다 (Windows 에서는 미확인)
@@ -118,7 +118,7 @@ USAGE = f"""사용법: board-ctl.bat <명령>
                  서버를 백그라운드로 띄운다 (nginx · Next.js · FastAPI · 동기화)
                  dev: 개발 모드 — Next.js 를 빌드본 대신 'next dev' 로 (고친 코드가 빌드 없이 바로 반영).
                       운영에는 쓰지 않는다. 끝나면 stop 후 build.bat · start
-                 mldsa|both|rsa: 서버 인증서 모드 — 이번 기동에만 WIKI_TLS_CERT_MODE 대신 쓴다 (없으면 그 변수, 기본 mldsa).
+                 mldsa|both|rsa: 서버 인증서 모드 — 이번 기동에만 WIKI_TLS_CERT_MODE 대신 쓴다 (없으면 그 변수, 기본 both).
                       nginx 의 OpenSSL 이 ML-DSA 를 모르면(3.5 미만) both 로 띄운다. 예) start dev both
   stop           서버를 멈춘다
   restart [dev] [mldsa|both|rsa]

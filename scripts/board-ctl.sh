@@ -7,7 +7,7 @@
 #   동기화  : 127.0.0.1:${WIKI_COLLAB_PORT:-8310} (공동 편집, nginx /collab 만 접속)
 #
 # - nginx 가 없으면 기동하지 않는다 — 없으면 감사 로그의 접속 IP 를 믿을 수 없다 (docs/design/03 §2-5)
-# - 인증서가 없으면 자체 서명 인증서를 키 폴더에 만든다 — 기본 ML-DSA-65, 모드에 따라 RSA-2048 (docs/design/03 §2-6 · 2-8)
+# - 인증서가 없으면 자체 서명 인증서를 키 폴더에 만든다 — 기본 RSA-2048 + ML-DSA-65, 모드에 따라 하나만 (docs/design/03 §2-6 · 2-8)
 # - 콘솔 출력(최초 등록 토큰 포함)은 데이터 폴더 run/console.log (권한 0600) 에 쓴다.
 #   토큰을 앱 로그(logs/)에 남기지 않기 위해 logs/ 와 나눈다 (FR-79)
 # - macOS 기본 bash 3.2 에서도 돈다
@@ -74,8 +74,8 @@ TLS_KEY="$KEY_DIR/tls.key"
 # 양자내성(ML-DSA-65) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
 TLS_PQ_CERT="$KEY_DIR/tls-mldsa.crt"
 TLS_PQ_KEY="$KEY_DIR/tls-mldsa.key"
-# 서버 인증서 모드 — mldsa(ML-DSA 만, 기본) · both(RSA + ML-DSA) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
-TLS_CERT_MODE="$(printf '%s' "${WIKI_TLS_CERT_MODE:-mldsa}" | tr '[:upper:]' '[:lower:]' | tr -d '_-')"
+# 서버 인증서 모드 — both(RSA + ML-DSA, 기본) · mldsa(ML-DSA 만) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
+TLS_CERT_MODE="$(printf '%s' "${WIKI_TLS_CERT_MODE:-both}" | tr '[:upper:]' '[:lower:]' | tr -d '_-')"
 TLS_CERTS="$RUN_DIR/tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다
 TLS_CA="$RUN_DIR/tls-ca.pem"   # 상태 확인이 믿을 인증서 묶음 (모드가 거는 인증서 전부)
 TLS_DAYS=825     # Apple 기기가 서버 인증서로 받아 주는 최대 유효 기간
@@ -91,7 +91,7 @@ usage() {
                  서버를 백그라운드로 띄운다 (nginx · Next.js · FastAPI · 동기화)
                  dev: 개발 모드 — Next.js 를 빌드본 대신 'next dev' 로 (고친 코드가 빌드 없이 바로 반영).
                       운영에는 쓰지 않는다. 끝나면 stop 후 build.sh · start
-                 mldsa|both|rsa: 서버 인증서 모드 — 이번 기동에만 WIKI_TLS_CERT_MODE 대신 쓴다 (없으면 그 변수, 기본 mldsa).
+                 mldsa|both|rsa: 서버 인증서 모드 — 이번 기동에만 WIKI_TLS_CERT_MODE 대신 쓴다 (없으면 그 변수, 기본 both).
                       nginx 의 OpenSSL 이 ML-DSA 를 모르면(3.5 미만) both 로 띄운다. 예) start dev both
   stop           서버를 멈춘다
   restart [dev] [mldsa|both|rsa]

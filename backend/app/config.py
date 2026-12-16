@@ -34,7 +34,7 @@ class Settings:
     collab_port: int = 8310  # 공동 편집 동기화 서버 (collab/server.mjs). 127.0.0.1 전용
     ca_file: Path | None = None  # 링크 미리보기가 외부 https 를 확인할 인증 기관(CA) 묶음 (WIKI_CA_FILE). 없으면 link_preview.configure 가 고른다
     branding: Branding = field(default_factory=Branding)  # 로그인 화면 회사 이름 · 로고 (FR-164, WIKI_BRAND_*)
-    tls_cert_mode: str = "mldsa"  # 서버 인증서 모드 (WIKI_TLS_CERT_MODE) — TLS_CERT_MODES, 03 §2-8
+    tls_cert_mode: str = "both"  # 서버 인증서 모드 (WIKI_TLS_CERT_MODE) — TLS_CERT_MODES, 03 §2-8
     request_guard_ms: int = field(default_factory=lambda: _policy().REQUEST_GUARD_WINDOW_MS)  # 0 이면 끈다 (시험용)
 
     # 키는 모두 키 폴더 하나에 고정 이름으로 둔다 (종류 · 만드는 곳: backend/app/keygen.py).
@@ -114,8 +114,8 @@ def _ensure_outside_source(name: str, path: Path, source_root: Path) -> None:
 # 우선순위: 환경변수 WIKI_KEY_DIR > 이 파일 > 기본값 ~/.config/wiki-bulletin-board/
 KEY_VARS = ("WIKI_KEY_DIR",)
 # 서버 인증서 모드 (WIKI_TLS_CERT_MODE, 2026-12-07 요청자 지시). 기동 스크립트(board-ctl.sh · board_ctl_win.py)도 같은 값을 쓴다
-#   mldsa — ML-DSA 만 (기본, 2026-12-07 요청자 지시). ML-DSA 를 지원하지 않는 브라우저는 접속하지 못한다
-#   both  — RSA-2048 + ML-DSA-65 함께. nginx 가 브라우저가 지원하는 쪽을 준다
+#   both  — RSA-2048 + ML-DSA-65 함께 (기본, 2026-12-16 요청자 지시 — 인증서 하나만 걸지 않는다). nginx 가 브라우저가 지원하는 쪽을 준다
+#   mldsa — ML-DSA 만 (2026-12-07 ~ 12-16 의 기본). ML-DSA 를 지원하지 않는 브라우저는 접속하지 못한다
 #   rsa   — RSA 만. 기관 인증서(tls.crt)를 넣었을 때
 TLS_CERT_MODES = ("mldsa", "both", "rsa")
 # 2026-11-29 에 없앤 변수. 남아 있으면 무시하지 않고 멈춘다 — 무시하면 다른 곳에 새 키가 생긴다
@@ -196,7 +196,7 @@ def load_settings(env: dict[str, str] | None = None, source_root: Path = SOURCE_
         raise ConfigError("WIKI_TLS_PQ 는 없어졌습니다. WIKI_TLS_CERT_MODE 로 바꾸세요 — 예전 WIKI_TLS_PQ=0 은 WIKI_TLS_CERT_MODE=rsa, "
                           "1 은 WIKI_TLS_CERT_MODE=both (값: mldsa · both · rsa)")
     # ML-DSA · ml-dsa · ml_dsa 처럼 써도 mldsa 로 읽는다 (기동 스크립트도 같은 규칙으로 줄인다)
-    tls_cert_mode = env.get("WIKI_TLS_CERT_MODE", "mldsa").strip().lower().replace("-", "").replace("_", "") or "mldsa"
+    tls_cert_mode = env.get("WIKI_TLS_CERT_MODE", "both").strip().lower().replace("-", "").replace("_", "") or "both"
     if tls_cert_mode not in TLS_CERT_MODES:
         raise ConfigError(f"WIKI_TLS_CERT_MODE 값은 {' · '.join(TLS_CERT_MODES)} 중 하나여야 합니다: {env.get('WIKI_TLS_CERT_MODE')}")
     try:

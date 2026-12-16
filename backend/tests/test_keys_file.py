@@ -134,7 +134,7 @@ def test_ensure_tls_follows_cert_mode(tmp_path, monkeypatch, mode, rsa, pq):
 
 def test_tls_cert_mode_value_and_old_var(tmp_path):
     env = {"HOME": str(tmp_path), "WIKI_DATA_DIR": str(tmp_path / "d")}
-    assert load_settings(env).tls_cert_mode == "mldsa"  # 기본 (2026-12-07)
+    assert load_settings(env).tls_cert_mode == "both"  # 기본 (2026-12-16)
     for v in ("mldsa", "MLDSA", "ML-DSA", "ml_dsa"):  # 명시해도 같다
         assert load_settings({**env, "WIKI_TLS_CERT_MODE": v}).tls_cert_mode == "mldsa"
     with pytest.raises(ConfigError, match="mldsa · both · rsa"):
