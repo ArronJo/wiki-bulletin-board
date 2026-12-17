@@ -1,29 +1,49 @@
 """업무 문서 종류 판정 (타임라인 문서, 2026-12-02 요청자 지시) — 확장자가 아니라 내용으로 판정한다.
 
-| 종류 | 확장자 | 내용 판정 (검증된 구현) |
+종류는 묶음(GROUPS)으로 나눈다. 관리자가 시스템 설정에서 묶음마다 켜고 끈다 (doc_type_<묶음>, 2026-12-17 요청자 지시).
+
+| 묶음 | 확장자 | 내용 판정 (검증된 구현) |
 |---|---|---|
-| PDF | .pdf | 머리 `%PDF-` |
-| Word · Excel · PowerPoint | .docx · .xlsx · .pptx | zipfile — `[Content_Types].xml` + 본문 부품(word/document.xml 등). 매크로(vbaProject.bin · macroEnabled)는 거부 |
-| 한글 | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
-| 한글 | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
-| 이미지 | .png · .jpg · .jpeg | pillow — 열어서 PNG · JPEG 인지 |
-| 글자 | .txt · .csv · .md | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
-| 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이다 |
+| 오피스 | .pdf | 머리 `%PDF-` |
+| | .docx · .xlsx · .pptx | zipfile — `[Content_Types].xml` + 본문 부품(word/document.xml 등). 매크로(vbaProject.bin · macroEnabled)는 거부 |
+| | .odt · .ods · .odp | zipfile — `mimetype` 이 OpenDocument 종류. 매크로 폴더 `Basic/` · `Scripts/` 가 있으면 거부 |
+| | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). VBA 저장소(Macros · _VBA_PROJECT_CUR · VBA)가 있으면 거부 |
+| | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
+| | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
+| 텍스트 | .txt · .log · .sql · .md · .csv · .tsv · .json · .xml · .yaml · .yml | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
+| 이미지 | .png · .jpg · .jpeg · .gif · .bmp · .webp · .tif · .tiff | pillow — 열어서 그 형식인지 |
+| | .svg | 텍스트이고 앞부분에 `<svg` 가 있다 |
+| 일러스트 | .ai | 머리 `%PDF-` 또는 `%!PS-Adobe` (일러스트레이터 파일은 PDF · PostScript 바탕) |
+| | .eps | 머리 `%!PS-Adobe` 또는 DOS EPS 머리 `C5 D0 D3 C6` |
+| | .psd | 머리 `8BPS` |
+| 메일 | .eml | email 패키지(표준) — 머리글(From · Subject 등)이 있는 메일. 첨부마다 실행 파일 판정 |
+| | .msg | olefile — Outlook 메일 속성 스트림. 첨부마다 실행 파일 판정 |
+| 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이다 (안의 실행 파일은 attachments.check 가 본다) |
+| | .tar · .tgz · .gz | tarfile · gzip(표준) — 항목마다 이름 · 앞부분으로 실행 파일 판정. 항목 수 · 펼친 크기 상한 |
+| | .7z · .rar | 머리만 본다 (`7z BC AF 27 1C` · `Rar! 1A 07`). 안은 보지 않는다 — 표준 라이브러리로 열 수 없고 패키지는 들이지 않았다 (2026-12-17 요청자 결정) |
 
 모든 종류는 먼저 attachments.check (페이지 첨부와 같은 실행 파일 판정 — 내용 머리 · zip 안 항목)를 거친다 (2026-12-17).
+받지 않는 형식: html · js 처럼 브라우저가 실행하는 글자 파일 (svg 만 예외 — 이미지로 많이 쓴다).
 
 - 확장자와 내용이 같은 종류여야 받는다 (.pdf 인데 내용이 zip 이면 거부).
-- 압축(zip) 문서는 풀지 않고 목록만 본다. 한 파일 안의 항목 수 · 펼친 크기가 크면 거부한다 (압축 폭탄).
+- 압축 문서는 풀어 두지 않는다. 목록과 각 항목 앞부분만 본다. 항목 수 · 펼친 크기가 크면 거부한다 (압축 폭탄).
 - 내려줄 때는 언제나 '내려받기'(attachment)로만 준다 — 브라우저가 열어서 실행하지 않게.
 """
 
 from __future__ import annotations
 
+import email
+import email.policy
+import gzip
 import io
+import re
+import tarfile
 import zipfile
 
 import olefile
 from PIL import Image
+
+from zlib import error as zlib_error
 
 from . import attachments
 from .errors import ApiError
@@ -31,30 +51,79 @@ from .errors import ApiError
 ZIP_MAX_ENTRIES = 5000
 ZIP_MAX_UNPACKED = 500 * 1024 * 1024
 
-# 확장자 → (종류, mime)
-TYPES: dict[str, tuple[str, str]] = {
-    "pdf": ("pdf", "application/pdf"),
-    "docx": ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-    "xlsx": ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-    "pptx": ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-    "hwpx": ("hwpx", "application/hwp+zip"),
-    "hwp": ("hwp", "application/x-hwp"),
-    "png": ("png", "image/png"),
-    "jpg": ("jpeg", "image/jpeg"),
-    "jpeg": ("jpeg", "image/jpeg"),
-    "txt": ("text", "text/plain; charset=utf-8"),
-    "csv": ("text", "text/csv; charset=utf-8"),
-    "md": ("text", "text/markdown; charset=utf-8"),
-    "zip": ("zip", "application/zip"),
+# 묶음 → 확장자 → (종류, mime). 묶음 이름은 시스템 설정 키 doc_type_<묶음> 이 된다 (system_api.SETTINGS)
+GROUPS: dict[str, dict[str, tuple[str, str]]] = {
+    "office": {
+        "pdf": ("pdf", "application/pdf"),
+        "docx": ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "xlsx": ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "pptx": ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "doc": ("doc", "application/msword"),
+        "xls": ("xls", "application/vnd.ms-excel"),
+        "ppt": ("ppt", "application/vnd.ms-powerpoint"),
+        "odt": ("odt", "application/vnd.oasis.opendocument.text"),
+        "ods": ("ods", "application/vnd.oasis.opendocument.spreadsheet"),
+        "odp": ("odp", "application/vnd.oasis.opendocument.presentation"),
+        "hwpx": ("hwpx", "application/hwp+zip"),
+        "hwp": ("hwp", "application/x-hwp"),
+    },
+    "text": {
+        "txt": ("text", "text/plain; charset=utf-8"),
+        "log": ("text", "text/plain; charset=utf-8"),
+        "sql": ("text", "application/sql"),
+        "md": ("text", "text/markdown; charset=utf-8"),
+        "csv": ("text", "text/csv; charset=utf-8"),
+        "tsv": ("text", "text/tab-separated-values; charset=utf-8"),
+        "json": ("text", "application/json"),
+        "xml": ("text", "application/xml"),
+        "yaml": ("text", "application/yaml"),
+        "yml": ("text", "application/yaml"),
+    },
+    "image": {
+        "png": ("png", "image/png"),
+        "jpg": ("jpeg", "image/jpeg"),
+        "jpeg": ("jpeg", "image/jpeg"),
+        "gif": ("gif", "image/gif"),
+        "bmp": ("bmp", "image/bmp"),
+        "webp": ("webp", "image/webp"),
+        "tif": ("tiff", "image/tiff"),
+        "tiff": ("tiff", "image/tiff"),
+        "svg": ("svg", "image/svg+xml"),
+    },
+    "illust": {
+        "ai": ("ai", "application/postscript"),
+        "eps": ("eps", "application/postscript"),
+        "psd": ("psd", "image/vnd.adobe.photoshop"),
+    },
+    "mail": {
+        "eml": ("eml", "message/rfc822"),
+        "msg": ("msg", "application/vnd.ms-outlook"),
+    },
+    "archive": {
+        "zip": ("zip", "application/zip"),
+        "tar": ("tar", "application/x-tar"),
+        "tgz": ("gz", "application/gzip"),
+        "gz": ("gz", "application/gzip"),
+        "7z": ("7z", "application/x-7z-compressed"),
+        "rar": ("rar", "application/vnd.rar"),
+    },
 }
-ACCEPT = ",".join(f".{e}" for e in TYPES)  # 화면 파일 고르기 칸에 그대로 쓴다
+TYPES: dict[str, tuple[str, str]] = {e: v for g in GROUPS.values() for e, v in g.items()}  # 확장자 → (종류, mime)
 
+
+def accept(groups: set[str] | None = None) -> str:
+    """화면 파일 고르기 칸의 accept 값 — 켠 묶음의 확장자만 (None 이면 전부)"""
+    return ",".join(f".{e}" for g, types in GROUPS.items() if groups is None or g in groups for e in types)
+
+
+_ODF = {b"application/vnd.oasis.opendocument.text": "odt", b"application/vnd.oasis.opendocument.spreadsheet": "ods",
+        b"application/vnd.oasis.opendocument.presentation": "odp"}
 _OOXML_PART = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
 
 
 def _reject() -> ApiError:
     return ApiError(415, "UNSUPPORTED_FILE",
-                    "PDF · Word · Excel · PowerPoint · 한글 · 텍스트 · PNG · JPEG · ZIP 파일만 올릴 수 있습니다. 매크로가 든 문서는 받지 않습니다.")
+                    "받지 않는 파일 형식이거나, 확장자와 내용이 다른 파일입니다. 매크로가 든 문서는 받지 않습니다.")
 
 
 def _zip_kind(data: bytes) -> str | None:
@@ -65,7 +134,13 @@ def _zip_kind(data: bytes) -> str | None:
                 return None
             names = {i.filename for i in infos}
             if "mimetype" in names and z.getinfo("mimetype").file_size < 100:
-                if z.read("mimetype").strip() == b"application/hwp+zip":
+                mt = z.read("mimetype").strip()
+                if mt in _ODF:
+                    # OpenDocument 매크로(Basic · 스크립트)는 Basic/ · Scripts/ 아래에 든다 — 있으면 받지 않는다
+                    if any(n.lower().lstrip("/").startswith(("basic/", "scripts/")) for n in names):
+                        return None
+                    return _ODF[mt]
+                if mt == b"application/hwp+zip":
                     # 한글 매크로(JScript)는 Scripts/ 아래에 든다 — 있으면 받지 않는다 (2026-12-08 보안 점검 F17)
                     if any(n.lower().lstrip("/").startswith("scripts/") for n in names):
                         return None
@@ -127,7 +202,7 @@ def _image_kind(data: bytes) -> str | None:
             im.verify()
     except Exception:  # noqa: BLE001 — pillow 는 형식마다 다른 예외를 낸다
         return None
-    return {"PNG": "png", "JPEG": "jpeg"}.get(fmt or "")
+    return {"PNG": "png", "JPEG": "jpeg", "GIF": "gif", "BMP": "bmp", "WEBP": "webp", "TIFF": "tiff"}.get(fmt or "")
 
 
 def _is_text(data: bytes) -> bool:
@@ -142,26 +217,165 @@ def _is_text(data: bytes) -> bool:
     return False
 
 
-def detect(data: bytes, filename: str) -> tuple[str, str]:
+_OLE_BODY = {"doc": ("worddocument",), "xls": ("workbook", "book"), "ppt": ("powerpoint document",)}
+_OLE_MACRO = {"macros", "_vba_project_cur", "vba", "_vba_project"}
+
+
+def _is_ole_office(data: bytes, kind: str) -> bool:
+    """옛 오피스(doc · xls · ppt) — 본문 스트림이 있고 VBA 저장소가 없다.
+    shortcut: ppt 는 VBA 를 'PowerPoint Document' 스트림 안에 압축해 넣기도 해 이름만으로는 다 못 찾는다 — 매크로 판정이 더 필요하면 oletools 를 들인다"""
+    if len(data) < 512 or not olefile.isOleFile(data=data):
+        return False
+    try:
+        with olefile.OleFileIO(io.BytesIO(data)) as ole:
+            entries = [[p.lower() for p in e] for e in ole.listdir(streams=True, storages=True)]
+    except OSError:
+        return False
+    if any(_OLE_MACRO & set(e) for e in entries):
+        return False
+    return any(len(e) == 1 and e[0] in _OLE_BODY[kind] for e in entries)
+
+
+def _is_svg(data: bytes) -> bool:
+    if not _is_text(data):
+        return False
+    head = data[:65536].decode("utf-8-sig", "replace").lstrip().lower()
+    return head.startswith(("<?xml", "<svg", "<!--", "<!doctype svg")) and re.search(r"<svg[\s>]", head) is not None
+
+
+def _is_ps(data: bytes) -> bool:
+    return data.startswith(b"%!PS-Adobe")
+
+
+_MAIL_HEADER = re.compile(rb"^[!-9;-~]+:", re.M)
+
+
+def _is_eml(data: bytes) -> bool:
+    """머리글이 있는 메일이고, 첨부마다 실행 파일이 아니다 (attachments.check)"""
+    if not _MAIL_HEADER.match(data.lstrip()[:200]):
+        return False
+    try:
+        msg = email.message_from_bytes(data, policy=email.policy.default)
+        if not (msg["From"] or msg["Subject"]):
+            return False
+        parts = [p for p in msg.walk() if not p.is_multipart()]
+    except (ValueError, IndexError, TypeError, LookupError):  # 머리글 값이 망가진 메일 — email 패키지가 읽다 멈춘다
+        return False
+    for part in parts:
+        name = part.get_filename()
+        if name or part.get_content_disposition() == "attachment":
+            payload = part.get_payload(decode=True) or b""
+            attachments.check(payload, name or "")
+    return True
+
+
+def _is_msg(data: bytes) -> bool:
+    """Outlook 메일(OLE) — 속성 스트림이 있고, 첨부마다 실행 파일이 아니다 (attachments.check)"""
+    if len(data) < 512 or not olefile.isOleFile(data=data):
+        return False
+    try:
+        with olefile.OleFileIO(io.BytesIO(data)) as ole:
+            if not ole.exists("__properties_version1.0"):
+                return False
+            for e in ole.listdir(streams=False, storages=True):
+                if len(e) != 1 or not e[0].lower().startswith("__attach_version1.0_"):
+                    continue
+                name = ""
+                for tag in ("__substg1.0_3707001F", "__substg1.0_3704001F"):  # 긴 · 짧은 파일 이름 (UTF-16LE)
+                    if ole.exists(f"{e[0]}/{tag}"):
+                        name = ole.openstream(f"{e[0]}/{tag}").read(1024).decode("utf-16-le", "replace").rstrip("\x00")
+                        break
+                body = ole.openstream(f"{e[0]}/__substg1.0_37010102").read() if ole.exists(f"{e[0]}/__substg1.0_37010102") else b""
+                attachments.check(body, name)
+            return True
+    except OSError:
+        return False
+
+
+def _check_tar(data: bytes, mode: str) -> bool:
+    """tar(.gz) — 항목 수 · 펼친 크기 상한 안이고, 항목마다 이름 · 앞부분이 실행 파일이 아니다"""
+    total = count = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode=mode) as tf:
+            for m in tf:
+                count += 1
+                total += m.size
+                if count > ZIP_MAX_ENTRIES or total > ZIP_MAX_UNPACKED:
+                    return False
+                if not m.isfile():
+                    continue
+                fh = tf.extractfile(m)
+                attachments.check(fh.read(4) if fh else b"", m.name)
+    except (tarfile.TarError, OSError, EOFError, zlib_error):
+        return False
+    return count > 0
+
+
+def _is_gz(data: bytes, filename: str) -> bool:
+    """.tgz · .tar.gz 는 tar 로 보고, 그 밖의 .gz 는 압축을 풀어 앞부분만 본다"""
+    if not data.startswith(b"\x1f\x8b"):
+        return False
+    lower = filename.lower()
+    if lower.endswith((".tgz", ".tar.gz")):
+        return _check_tar(data, "r:gz")
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+            head = g.read(4)
+    except (OSError, EOFError, zlib_error):
+        return False
+    attachments.check(head, filename[: -len(".gz")] if lower.endswith(".gz") else filename)
+    return True
+
+
+def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[str, str]:
     """(확장자, mime). 받지 않는 종류 · 확장자와 내용이 다르면 415."""
     # 모든 종류에 먼저 실행 파일 판정 — 확장자를 바꾼 실행 파일 · 스크립트(#! 로 시작하는 .txt), zip 바탕 문서(docx 등) 안의 실행 파일 (2026-12-17)
     attachments.check(data, filename)
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in TYPES:
+    allowed = TYPES if groups is None else {e: v for g in groups for e, v in GROUPS.get(g, {}).items()}
+    if ext not in allowed:
         raise _reject()
-    want, mime = TYPES[ext]
+    want, mime = allowed[ext]
     if want == "pdf":
         ok = data.startswith(b"%PDF-")
-    elif want in ("docx", "xlsx", "pptx", "hwpx"):
+    elif want in ("docx", "xlsx", "pptx", "hwpx", "odt", "ods", "odp"):
         ok = _zip_kind(data) == want
+    elif want in _OLE_BODY:
+        ok = _is_ole_office(data, want)
     elif want == "hwp":
         ok = _is_hwp(data)
-    elif want in ("png", "jpeg"):
+    elif want in ("png", "jpeg", "gif", "bmp", "webp", "tiff"):
         ok = _image_kind(data) == want
+    elif want == "svg":
+        ok = _is_svg(data)
+    elif want == "ai":
+        ok = data.startswith(b"%PDF-") or _is_ps(data)
+    elif want == "eps":
+        ok = _is_ps(data) or data.startswith(b"\xc5\xd0\xd3\xc6")
+    elif want == "psd":
+        ok = data.startswith(b"8BPS")
+    elif want == "eml":
+        ok = _is_eml(data)
+    elif want == "msg":
+        ok = _is_msg(data)
     elif want == "zip":
         ok = _is_zip(data)
+    elif want == "tar":
+        ok = _check_tar(data, "r:")
+    elif want == "gz":
+        ok = _is_gz(data, filename)
+    elif want == "7z":
+        ok = data.startswith(b"7z\xbc\xaf\x27\x1c")
+    elif want == "rar":
+        ok = data.startswith(b"Rar!\x1a\x07")
     else:
         ok = _is_text(data)
     if not ok:
         raise _reject()
     return ext, mime
+
+
+def enabled_groups(conn) -> set[str]:
+    """시스템 설정에서 켠 묶음 (doc_type_<묶음>, 기본 모두 켬)"""
+    from .system_api import get_setting  # 순환 import 를 피한다
+    return {g for g in GROUPS if get_setting(conn, f"doc_type_{g}") == "on"}

@@ -328,7 +328,7 @@ def list_items(project_id: int, timeline_id: int, user: CurrentUser = Depends(cu
     return {"id": t["id"], "name": t["name"], "parents": parents, "children": children, "can_edit_timeline": _owner_ok(conn, user, p, t["created_by"]),
             "today": at.astimezone(KST).date().isoformat(), "can_create": _can_create(user, p),
             "statuses": list(STATUSES), "max_items": TIMELINE_ITEMS_MAX, "body_max": TIMELINE_BODY_MAX_CHARS,
-            "files_max": TIMELINE_FILES_PER_ITEM, "file_max_bytes": UPLOAD_MAX_BYTES, "file_accept": doc_types.ACCEPT,
+            "files_max": TIMELINE_FILES_PER_ITEM, "file_max_bytes": UPLOAD_MAX_BYTES, "file_accept": doc_types.accept(doc_types.enabled_groups(conn)),
             "items": [_out(conn, user, p, r, names, files.get(r["id"], [])) for r in rows]}
 
 
@@ -422,7 +422,7 @@ async def upload_file(project_id: int, timeline_id: int, item_id: int, request: 
     data = bytes(buf)
     if not data:
         raise ApiError(400, "INVALID_INPUT", "빈 파일은 올릴 수 없습니다.")
-    ext, mime = doc_types.detect(data, filename)
+    ext, mime = doc_types.detect(data, filename, doc_types.enabled_groups(conn))  # 관리자가 끈 묶음은 받지 않는다
     name = f"{secrets.token_urlsafe(24)}.{ext}"
     uploads = request.app.state.settings.uploads_dir
     upload_quota.check(conn, uploads, user.id, len(data))  # 사람별 용량 · 남은 디스크 (보안 점검 2차 F6)

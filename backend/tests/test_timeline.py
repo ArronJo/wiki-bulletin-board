@@ -398,3 +398,19 @@ def test_files_accept_zip(w):
     f = next(x for x in client.get(URL).json()["items"][0]["files"] if x["name"] == "자료.zip")
     got = client.get(f"{URL}/items/{iid}/files/{f['id']}")
     assert got.status_code == 200 and got.content == data and got.headers["content-disposition"].startswith("attachment")
+
+
+def test_doc_type_groups_can_be_turned_off(w):
+    """관리자가 형식 묶음을 끄면 그 형식은 고르기 칸에서 빠지고 서버도 받지 않는다 (2026-12-17). 다시 켜면 받는다"""
+    client, _, _ = w
+    iid = client.post(f"{URL}/items", json=item()).json()["id"]
+    eml = b"From: a@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
+    assert ".eml" in client.get(URL).json()["file_accept"].split(",")
+    assert client.put("/api/admin/settings/doc_type_mail", json={"value": "off"}).status_code == 200
+    accept = client.get(URL).json()["file_accept"].split(",")
+    assert ".eml" not in accept and ".msg" not in accept and ".pdf" in accept
+    r = up(client, iid, "회의.eml", eml)
+    assert r.status_code == 415 and r.json()["code"] == "UNSUPPORTED_FILE"
+    assert up(client, iid, "메모.txt", b"hello").status_code == 200  # 다른 묶음은 그대로
+    client.put("/api/admin/settings/doc_type_mail", json={"value": "on"})
+    assert up(client, iid, "회의.eml", eml).status_code == 200

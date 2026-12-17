@@ -401,7 +401,7 @@
       "pick": "문서 고르기",
       "picked": "올릴 문서 {n}개",
       "remove": "빼기",
-      "hint": "PDF · Word · Excel · PowerPoint · 한글(hwp · hwpx) · 텍스트 · PNG · JPEG · ZIP, 한 개 {max}MB, 일정 하나에 {count}개까지",
+      "hint": "오피스 · 텍스트 · 이미지 · 일러스트 · 메일 · 압축 파일 (관리자가 켠 형식), 한 개 {max}MB, 일정 하나에 {count}개까지",
       "none": "붙인 문서가 없습니다.",
       "download": "{name} 내려받기",
       "delete": "{name} 지우기",

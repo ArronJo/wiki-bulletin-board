@@ -18,7 +18,10 @@ import { formatBytes } from "@/lib/files";
 // 구글 지도 키는 비밀값 — 서버가 값을 돌려주지 않고 '설정됨 · 끝 4자리' 만 준다 (backend/app/system_api.py)
 
 type OnOff = "on" | "off";
-type SettingKey = "link_preview" | "map_geocode" | "external_image" | "signup_request" | "ip_block" | "geo_block" | "password_breach_check" | "password_breach_login";
+// 타임라인 문서 형식 묶음 (2026-12-17) — 묶음 · 확장자는 서버(backend/app/doc_types.py GROUPS)가 doc_type_groups 로 준다
+const DOC_GROUPS = ["office", "text", "image", "illust", "mail", "archive"] as const;
+type DocTypeKey = `doc_type_${(typeof DOC_GROUPS)[number]}`;
+type SettingKey = "link_preview" | "map_geocode" | "external_image" | "signup_request" | "ip_block" | "geo_block" | "password_breach_check" | "password_breach_login" | DocTypeKey;
 type BackupKey = "backup_interval_hours" | "backup_retention_days" | "backup_auto_prune" | "backup_subdir";
 type Settings = Record<SettingKey, OnOff> & {
   trash_retention_days: string;
@@ -32,6 +35,7 @@ type Settings = Record<SettingKey, OnOff> & {
   updated_at?: Partial<Record<SettingKey | "trash_retention_days" | "upload_quota_gb" | PolicyKey | BackupKey, string | null>>;
   defaults?: Partial<Record<SettingKey, OnOff>> & Partial<Record<"trash_retention_days" | "upload_quota_gb" | PolicyKey | BackupKey, string>>;
   account_policy?: AccountPolicy;
+  doc_type_groups?: Record<string, string[]>;
 } & Partial<Record<PolicyKey, string>>;
 // 계정 보안 정책 (2026-12-03) — 시스템 설정 값. 범위 · 지금 적용 중인 일 수는 서버(backend/app/account_policy.py)가 준다
 type PolicyKey = "password_remind_days" | "inactive_days" | "dormant_lock_days";
@@ -42,7 +46,7 @@ type MapsKey = { set: boolean; hint: string | null; updated_at: string | null };
 const MENU = [
   { group: "external", items: ["linkPreview", "externalImage", "mapsKey"] },
   { group: "access", items: ["signup", "ipBlock", "breach", "accountPolicy"] },
-  { group: "data", items: ["retention", "uploadQuota", "backup", "keys"] },
+  { group: "data", items: ["retention", "uploadQuota", "docTypes", "backup", "keys"] },
 ] as const;
 type MenuId = (typeof MENU)[number]["items"][number];
 const MENU_IDS: readonly MenuId[] = MENU.flatMap((g) => g.items);
@@ -197,6 +201,33 @@ export default function SystemSettings() {
       )}
       {s && tab === "retention" && <RetentionSection s={s} canEdit={isPrimary} onSaved={setS} />}
       {s?.upload_quota_range && tab === "uploadQuota" && <UploadQuotaSection s={s} canEdit={isPrimary} onSaved={setS} />}
+      {s?.doc_type_groups && tab === "docTypes" && (
+        <section className="rounded-lg border border-slate-200">
+          <div className="p-5">
+            <h2 className="font-semibold text-slate-900">{t("docTypes.title")}</h2>
+            <p className="mt-1 text-sm text-slate-600">{t("docTypes.desc")}</p>
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-slate-500">
+              <li>{t("docTypes.note1")}</li>
+              <li>{t("docTypes.note2")}</li>
+            </ul>
+          </div>
+          {DOC_GROUPS.map((g) => {
+            const key: DocTypeKey = `doc_type_${g}`;
+            return (
+              <div key={g} className="border-t border-slate-200 px-5 py-4">
+                <div className="flex items-start gap-4">
+                  <div className="min-w-0 flex-1">
+                    <h3 id={`dt-${g}`} className="text-sm font-semibold text-slate-900">{t(`docTypes.group.${g}`)}</h3>
+                    <p className="mt-1 text-xs text-slate-500">{(s.doc_type_groups?.[g] ?? []).map((e) => `.${e}`).join(" · ")}</p>
+                  </div>
+                  <Switch on={s[key] === "on"} labelledBy={`dt-${g}`} disabled={busy} onChange={() => toggle(key, s[key] !== "on")} />
+                </div>
+                <StatusLine label={t(`docTypes.group.${g}`)} on={s[key] === "on"} at={s.updated_at?.[key]} def={s.defaults?.[key]} />
+              </div>
+            );
+          })}
+        </section>
+      )}
       {s?.backup && tab === "backup" && <BackupSection s={s} canEdit={isPrimary} onSaved={setS} />}
       {s && tab === "breach" && (
         // 유출된 비밀번호 체크 (2026-12-03, HIBP 조회) — 기본 꺼짐, primary-owner 만 바꾼다 (서버 system_api.PRIMARY_OWNER_ONLY)

@@ -31,10 +31,12 @@ def test_setting_default_off_admin_only_and_audited(env):
     got.pop("account_policy")  # 계정 보안 정책 — tests/test_password_reminder.py
     got.pop("backup")  # DB 백업 고르기 칸 · 범위 — tests/test_jobs.py
     got.pop("upload_quota_range")  # 사람별 업로드 용량 범위 — tests/test_images.py
+    got.pop("doc_type_groups")  # 타임라인 문서 형식 묶음 — tests/test_doc_types.py
     policy = {"password_remind_days": "90", "inactive_days": "30", "dormant_lock_days": "90",
               "password_breach_check": "off", "password_breach_login": "off",  # tests/test_password_breach.py
               "backup_interval_hours": "24", "backup_retention_days": "15", "backup_auto_prune": "on", "backup_subdir": "",  # tests/test_jobs.py
-              "upload_quota_gb": "2"}  # tests/test_images.py
+              "upload_quota_gb": "2",  # tests/test_images.py
+              **{f"doc_type_{g}": "on" for g in ("office", "text", "image", "illust", "mail", "archive")}}  # tests/test_timeline.py
     assert got == {
         "link_preview": "off", "map_geocode": "off", "external_image": "off", "signup_request": "off", "ip_block": "off", "geo_block": "off", "trash_retention_days": "30",
         **policy,

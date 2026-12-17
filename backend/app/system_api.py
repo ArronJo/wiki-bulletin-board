@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
-from . import account_policy, audit, backup_policy, dormant, link_preview, map_geocode, upload_quota
+from . import account_policy, audit, backup_policy, doc_types, dormant, link_preview, map_geocode, upload_quota
 from .access import can_edit
 from .auth_api import confirm_password, open_for_user
 from .content import _map_query
@@ -88,6 +88,8 @@ SETTINGS: dict[str, tuple[str, set[str]]] = {  # 키 → (기본값, 허용 값)
     **backup_policy.SETTINGS,
     # 한 사람이 올린 파일 합계 상한 (GB, 2026-12-10 보안 점검 2차 F6). 읽는 곳은 upload_quota.py
     upload_quota.KEY: (str(UPLOAD_QUOTA_DEFAULT_GB), {str(n) for n in range(UPLOAD_QUOTA_RANGE_GB[0], UPLOAD_QUOTA_RANGE_GB[1] + 1)}),
+    # 타임라인 문서로 받는 형식 묶음 (2026-12-17 요청자 지시). 묶음 · 형식은 doc_types.GROUPS, 읽는 곳은 doc_types.enabled_groups
+    **{f"doc_type_{g}": ("on", {"on", "off"}) for g in doc_types.GROUPS},
 }
 PRIMARY_OWNER_ONLY = {"signup_request", "ip_block", "geo_block", "password_breach_check", "password_breach_login", "trash_retention_days", upload_quota.KEY, *account_policy.KEYS, *backup_policy.SETTINGS}
 IP_BLOCK_KEYS = {"ip_block": "on", "geo_block": "geo"}  # 설정 키 → ip_block.State 의 칸  # owner 는 볼 수만 있다
@@ -115,6 +117,7 @@ def _settings(conn: sqlite3.Connection) -> dict:
     out["backup"] = {"interval_choices": list(BACKUP_INTERVAL_CHOICES_HOURS),
                      "retention_range": [BACKUP_RETENTION_MIN_DAYS, BACKUP_RETENTION_MAX_DAYS]}
     out["upload_quota_range"] = list(UPLOAD_QUOTA_RANGE_GB)  # 화면 입력 범위 (원본은 policy.py)
+    out["doc_type_groups"] = {g: list(types) for g, types in doc_types.GROUPS.items()}  # 타임라인 문서 형식 묶음 → 확장자 (화면 안내)
     return out
 
 

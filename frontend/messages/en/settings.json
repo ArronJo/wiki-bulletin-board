@@ -240,6 +240,20 @@
       "howToChange": "To change it, edit <code>WIKI_KEY_DIR</code> in <code>conf/keys.env</code> on the server, move the key files to that folder, then restart the server. The server refuses folders inside the data or backup folder.",
       "backupNote": "Keys aren't included in regular backups. Keep them separately with <code>scripts/keys.sh export</code>.",
       "missingOptional": "missing"
+    },
+    "docTypes": {
+      "title": "Timeline document types",
+      "desc": "Turn each group of document types that can be attached to timeline items on or off. Groups that are off are left out of the file picker, and the server refuses them.",
+      "note1": "Each type's content is checked. Files whose content does not match the extension, or that contain macros or executables, are refused even when the group is on. For 7z and rar only the file header is checked.",
+      "note2": "Documents already uploaded stay and can still be downloaded when a group is turned off. Space import accepts them regardless of this setting.",
+      "group": {
+        "office": "Office",
+        "text": "Text",
+        "image": "Images",
+        "illust": "Illustration",
+        "mail": "Mail",
+        "archive": "Archives"
+      }
     }
   },
   "ipBlock": {

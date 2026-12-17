@@ -401,7 +401,7 @@
       "pick": "Choose documents",
       "picked": "{n} documents to upload",
       "remove": "Remove",
-      "hint": "PDF, Word, Excel, PowerPoint, Hangul (hwp, hwpx), text, PNG, JPEG, ZIP — up to {max} MB each, {count} per item",
+      "hint": "Office, text, image, illustration, mail and archive files (types enabled by an administrator) — up to {max} MB each, {count} per item",
       "none": "No documents attached.",
       "download": "Download {name}",
       "delete": "Delete {name}",
