@@ -335,7 +335,7 @@ CALL_PATTERNS: list[str] = [
     r"openssl req ",
     r"rsa\.generate_private_key\(",
     r"mlkem\.\w+",
-    r"\bmldsa\.MLDSA\w+",  # 파일 이름(tls-mldsa.crt)은 걸리지 않게 클래스 이름까지 본다
+    r"\bmldsa\.MLDSA\w+",  # 파일 이름(tls-mldsa-65.crt)은 걸리지 않게 클래스 이름까지 본다
     r"\.decapsulate\(",
     r"\bHKDF\(",
     r"\bAESGCM\(",

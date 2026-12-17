@@ -81,7 +81,7 @@ TLS = ENV.get("WIKI_TLS", "1") == "1"
 
 
 def _key_dir() -> Path | None:
-    """키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR). 인증서도 여기 tls.crt · tls.key · tls-mldsa.crt · tls-mldsa.key"""
+    """키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR). 인증서도 여기 tls.crt · tls.key · tls-mldsa-65.crt · tls-mldsa-65.key"""
     sys.path.insert(0, str(ROOT / "backend"))
     try:
         from app.config import load_settings
@@ -95,8 +95,8 @@ KEY_DIR = _key_dir()
 TLS_CERT = (KEY_DIR or DATA_DIR) / "tls.crt"
 TLS_KEY = (KEY_DIR or DATA_DIR) / "tls.key"
 # 양자내성(ML-DSA-65) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
-TLS_PQ_CERT = (KEY_DIR or DATA_DIR) / "tls-mldsa.crt"
-TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa.key"
+TLS_PQ_CERT = (KEY_DIR or DATA_DIR) / "tls-mldsa-65.crt"
+TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa-65.key"
 # 서버 인증서 모드 — both(RSA + ML-DSA, 기본) · mldsa(ML-DSA 만) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
 TLS_CERT_MODE = (ENV.get("WIKI_TLS_CERT_MODE") or "both").strip().lower().replace("-", "").replace("_", "")
 TLS_CERTS = RUN_DIR / "tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다

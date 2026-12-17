@@ -12,7 +12,7 @@ CBOM(backend/app/crypto_inventory.py)도 키 생성 위치로 이 파일만 가�
 | `secret-store.key` | DB 비밀값 키 | 대칭 암호키 — AES-256-GCM | 256비트, 16진수 64자 | 지도 API 키 등 DB 안 비밀값 · 업로드 파일 암호화 키를 여기서 뽑는다 (secret_store.py · file_store.py) |
 | `collab.key` | 동기화 서버 비밀값 | 공유 비밀 (API 인증용 토큰) | 256비트, URL-safe base64 43자 | FastAPI ↔ 동기화 서버 내부 API (collab.py · collab/server.mjs) |
 | `tls.crt` · `tls.key` | TLS 인증서 · 키 (RSA) | 비대칭 키쌍 — RSA-2048 + 자체 서명 X.509 (SHA-256) | PEM, 825일 | nginx HTTPS (scripts/board-ctl.sh · scripts/lib/board_ctl_win.py) |
-| `tls-mldsa.crt` · `tls-mldsa.key` | TLS 인증서 · 키 (양자내성) | 비대칭 키쌍 — ML-DSA-65 + 자체 서명 X.509 | PEM, 825일 | 위와 같다. nginx 가 두 인증서를 함께 걸고 ML-DSA 를 지원하는 브라우저에는 이것을, 아니면 RSA 를 내준다 (2026-12-07 요청자 지시, docs/design/03 §2-8) |
+| `tls-mldsa-65.crt` · `tls-mldsa-65.key` | TLS 인증서 · 키 (양자내성) | 비대칭 키쌍 — ML-DSA-65 + 자체 서명 X.509 | PEM, 825일 | 위와 같다. nginx 가 두 인증서를 함께 걸고 ML-DSA 를 지원하는 브라우저에는 이것을, 아니면 RSA 를 내준다 (2026-12-07 요청자 지시, docs/design/03 §2-8) |
 
 앞의 셋은 백업에 들어가지 않고 잃으면 되살릴 수 없다 — scripts/keys.sh 로 따로 보관한다.
 뒤의 것들은 없으면 다시 만들어도 된다 (동기화 서버는 재기동, 인증서는 브라우저가 새로 신뢰해야 한다).
@@ -106,7 +106,7 @@ def tls_self_signed(cert: Path, key: Path, days: int, san: list[str], algo: str 
 
 # ---------- 명령 (scripts/keys.sh · keys.bat 의 create, 기동 스크립트의 keydir · ensure-tls 가 부른다) ----------
 
-TLS_PQ_CERT, TLS_PQ_KEY = "tls-mldsa.crt", "tls-mldsa.key"  # config.py tls_pq_*_path 와 같은 이름
+TLS_PQ_CERT, TLS_PQ_KEY = "tls-mldsa-65.crt", "tls-mldsa-65.key"  # config.py tls_pq_*_path 와 같은 이름
 TLS_DAYS = 825  # Apple 기기가 서버 인증서로 받아 주는 최대 유효 기간 (board-ctl 과 같은 값)
 KINDS = ("audit", "pepper", "secret", "collab", "tls")
 LABEL = {"audit": "감사 로그 키", "pepper": "비밀번호 페퍼", "secret": "DB 비밀값 키",
@@ -247,6 +247,13 @@ def ensure_tls(days: int, san: list[str]) -> int:
             return 1
     for algo, cert, key in pairs:
         if cert.is_file() and key.is_file():
+            continue
+        # 옛 이름(2026-12-17 전, tls-mldsa.*) — 이름에 매개변수 집합(-65)을 붙였다. 다시 만들지 않고 옮긴다 (신뢰 등록한 PC 가 그대로 쓰게)
+        old_pq_cert, old_pq_key = cert.with_name("tls-mldsa.crt"), key.with_name("tls-mldsa.key")
+        if algo == "mldsa65" and old_pq_cert.is_file() and old_pq_key.is_file() and not (cert.exists() or key.exists()):
+            old_pq_key.rename(key)
+            old_pq_cert.rename(cert)
+            print(f"인증서 이름을 바꿨습니다: {old_pq_cert.name} → {cert.name}")
             continue
         old_cert, old_key = s.data_dir / "tls" / "wiki.crt", s.data_dir / "tls" / "wiki.key"
         if algo == "rsa" and old_cert.is_file() and old_key.is_file():

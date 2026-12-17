@@ -92,7 +92,7 @@ def test_ensure_tls_creates_when_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("WIKI_KEY_DIR", str(tmp_path / "vault"))
     assert keygen.ensure_tls(825, ["DNS:localhost", "IP:127.0.0.1"]) == 0
     assert (tmp_path / "vault" / "tls.crt").is_file() and (tmp_path / "vault" / "tls.key").is_file()
-    assert (tmp_path / "vault" / "tls-mldsa.crt").is_file() and (tmp_path / "vault" / "tls-mldsa.key").is_file()
+    assert (tmp_path / "vault" / "tls-mldsa-65.crt").is_file() and (tmp_path / "vault" / "tls-mldsa-65.key").is_file()
 
 
 def test_ensure_tls_adds_mldsa_pair_to_existing_rsa(tmp_path, monkeypatch):
@@ -105,7 +105,7 @@ def test_ensure_tls_adds_mldsa_pair_to_existing_rsa(tmp_path, monkeypatch):
     before = (v / "tls.crt").read_bytes()
     assert keygen.ensure_tls(825, ["DNS:localhost"]) == 0
     assert (v / "tls.crt").read_bytes() == before
-    assert (v / "tls-mldsa.crt").is_file() and (v / "tls-mldsa.key").is_file()
+    assert (v / "tls-mldsa-65.crt").is_file() and (v / "tls-mldsa-65.key").is_file()
 
 
 def test_ensure_tls_refuses_half_mldsa_pair(tmp_path, monkeypatch, capsys):
@@ -114,7 +114,7 @@ def test_ensure_tls_refuses_half_mldsa_pair(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("WIKI_KEY_DIR", str(tmp_path / "vault"))
     v = tmp_path / "vault"
     v.mkdir()
-    (v / "tls-mldsa.crt").write_text("x")
+    (v / "tls-mldsa-65.crt").write_text("x")
     assert keygen.ensure_tls(825, ["DNS:localhost"]) == 1
     assert "하나만 있습니다" in capsys.readouterr().err
     assert not (v / "tls.crt").exists()  # 멈출 때는 아무것도 만들지 않는다
@@ -129,7 +129,7 @@ def test_ensure_tls_follows_cert_mode(tmp_path, monkeypatch, mode, rsa, pq):
     monkeypatch.setenv("WIKI_TLS_CERT_MODE", mode)
     assert keygen.ensure_tls(825, ["DNS:localhost"]) == 0
     assert (tmp_path / "vault" / "tls.crt").exists() is rsa
-    assert (tmp_path / "vault" / "tls-mldsa.crt").exists() is pq
+    assert (tmp_path / "vault" / "tls-mldsa-65.crt").exists() is pq
 
 
 def test_tls_cert_mode_value_and_old_var(tmp_path):
@@ -141,3 +141,16 @@ def test_tls_cert_mode_value_and_old_var(tmp_path):
         load_settings({**env, "WIKI_TLS_CERT_MODE": "ecdsa"})
     with pytest.raises(ConfigError, match="WIKI_TLS_CERT_MODE=rsa"):  # 없앤 변수는 조용히 무시하지 않는다
         load_settings({**env, "WIKI_TLS_PQ": "0"})
+
+
+def test_ensure_tls_renames_old_mldsa_pair(tmp_path, monkeypatch):
+    """옛 이름 tls-mldsa.* (2026-12-17 전) — 다시 만들지 않고 tls-mldsa-65.* 로 옮긴다 (신뢰 등록한 PC 가 그대로 쓰게)"""
+    monkeypatch.setenv("WIKI_TLS_CERT_MODE", "mldsa")
+    monkeypatch.setenv("WIKI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WIKI_KEY_DIR", str(tmp_path / "vault"))
+    v = tmp_path / "vault"
+    keygen.tls_self_signed(v / "tls-mldsa.crt", v / "tls-mldsa.key", 825, ["DNS:localhost"], "mldsa65")
+    before = (v / "tls-mldsa.crt").read_bytes()
+    assert keygen.ensure_tls(825, ["DNS:localhost"]) == 0
+    assert (v / "tls-mldsa-65.crt").read_bytes() == before and (v / "tls-mldsa-65.key").is_file()
+    assert not (v / "tls-mldsa.crt").exists() and not (v / "tls-mldsa.key").exists()

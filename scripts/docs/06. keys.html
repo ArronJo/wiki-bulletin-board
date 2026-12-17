@@ -58,8 +58,8 @@
   secret-store.key       DB 비밀값        AES-256-GCM 256비트   ┘
   collab.key             동기화 서버      공유 비밀 256비트     ┐
   tls.crt · tls.key      HTTPS            RSA-2048 자체 서명    ├ 없으면 다시 만든다
-  tls-mldsa.crt · .key   HTTPS (양자내성) ML-DSA-65 자체 서명   ┘</pre>
-  <p><code>~</code> 는 홈 폴더 (Windows <code>C:\Users\&lt;이름&gt;</code>). 키 폴더를 소스 · 데이터 · 백업 폴더 안에 두면 기동이 멈춘다. 기관 인증서를 쓰려면 <code>tls.crt</code> · <code>tls.key</code> 를 바꿔 넣고 <code>WIKI_TLS_CERT_MODE=rsa</code> 으로 기동한다 (양자내성 자체 서명 인증서 <code>tls-mldsa.*</code> 를 걸지 않는다).</p>
+  tls-mldsa-65.crt · .key   HTTPS (양자내성) ML-DSA-65 자체 서명   ┘</pre>
+  <p><code>~</code> 는 홈 폴더 (Windows <code>C:\Users\&lt;이름&gt;</code>). 키 폴더를 소스 · 데이터 · 백업 폴더 안에 두면 기동이 멈춘다. 기관 인증서를 쓰려면 <code>tls.crt</code> · <code>tls.key</code> 를 바꿔 넣고 <code>WIKI_TLS_CERT_MODE=rsa</code> 으로 기동한다 (양자내성 자체 서명 인증서 <code>tls-mldsa-65.*</code> 를 걸지 않는다).</p>
 </section>
 
 <section class="s" id="s4">

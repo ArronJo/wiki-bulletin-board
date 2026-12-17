@@ -46,8 +46,8 @@ def test_create_all_then_skip(where, capsys):
     assert cert.subject.rfc4514_string() == "CN=wiki"
     assert "localhost" in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
     # 양자내성 쌍도 함께 만든다 (2026-12-07) — 이름표 · SAN 은 RSA 쌍과 같다
-    pq_cert = x509.load_pem_x509_certificate((out / "tls-mldsa.crt").read_bytes())
-    assert isinstance(load_pem_private_key((out / "tls-mldsa.key").read_bytes(), None), mldsa.MLDSA65PrivateKey)
+    pq_cert = x509.load_pem_x509_certificate((out / "tls-mldsa-65.crt").read_bytes())
+    assert isinstance(load_pem_private_key((out / "tls-mldsa-65.key").read_bytes(), None), mldsa.MLDSA65PrivateKey)
     assert pq_cert.signature_algorithm_oid.dotted_string == "2.16.840.1.101.3.4.3.18"  # id-ml-dsa-65 (FIPS 204)
     assert pq_cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value == \
         cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value

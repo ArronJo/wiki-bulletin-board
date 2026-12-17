@@ -77,11 +77,11 @@ class Settings:
     @property
     def tls_pq_cert_path(self) -> Path:
         """양자내성(ML-DSA-65) 자체 서명 인증서. nginx 가 RSA 인증서와 함께 걸고 브라우저에 맞는 것을 내준다 (03 §2-8)"""
-        return self.key_folder / "tls-mldsa.crt"
+        return self.key_folder / "tls-mldsa-65.crt"
 
     @property
     def tls_pq_key_path(self) -> Path:
-        return self.key_folder / "tls-mldsa.key"
+        return self.key_folder / "tls-mldsa-65.key"
 
     @property
     def db_path(self) -> Path:
