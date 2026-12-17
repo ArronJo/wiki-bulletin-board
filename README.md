@@ -206,7 +206,7 @@ CNSA 2.0 이 정한 알고리즘은 ML-KEM-1024 · ML-DSA-87 · AES-256 · SHA-3
 | 무엇 | 왜 남겼나 |
 |---|---|
 | HTTPS 키 교환을 X25519MLKEM768(보안 수준 3) · X25519 · P-384 로도 받는다 | SecP384r1MLKEM1024 를 지원하지 않는 브라우저가 있다. Chrome 159 는 이것만 받게 한 서버에 접속하지 못했다 (측정 2026-12-17). 실제로 붙은 수준은 로그인 화면의 'HTTPS 보안 수준' 에 나온다 |
-| RSA-2048 인증서를 함께 건다 (기본 `both`) | ML-DSA 를 지원하지 않는 브라우저용이다. `WIKI_TLS_CERT_MODE=mldsa` 면 걸지 않는다 (§8) |
+| RSA-2048 인증서를 함께 건다 (기본 `both`) | ML-DSA 를 지원하지 않는 브라우저용이다. `WIKI_TLS_CERT_MODE=mldsa` 면 걸지 않는다 (§8). RSA 인증서로 접속하면 로그인 화면이 경고한다. NIST IR 8547 §4.1.1 은 RSA 를 포함한 양자 취약 서명을 키 크기와 상관없이 2030년 뒤 비권장, 2035년 뒤 금지로 정했다 ("deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow their use … after 2035"). RSA-3072 로 올려도 이 시점은 같다 |
 | 비밀번호 해시는 Argon2id 다 | NIST · CNSA 표준이 아니다. 페퍼(HMAC-SHA384)를 섞은 뒤 Argon2id 로 해시한다 |
 | 파일 무결성 · 세션 식별 등에 SHA-256 을 쓴다 | 비밀 키 없이 쓰는 확인용 해시다. CNSA 2.0 은 SHA-384 이상을 요구한다 |
 | 키 백업 파일의 키 유도는 scrypt 다 | NIST · CNSA 표준이 아니다 |
@@ -221,7 +221,7 @@ CNSA 2.0 이 정한 알고리즘은 ML-KEM-1024 · ML-DSA-87 · AES-256 · SHA-3
 | [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html) §3 · Table 2 | ML-DSA 세 단계가 NIST 보안 수준 2 · 3 · 5 |
 | [NIST FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) · [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | AES · GCM |
 | [NIST FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) · [SP 800-56C Rev. 2](https://csrc.nist.gov/pubs/sp/800/56/c/r2/final) | SHA-384 · HMAC · HKDF |
-| [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) | 양자내성 전환 지침 — CBOM 의 보안 수준 판정 근거 |
+| [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) | 양자내성 전환 지침 — CBOM 의 보안 수준 판정 근거. RSA 시점은 [정식판 PDF](https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf) 15쪽 §4.1.1 · Table 2 (2026-12-17 원문 대조) |
 | [CNSA 2.0 TLS 1.3 프로필 (IETF 초안 -06)](https://www.ietf.org/archive/id/draft-becker-cnsa2-tls-profile-06.html) §3 · §7 · §8 | "ML-DSA-87 ... for signing, and ML-KEM-1024 ... for key establishment", `TLS_AES_256_GCM_SHA384` 만, HKDF 는 SHA-384 |
 | [CNSA 2.0 인증서 프로필 (IETF 초안 -05)](https://www.ietf.org/archive/id/draft-jenkins-cnsa2-pkix-profile-05.txt) §3 · §4 | "SHA-384 (preferred, or alternatively SHA-512), AES-256", 그 밖의 해시는 SHA-384 · SHA-512 만 |
 | [NSA CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF) | 1차 원문. 자동 접속이 막혀(403) 직접 대조하지 못했다 — 위 두 초안이 이 문서를 인용한다 |

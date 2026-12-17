@@ -104,11 +104,12 @@ http {
         # proxy_pass 에 경로(/collab)를 적어 동기화 서버로 가는 요청 줄을 고정한다. 경로를 안 적으면 브라우저가 보낸 원래 요청 줄
         # (예: "//collab:x" — nginx 는 // 를 합쳐 /collab:x 로 맞춰 보지만 보낼 때는 원래 값을 보낸다)이 그대로 가서
         # 동기화 서버가 그 주소를 읽다 죽었다 (보안 점검 F1). /collab/... · /collab:x 같은 다른 주소는 여기로 오지 않는다
-        # 로그인 화면의 HTTPS 보안 수준 안내 — configured 는 서버 설정(WIKI_TLS), level 은 이번 접속에서 실제로 쓴 수준.
+        # 로그인 화면의 HTTPS 보안 수준 안내 — configured 는 서버 설정(WIKI_TLS), level 은 이번 접속에서 실제로 쓴 수준,
+        # sigalg 는 서버 인증서 서명 (예: mldsa87 · rsa_pss_rsae_sha256 — RSA 인증서로 붙었으면 화면이 경고한다).
         # nginx 가 직접 답한다 (FastAPI 까지 가지 않는다). add_header 를 쓰지 않아 위 머리글을 물려받는다
         location = /api/tls {
             default_type application/json;
-            return 200 '{"configured":@TLS_LEVEL@,"group":"$ssl_curve","level":"$wiki_tls_level"}';
+            return 200 '{"configured":@TLS_LEVEL@,"group":"$ssl_curve","level":"$wiki_tls_level","sigalg":"$ssl_sigalg"}';
         }
 
         location = /collab {
