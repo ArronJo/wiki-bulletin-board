@@ -121,7 +121,10 @@ class PasswordTransport:
         self._public_b64 = {v: base64.b64encode(SUITES[v].public_bytes(k)).decode() for v, k in self._private.items()}
         self._mac_key = secrets.token_bytes(32)  # challenge 서명 키 — 기동마다 새로, 메모리에만
         self._started = time.monotonic()
-        self._used: OrderedDict[bytes, float] = OrderedDict()  # 쓴 challenge → 만료(monotonic). 쓴 순서대로
+        # 쓴 challenge → (만료(monotonic), 용도). 쓴 순서대로. 재사용은 용도와 상관없이 이 표 하나로 본다(전과 같다)
+        self._used: OrderedDict[bytes, tuple[float, str]] = OrderedDict()
+        # 상한은 용도마다 센다 — 회원가입 · 비밀번호 변경 요청을 쏟아부어도 로그인은 503 이 되지 않는다 (보안 점검 F1)
+        self._count: dict[str, int] = {p: 0 for p in FIELDS}
         self._lock = threading.Lock()
 
     def _mac(self, body: bytes) -> bytes:
@@ -139,7 +142,7 @@ class PasswordTransport:
         return {"v": v, "alg": SUITES[v].alg, "key_id": self.key_id, "public_key": self._public_b64[v],
                 "challenge": challenge, "expires_in": PASSWORD_CHALLENGE_TTL_SECONDS}
 
-    def _take(self, raw: bytes) -> None:
+    def _take(self, raw: bytes, purpose: str) -> None:
         """서명 · 만료를 보고, 처음 쓰는 것이면 만료까지 기억한다. 아니면 PASSWORD_KEY_EXPIRED"""
         body, mac = raw[:-_MAC_BYTES], raw[-_MAC_BYTES:]
         if not hmac.compare_digest(mac, self._mac(body)):
@@ -150,14 +153,15 @@ class PasswordTransport:
             raise _expired()
         with self._lock:
             # 쓴 순서대로 쌓이므로 앞에서부터 지난 것을 버린다 (TTL 이 같아 늦어도 TTL 한 번 안에 비워진다)
-            while self._used and next(iter(self._used.values())) <= now:
-                self._used.popitem(last=False)
+            while self._used and next(iter(self._used.values()))[0] <= now:
+                self._count[self._used.popitem(last=False)[1][1]] -= 1
             if raw in self._used:
-                raise _expired()  # 이미 썼다 (재전송)
-            if len(self._used) >= PASSWORD_CHALLENGE_USED_MAX:
+                raise _expired()  # 이미 썼다 (재전송) — 다른 용도에 쓴 것도
+            if self._count[purpose] >= PASSWORD_CHALLENGE_USED_MAX:
                 # 다 찼을 때 오래된 것을 버리면 그 challenge 를 다시 쓸 수 있게 된다 — 받지 않는다 (재전송 방지를 지킨다)
                 raise ApiError(503, "SERVER_BUSY", "로그인 요청이 몰려 있습니다. 잠시 후 다시 시도하세요.")  # auth_api.BUSY_MESSAGE 와 같은 문구 (번역 공유)
-            self._used[raw] = expires
+            self._used[raw] = (expires, purpose)
+            self._count[purpose] += 1
 
     def open(self, env: Envelope, purpose: Purpose) -> dict[str, str]:
         """봉투를 열어 담긴 필드(FIELDS[purpose])를 돌려준다. 틀리면 400 (어디서 틀렸는지는 알려주지 않는다)."""
@@ -170,7 +174,7 @@ class PasswordTransport:
         kem_ct = _b64d(env.kem_ct, exact=suite.kem_ct_bytes)
         iv = _b64d(env.iv, exact=_IV_BYTES)
         ct = _b64d(env.ct, max_len=_CT_MAX)
-        self._take(salt)  # 맞든 틀리든 한 번 쓰면 끝
+        self._take(salt, purpose)  # 맞든 틀리든 한 번 쓰면 끝
         try:
             plain = suite.open(self._private[env.v], salt, kem_ct, iv, ct, self.key_id, purpose)
         except (ValueError, InvalidTag):

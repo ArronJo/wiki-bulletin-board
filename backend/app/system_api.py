@@ -39,7 +39,7 @@ from pydantic import BaseModel
 
 from . import account_policy, audit, backup_policy, dormant, link_preview, map_geocode, upload_quota
 from .access import can_edit
-from .auth_api import confirm_password
+from .auth_api import confirm_password, open_for_user
 from .content import _map_query
 from .db import iso, parse_iso, tx
 from .deps import client_ip, get_conn, now
@@ -360,7 +360,7 @@ def reveal_maps_key(body: RevealBody, request: Request, response: Response, user
     현재 비밀번호를 서버가 다시 확인해야 내준다 (FR-148-1) — 열려 있는 세션만으로는 볼 수 없다.
     틀리면 로그인과 같은 실패 횟수가 쌓이고 감사 로그(system.secret_view_fail)에 남는다.
     다른 응답에는 여전히 끝 4자리만 나간다. POST + no-store — 주소창 · 캐시 · 미리 가져오기에 남지 않게."""
-    password = request.app.state.password_transport.open(body.password_envelope, "reauth")["password"]
+    password = open_for_user(request, body.password_envelope, "reauth", user, at)["password"]
     key = _maps_key(conn, request.app.state.secret_box)
     if key is None:  # 볼 것이 없으면 비밀번호 시도를 쓰지 않는다
         raise ApiError(404, "NOT_FOUND", "구글 지도 키가 설정되어 있지 않습니다.")

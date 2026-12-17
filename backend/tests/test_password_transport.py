@@ -102,14 +102,44 @@ def test_used_store_full_refuses_instead_of_forgetting(monkeypatch):
     monkeypatch.setattr(password_transport, "PASSWORD_CHALLENGE_USED_MAX", 2)
     t = password_transport.PasswordTransport()
     raws = [base64.b64decode(t.issue()["challenge"]) for _ in range(3)]
-    t._take(raws[0])
-    t._take(raws[1])
+    t._take(raws[0], "login")
+    t._take(raws[1], "login")
     with pytest.raises(ApiError) as e:
-        t._take(raws[2])
+        t._take(raws[2], "login")
     assert e.value.status == 503
     with pytest.raises(ApiError) as e:
-        t._take(raws[0])
+        t._take(raws[0], "login")
     assert e.value.code == "PASSWORD_KEY_EXPIRED"
+
+
+def test_used_store_counts_per_purpose(monkeypatch):
+    """상한은 용도마다 — 회원가입 · 비밀번호 변경 · 재확인으로 표를 채워도 로그인은 된다 (보안 점검 F1).
+    이미 쓴 challenge 는 다른 용도로도 다시 받지 않는다 (용도별로 표를 나누다 생기는 빈틈을 막는다)"""
+    monkeypatch.setattr(password_transport, "PASSWORD_CHALLENGE_USED_MAX", 2)
+    t = password_transport.PasswordTransport()
+    raws = [base64.b64decode(t.issue()["challenge"]) for _ in range(6)]
+    for i, p in enumerate(["signup", "signup", "change", "change"]):
+        t._take(raws[i], p)
+    with pytest.raises(ApiError) as e:
+        t._take(raws[4], "signup")
+    assert e.value.status == 503
+    t._take(raws[5], "login")  # 로그인은 그대로
+    for p in ("login", "reauth", "setup", "signup", "change"):
+        with pytest.raises(ApiError) as e:
+            t._take(raws[0], p)
+        assert e.value.code == "PASSWORD_KEY_EXPIRED"
+
+
+def test_expired_entries_free_their_purpose(monkeypatch):
+    """만료된 기록을 버리면 그 용도의 개수도 준다 — 503 이 영영 이어지지 않는다"""
+    monkeypatch.setattr(password_transport, "PASSWORD_CHALLENGE_USED_MAX", 1)
+    t = password_transport.PasswordTransport()
+    t._take(base64.b64decode(t.issue()["challenge"]), "signup")
+    clock = [password_transport.time.monotonic()]
+    monkeypatch.setattr(password_transport.time, "monotonic", lambda: clock[0])
+    clock[0] += password_transport.PASSWORD_CHALLENGE_TTL_SECONDS + 1
+    t._take(base64.b64decode(t.issue()["challenge"]), "signup")  # 앞의 것이 만료되어 자리가 났다 — 503 이 아니다
+    assert t._count["signup"] == 1 and len(t._used) == 1
 
 
 def test_key_endpoint_shape(env):

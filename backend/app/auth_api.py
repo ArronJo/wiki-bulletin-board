@@ -37,8 +37,15 @@ router = APIRouter(prefix="/api")
 
 
 def _open(request: Request, env: Envelope, purpose: str) -> dict[str, str]:
-    """비밀번호 봉투를 연다 (FR-134). 평문 비밀번호는 받지 않는다."""
+    """비밀번호 봉투를 연다 (FR-134). 평문 비밀번호는 받지 않는다. 로그인 전 요청 — 부르는 쪽이 먼저 주소별 상한을 본다"""
     return request.app.state.password_transport.open(env, purpose)
+
+
+def open_for_user(request: Request, env: Envelope, purpose: str, user: CurrentUser, at: datetime) -> dict[str, str]:
+    """로그인한 사용자의 봉투(비밀번호 변경 · 본인 재확인)를 연다. 사용자별 상한을 먼저 본다 — 쓰레기 봉투를 쏟아부어
+    쓴 challenge 표를 채우지 못하게 (보안 점검 F1). 봉투를 여는 모든 로그인 후 경로가 이 함수를 부른다"""
+    _throttle(request, at, "envelope_user_throttle", f"user:{user.id}")
+    return _open(request, env, purpose)
 
 
 def _throttle(request: Request, at: datetime, which: str, key: str | None = None) -> None:
@@ -635,7 +642,7 @@ def change_password(
     body: PasswordBody, request: Request, response: Response, user: CurrentUser = Depends(any_user),
     conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now),
 ):
-    pw = _open(request, body.password_envelope, "change")
+    pw = open_for_user(request, body.password_envelope, "change", user, at)
     current_password, new_password = pw["current_password"], pw["new_password"]
     ip = client_ip(request)
     row = confirm_password(conn, user, current_password, at, ip, "auth.password_change_fail")

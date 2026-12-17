@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from . import account_policy, audit, dormant, privacy, sessions, trash
-from .auth_api import _check_display_name, _check_login_id
+from .auth_api import _check_display_name, _check_login_id, open_for_user
 from .db import iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
@@ -197,7 +197,7 @@ def reset_all_passwords(body: ResetAllBody, request: Request, response: Response
     임시 비밀번호를 발급하고 모두 로그아웃시킨다. primary-owner 만, 비밀번호를 다시 확인한 뒤에.
     임시 비밀번호는 응답으로 한 번만 돌려주고 어디에도 저장하지 않는다. 사람마다 user.password_reset, 전체에 user.password_reset_all"""
     from .auth_api import confirm_password  # 순환 import 를 피한다
-    password = request.app.state.password_transport.open(body.password_envelope, "reauth")["password"]
+    password = open_for_user(request, body.password_envelope, "reauth", user, at)["password"]
     ip = client_ip(request)
     confirm_password(conn, user, password, at, ip, "user.password_reset_all_fail")
     issued = []

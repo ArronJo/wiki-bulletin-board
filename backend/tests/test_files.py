@@ -187,3 +187,17 @@ def test_space_export_downloads_in_chunks_with_hash_and_one_audit(env):
         assert len(_audit(settings, "project.export_download")) == i, rng
     client.get(url, headers={"Range": f"bytes={half}-", "If-Range": '"nope"'})  # If-Range 가 안 맞으면 전체를 준다
     assert len(_audit(settings, "project.export_download")) == 6
+
+
+def test_junk_reauth_envelopes_are_capped_per_user(env):
+    """로그인한 사용자 한 명이 쓰레기 봉투로 쓴 challenge 표를 채우지 못한다 — 사용자별 상한을 봉투보다 먼저 본다 (보안 점검 F1).
+    비밀번호 변경(change)도 같은 함수(auth_api.open_for_user)로 연다"""
+    from app.policy import ENVELOPE_USER_REQUESTS
+    client, _, _, _, fid, _, _ = _setup(env)
+    used = client.app.state.password_transport._used
+    before = len(used)
+    codes = [_delete(client, fid, password="틀린 비밀번호").status_code for _ in range(ENVELOPE_USER_REQUESTS + 10)]
+    assert 429 not in codes[:ENVELOPE_USER_REQUESTS] and set(codes[ENVELOPE_USER_REQUESTS:]) == {429}
+    assert len(used) - before == ENVELOPE_USER_REQUESTS
+    junk = seal(client, "change", {"current_password": "x", "new_password": "y"})
+    assert client.post("/api/auth/password", json={"password_envelope": junk}).status_code == 429  # 같은 사용자 — 같이 센다

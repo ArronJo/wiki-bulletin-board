@@ -33,7 +33,7 @@ from pydantic import BaseModel
 from . import audit, file_store, image_store, locks, privacy
 from .secret_store import FileSealError
 from .access import can_edit
-from .auth_api import confirm_password
+from .auth_api import confirm_password, open_for_user
 from .db import iso, parse_iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
@@ -247,7 +247,7 @@ class DeleteBody(BaseModel):
 def delete_file(file_id: int, body: DeleteBody, request: Request, user: CurrentUser = Depends(current_user),
                 conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
     reason = _reason(body.reason)
-    password = request.app.state.password_transport.open(body.password_envelope, "reauth")["password"]
+    password = open_for_user(request, body.password_envelope, "reauth", user, at)["password"]
     r = _load_file(conn, user, file_id)
     if r["deleted_at"]:
         raise ApiError(409, "FILE_DELETED", "이미 삭제된 파일입니다.")

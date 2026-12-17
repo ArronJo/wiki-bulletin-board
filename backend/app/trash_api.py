@@ -18,6 +18,7 @@ from .access import can_manage
 from .pages_api import _audit_private_view, _title_detail, ancestors, live_children, load_page
 from .retention import retention
 from .password_transport import Envelope
+from .auth_api import open_for_user
 from .sessions import CurrentUser, admin_user, current_user
 
 router = APIRouter(prefix="/api")
@@ -174,7 +175,7 @@ def empty_trash(body: EmptyBody, request: Request, user: CurrentUser = Depends(a
     한꺼번에 영구히 지우므로 비밀번호를 다시 확인한다 (파일 삭제와 같은 방식). 남의 개인 스페이스 페이지는 남긴다 (FR-145).
     페이지마다 trash.purge, 전체에 trash.empty"""
     from .auth_api import confirm_password  # 순환 import 를 피한다
-    password = request.app.state.password_transport.open(body.password_envelope, "reauth")["password"]
+    password = open_for_user(request, body.password_envelope, "reauth", user, at)["password"]
     ip = client_ip(request)
     confirm_password(conn, user, password, at, ip, "trash.empty_fail")
     with tx(conn):

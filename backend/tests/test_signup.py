@@ -96,6 +96,7 @@ def test_validation_and_throttle(env):
     assert client.post("/api/signup", json=REQ | {"email": "not-an-email"}).json()["code"] == "INVALID_EMAIL"
     assert client.post("/api/signup", json=REQ | {"login_id": "admin"}).json()["code"] == "RESERVED_LOGIN_ID"
     assert client.post("/api/signup", json=REQ | {"department": " "}).json()["code"] == "INVALID_DEPARTMENT"
+    client.app.state.signup_throttle._seen.clear()  # 틀린 요청도 시간당 상한에 들어간다 (F1) — 아래는 대기 상한만 본다
     # 한 주소의 처리 대기는 SIGNUP_PENDING_PER_SOURCE 건까지 (F30) — 시간당 상한(SIGNUP_IP_REQUESTS)보다 먼저 걸린다
     for i in range(min(SIGNUP_IP_REQUESTS, SIGNUP_PENDING_PER_SOURCE)):
         assert client.post("/api/signup", json=REQ | {"login_id": f"kim{i}"}).status_code == 200
@@ -140,3 +141,18 @@ def test_pending_cap_counts_per_network(env, monkeypatch):
     assert client.post("/api/signup", json=REQ | {"login_id": "park9"}).json()["code"] == "SIGNUP_TOO_MANY"
     assert signup_api.source_network("2001:db8::1") == signup_api.source_network("2001:db8::ffff") == "2001:db8::/64"
     assert signup_api.source_network("::ffff:10.0.0.7") == "10.0.0.0/24"
+
+
+def test_junk_envelopes_hit_the_limit_before_opening(env):
+    """시간당 상한을 봉투보다 먼저 본다 — 쓰레기 봉투를 쏟아부어도 쓴 challenge 표에 남는 것은 상한만큼 (보안 점검 F1)"""
+    from tests.pwenv import seal
+    client, settings = _setup(env)
+    used = client.app.state.password_transport._used
+    before = len(used)  # 최초 설정 때 쓴 것
+    codes = []
+    for _ in range(SIGNUP_IP_REQUESTS + 20):
+        e = seal(client, "signup", {"x": "y"})  # 서명된 challenge + 열리지만 필드가 틀린 봉투
+        codes.append(client.post("/api/signup", json={"password_envelope": e}).json()["code"])
+    assert codes[:SIGNUP_IP_REQUESTS] == ["PASSWORD_ENVELOPE_INVALID"] * SIGNUP_IP_REQUESTS
+    assert set(codes[SIGNUP_IP_REQUESTS:]) == {"SIGNUP_TOO_MANY"}
+    assert len(used) - before == SIGNUP_IP_REQUESTS

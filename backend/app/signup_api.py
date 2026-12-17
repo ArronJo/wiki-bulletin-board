@@ -91,6 +91,12 @@ def request_signup(body: SignupBody, request: Request, conn: sqlite3.Connection 
                    at: datetime = Depends(now)):
     if get_setting(conn, "signup_request") != "on":
         raise ApiError(403, "SIGNUP_OFF", "지금은 회원가입 요청을 받지 않습니다. 관리자에게 문의하세요.")
+    ip = client_ip(request)
+    net = source_network(ip)
+    # 상한을 봉투보다 먼저 본다 — 전에는 연 뒤에 봐서, 쓰레기 봉투로 쓴 challenge 표를 채워 모두의 로그인을 503 으로 만들 수 있었다 (보안 점검 F1).
+    # 로그인과 따로 센다 (같은 주소의 로그인이 429 가 되지 않게). 입력이 틀려 거절된 요청도 센다
+    if not request.app.state.signup_throttle.allow(net, at):
+        raise ApiError(429, "SIGNUP_TOO_MANY", "요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.")
     data = request.app.state.password_transport.open(body.password_envelope, "signup")
     login_id = data["login_id"].strip().lower()
     _check_login_id(login_id)
@@ -104,10 +110,6 @@ def request_signup(body: SignupBody, request: Request, conn: sqlite3.Connection 
     reason = data["reason"].strip()
     if not 1 <= len(reason) <= SIGNUP_REASON_MAX:
         raise ApiError(400, "INVALID_REASON", "요청 사유를 1~{max}자로 적어 주세요.", params={"max": SIGNUP_REASON_MAX})
-    ip = client_ip(request)
-    net = source_network(ip)
-    if not request.app.state.signup_throttle.allow(net, at):
-        raise ApiError(429, "SIGNUP_TOO_MANY", "요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.")
     source = hashlib.sha256(f"signup-source:{net}".encode()).hexdigest()
     expire_stale(conn, at)
     with tx(conn):

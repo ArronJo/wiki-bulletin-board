@@ -37,7 +37,9 @@ EXPORT_PAGES_MAX = 2000       # 전달용 내보내기 한 번에 담는 페이�
 PROJECT_NAME_MAX_LENGTH = 100
 PASSWORD_CHALLENGE_TTL_SECONDS = 60      # 비밀번호 봉투 challenge 유효 시간 — 받은 뒤 이 안에 보내야 한다 (FR-134)
 PASSWORD_BREACH_TIMEOUT_SECONDS = 5.0  # 유출 비밀번호 확인(HIBP) 접속 · 응답 대기 상한 (pwned_check.py)
-PASSWORD_CHALLENGE_USED_MAX = 100_000    # 쓴 challenge 를 만료까지 기억하는 최대 개수 (재전송 막기). 차면 503 — 오래된 것을 버리지 않는다
+PASSWORD_CHALLENGE_USED_MAX = 100_000    # 쓴 challenge 를 만료까지 기억하는 최대 개수 — 용도(login · setup · signup · change · reauth)마다 (재전송 막기). 차면 그 용도만 503 — 오래된 것을 버리지 않는다 (보안 점검 F1, 2026-12-17)
+ENVELOPE_USER_REQUESTS = 10              # 로그인한 사용자 한 명이 봉투(비밀번호 변경 · 본인 재확인)를 여는 횟수 상한 (분당) — 한 사람이 쓴 challenge 표를 채우지 못하게 (F1). 실측 근거 없음
+ENVELOPE_USER_WINDOW = timedelta(minutes=1)
 HEALTH_CACHE_SECONDS = 5               # 공개 상태 확인 결과를 재사용하는 시간 — 자주 불러도 DB · 동기화 서버 요청이 불지 않게 (FR-133)
 REQUEST_GUARD_WINDOW_MS = 100          # 같은 사용자의 같은 쓰기 요청을 이 안에 다시 받으면 거른다 (NFR-14, 2026-11-19 요청자 지시)
 REQUEST_GUARD_BODY_MAX = 1024 * 1024

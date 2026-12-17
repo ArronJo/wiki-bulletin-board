@@ -22,7 +22,7 @@ from .startup_checks import run_startup_checks
 from .password_transport import PasswordTransport
 from .unknown_logins import UnknownLoginFailures
 from . import backup_policy, file_store, secret_store
-from .policy import LOGIN_ID_IP_REQUESTS, LOGIN_IP_REQUESTS, LOGIN_IP_WINDOW
+from .policy import ENVELOPE_USER_REQUESTS, ENVELOPE_USER_WINDOW, LOGIN_ID_IP_REQUESTS, LOGIN_IP_REQUESTS, LOGIN_IP_WINDOW
 from .security_headers import ApiSecurityHeaders
 
 log = logging.getLogger("wiki")
@@ -135,6 +135,7 @@ def create_app(
     # 로그인 전에 부를 수 있는 무거운 요청의 주소별 상한 (대량 요청으로 CPU · 메모리를 채우지 못하게)
     app.state.login_throttle = signup_api.SignupThrottle(LOGIN_IP_REQUESTS, LOGIN_IP_WINDOW)
     app.state.login_id_throttle = signup_api.SignupThrottle(LOGIN_ID_IP_REQUESTS, LOGIN_IP_WINDOW)
+    app.state.envelope_user_throttle = signup_api.SignupThrottle(ENVELOPE_USER_REQUESTS, ENVELOPE_USER_WINDOW)  # 사용자별 (F1)
     app.state.breach_notice_guard = breach_notice_api.PublicReadGuard()  # 인증 없이 받는 유출 안내 조회의 요청 수 제한
     app.state.breach_lookup_guard = breach_notice_api.PublicReadGuard()  # 개인별 유출 항목 조회 — 같은 규칙, 따로 센다
     app.state.ip_gate = ip_block.IpGate(settings.db_path)
