@@ -44,12 +44,14 @@ def test_setting_default_off_admin_only_and_audited(env):
                        **{k: None for k in policy}},
         "defaults": {"link_preview": "off", "map_geocode": "off", "external_image": "off", "signup_request": "off", "ip_block": "off", "geo_block": "off", "trash_retention_days": "30",
                      **policy}}
-    assert client.get("/api/features").json() == {"link_preview": False, "map_geocode": False, "external_image": False}
+    feats = client.get("/api/features").json()
+    assert ".eml" in feats.pop("upload_accept").split(",")  # 업로드 형식 — tests/test_images.py
+    assert feats == {"link_preview": False, "map_geocode": False, "external_image": False}
     assert _turn(client, "maybe").status_code == 400
     assert client.put("/api/admin/settings/nope", json={"value": "on"}).status_code == 404
     r = _turn(client, "on").json()
     assert r["link_preview"] == "on" and r["updated_at"]["link_preview"]  # 바꾼 때가 생긴다 (화면의 '지금: 켜짐 · 시각')
-    assert client.get("/api/features").json() == {"link_preview": True, "map_geocode": False, "external_image": False}
+    assert {k: v for k, v in client.get("/api/features").json().items() if k != "upload_accept"} == {"link_preview": True, "map_geocode": False, "external_image": False}
     login(client, "kim")
     assert _turn(client, "off").status_code == 403
     assert client.get("/api/admin/settings").status_code == 403

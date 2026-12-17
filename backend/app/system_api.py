@@ -296,8 +296,11 @@ def key_status(request: Request, user: CurrentUser = Depends(admin_user)):
 @router.get("/features")
 def features(user: CurrentUser = Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
     """화면이 기능을 보일지 정할 때 쓴다 (판정은 각 API 가 다시 한다)."""
+    # upload_accept — 페이지 파일 고르기 창의 형식 필터: 본문 이미지(설정과 상관없이) + 켠 형식 묶음 (images_api.detect_upload)
+    docs = doc_types.accept(doc_types.enabled_groups(conn)).split(",")
+    accept = list(dict.fromkeys([".png", ".jpg", ".jpeg", ".gif", ".webp", *filter(None, docs)]))
     return {"link_preview": get_setting(conn, "link_preview") == "on", "map_geocode": _geocode_on(conn),
-            "external_image": get_setting(conn, "external_image") == "on"}
+            "external_image": get_setting(conn, "external_image") == "on", "upload_accept": ",".join(accept)}
 
 
 def _geocode_on(conn: sqlite3.Connection) -> bool:

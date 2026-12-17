@@ -386,9 +386,9 @@ def test_attachment_round_trip_and_executable_rejected_on_import(w):
     client, _ = w
     pid = project(client, "첨부")
     top = client.post("/api/pages", json={"title": "문서", "project_id": pid}).json()["id"]
-    up = client.post(f"/api/pages/{top}/images", files={"file": ("a.html", b"<p>hi</p>", "text/html")}).json()
+    up = client.post(f"/api/pages/{top}/images", files={"file": ("a.txt", b"hi", "text/plain")}).json()
     save(client, top, {"type": "doc", "content": [
-        {"type": "fileAttachment", "attrs": {"src": up["url"], "name": "a.html", "size": up["size"]}}]})
+        {"type": "fileAttachment", "attrs": {"src": up["url"], "name": "a.txt", "size": up["size"]}}]})
     files = export_files(client, pid)
     r = do_import(client, files, mode="new", name="첨부 사본")
     assert r.status_code == 200, r.text

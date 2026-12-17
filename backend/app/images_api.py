@@ -21,7 +21,7 @@ from fastapi.responses import Response
 from PIL import Image
 from starlette.datastructures import UploadFile
 
-from . import attachments, audit, file_store, image_store, locks, privacy, upload_quota
+from . import attachments, audit, doc_types, file_store, image_store, locks, privacy, upload_quota
 from .secret_store import FileSealError
 from .db import iso, tx
 from .deps import client_ip, get_conn, now
@@ -64,15 +64,21 @@ def _detect(data: bytes) -> tuple[str, str]:
     return UPLOAD_FORMATS[fmt]
 
 
-def detect_upload(data: bytes, filename: str | None) -> tuple[str, str]:
-    """(mime, 확장자). 허용 이미지면 이미지로, 아니면 첨부 파일(ATTACHMENT_MIME, ATTACHMENT_EXT)로 — 실행 파일이면 415.
+def detect_upload(data: bytes, filename: str | None, groups: set[str] | None = None) -> tuple[str, str]:
+    """(mime, 확장자). 허용 이미지면 이미지로, 아니면 첨부 파일(ATTACHMENT_MIME, ATTACHMENT_EXT)로.
+    groups — 시스템 설정에서 켠 형식 묶음 (doc_types.enabled_groups). 주면 첨부는 그 묶음의 형식만, 내용 검사(doc_types.detect)를
+    거쳐 받는다 (2026-12-17 요청자 지시 — 업로드 형식 설정을 위키 전체에). None 이면 실행 파일만 막는다 — 스페이스 가져오기가 쓴다
+    (예전에 올린 첨부를 되살릴 수 있게). 본문 이미지(_detect)는 설정과 상관없이 받는다 (편집기 기본 기능).
     해상도가 너무 큰 이미지는 첨부로 돌리지 않고 거절한다 (413 — 이미지로 올리려던 것이다)"""
     try:
         return _detect(data)
     except ApiError as e:
         if e.code != "UNSUPPORTED_IMAGE":
             raise
-    attachments.check(data, filename)
+    if groups is None:
+        attachments.check(data, filename)
+    else:
+        doc_types.detect(data, filename or "", groups)  # 실행 파일 판정(attachments.check)도 이 안에서 한다
     return ATTACHMENT_MIME, ATTACHMENT_EXT
 
 
@@ -98,7 +104,7 @@ async def upload_image(
             raise ApiError(400, "INVALID_INPUT", "입력값이 올바르지 않습니다.", {"fields": ["file"]})
         data = await _read_limited(file)
         filename = file.filename
-    mime, ext = detect_upload(data, filename)
+    mime, ext = detect_upload(data, filename, doc_types.enabled_groups(conn))  # 관리자가 켠 형식만
     name = f"{secrets.token_urlsafe(24)}.{ext}"
     uploads = request.app.state.settings.uploads_dir
     upload_quota.check(conn, uploads, user.id, len(data))  # 사람별 용량 · 남은 디스크 (보안 점검 2차 F6)

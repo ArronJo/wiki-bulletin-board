@@ -603,6 +603,7 @@ export default function PageEdit() {
       <input
         ref={fileInput}
         type="file"
+        accept={features?.upload_accept || undefined}
         hidden
         multiple
         onChange={(e) => {

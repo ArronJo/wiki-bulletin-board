@@ -40,13 +40,18 @@ def test_upload_and_download(w):
 
 
 def test_content_type_decided_by_content_not_extension(w):
-    """이미지 이름이어도 내용이 허용 이미지가 아니면 이미지가 아니다 — 첨부 파일로 받고 그림 주소로는 내주지 않는다 (2026-12-17)"""
+    """이미지 이름이어도 내용이 본문 이미지가 아니면 이미지가 아니다 (2026-12-17).
+    확장자와 내용이 다르면 거절하고(업로드 형식 설정 — doc_types.detect), 맞는 형식이면 첨부 파일로 받되 그림 주소로는 내주지 않는다"""
     client, _, _ = w
     pid = new_page(client, "문서")
     buf = io.BytesIO()
     Image.new("RGB", (2, 2)).save(buf, "BMP")
     for data, name in ((b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "x.png"),
                        (b"GIF89a not really", "x.gif"), (buf.getvalue(), "x.png")):
+        r = upload(client, pid, data, name)
+        assert r.status_code == 415 and r.json()["code"] == "UNSUPPORTED_FILE"
+    for data, name in ((b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "x.svg"),
+                       (buf.getvalue(), "x.bmp")):
         r = upload(client, pid, data, name)
         assert r.status_code == 200 and r.json()["kind"] == "file" and r.json()["url"].endswith(".bin")
         assert client.get(r.json()["url"]).status_code == 404  # 위키 주소에서 열지 않는다
@@ -138,3 +143,20 @@ def test_upload_quota_setting_is_primary_owner_only(w):
     r = client.put("/api/admin/settings/upload_quota_gb", json={"value": "5"})
     assert r.status_code == 200 and r.json()["upload_quota_gb"] == "5" and r.json()["upload_quota_range"] == [1, 100]
     assert client.put("/api/admin/settings/upload_quota_gb", json={"value": "0"}).status_code == 400
+
+
+def test_upload_types_setting_applies_to_page_attachments(w):
+    """업로드 형식 설정은 페이지 첨부에도 적용된다 (2026-12-17) — 끈 묶음은 받지 않고, 고르기 창 필터(upload_accept)에서도 빠진다.
+    본문 이미지(PNG 등)는 이미지 묶음을 꺼도 넣을 수 있다"""
+    client, _, _ = w
+    pid = new_page(client, "문서")
+    eml = b"From: a@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
+    assert upload(client, pid, eml, "회의.eml").json()["kind"] == "file"
+    client.put("/api/admin/settings/doc_type_mail", json={"value": "off"})
+    client.put("/api/admin/settings/doc_type_image", json={"value": "off"})
+    r = upload(client, pid, eml, "회의.eml")
+    assert r.status_code == 415 and r.json()["code"] == "UNSUPPORTED_FILE"
+    accept = client.get("/api/features").json()["upload_accept"].split(",")
+    assert ".eml" not in accept and ".bmp" not in accept and ".png" in accept and ".pdf" in accept
+    assert upload(client, pid, png_bytes((4, 4)), "a.png").json()["kind"] == "image"  # 본문 이미지는 그대로
+    assert upload(client, pid, b"%PDF-1.4 x", "a.pdf").json()["kind"] == "file"     # 다른 묶음은 그대로

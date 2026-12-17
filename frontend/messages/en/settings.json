@@ -242,10 +242,10 @@
       "missingOptional": "missing"
     },
     "docTypes": {
-      "title": "Timeline document types",
-      "desc": "Turn each group of document types that can be attached to timeline items on or off. Groups that are off are left out of the file picker, and the server refuses them.",
+      "title": "Upload file types",
+      "desc": "Turn each group of file types that can be uploaded to the wiki on or off. Applies to page attachments and timeline documents. Groups that are off are left out of the file picker, and the server refuses them.",
       "note1": "Each type's content is checked. Files whose content does not match the extension, or that contain macros or executables, are refused even when the group is on. For 7z and rar only the file header is checked.",
-      "note2": "Documents already uploaded stay and can still be downloaded when a group is turned off. Space import accepts them regardless of this setting.",
+      "note2": "Images placed in the page body (PNG, JPEG, GIF, WebP) can be inserted regardless of this setting. Files already uploaded stay when a group is turned off, and space import only blocks executables.",
       "group": {
         "office": "Office",
         "text": "Text",
