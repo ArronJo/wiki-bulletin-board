@@ -8,6 +8,7 @@
 | 한글 | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
 | 이미지 | .png · .jpg · .jpeg | pillow — 열어서 PNG · JPEG 인지 |
 | 글자 | .txt · .csv · .md | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
+| 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이며, 안에 실행 파일이 없다 (attachments.check — 페이지 첨부와 같은 판정, 2026-12-17) |
 
 - 확장자와 내용이 같은 종류여야 받는다 (.pdf 인데 내용이 zip 이면 거부).
 - 압축(zip) 문서는 풀지 않고 목록만 본다. 한 파일 안의 항목 수 · 펼친 크기가 크면 거부한다 (압축 폭탄).
@@ -22,6 +23,7 @@ import zipfile
 import olefile
 from PIL import Image
 
+from . import attachments
 from .errors import ApiError
 
 ZIP_MAX_ENTRIES = 5000
@@ -41,6 +43,7 @@ TYPES: dict[str, tuple[str, str]] = {
     "txt": ("text", "text/plain; charset=utf-8"),
     "csv": ("text", "text/csv; charset=utf-8"),
     "md": ("text", "text/markdown; charset=utf-8"),
+    "zip": ("zip", "application/zip"),
 }
 ACCEPT = ",".join(f".{e}" for e in TYPES)  # 화면 파일 고르기 칸에 그대로 쓴다
 
@@ -49,7 +52,7 @@ _OOXML_PART = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "
 
 def _reject() -> ApiError:
     return ApiError(415, "UNSUPPORTED_FILE",
-                    "PDF · Word · Excel · PowerPoint · 한글 · 텍스트 · PNG · JPEG 파일만 올릴 수 있습니다. 매크로가 든 문서는 받지 않습니다.")
+                    "PDF · Word · Excel · PowerPoint · 한글 · 텍스트 · PNG · JPEG · ZIP 파일만 올릴 수 있습니다. 매크로가 든 문서는 받지 않습니다.")
 
 
 def _zip_kind(data: bytes) -> str | None:
@@ -77,6 +80,19 @@ def _zip_kind(data: bytes) -> str | None:
     except (zipfile.BadZipFile, KeyError, OSError, RuntimeError):
         return None
     return None
+
+
+def _is_zip(data: bytes, filename: str) -> bool:
+    """열리는 zip 이고, 항목 수 · 펼친 크기가 상한 안이다. 안의 실행 파일은 attachments.check 가 415 로 거절한다"""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            if len(infos) > ZIP_MAX_ENTRIES or sum(i.file_size for i in infos) > ZIP_MAX_UNPACKED:
+                return False
+    except (zipfile.BadZipFile, OSError, RuntimeError):
+        return False
+    attachments.check(data, filename)
+    return True
 
 
 def _is_hwp(data: bytes) -> bool:
@@ -139,6 +155,8 @@ def detect(data: bytes, filename: str) -> tuple[str, str]:
         ok = _is_hwp(data)
     elif want in ("png", "jpeg"):
         ok = _image_kind(data) == want
+    elif want == "zip":
+        ok = _is_zip(data, filename)
     else:
         ok = _is_text(data)
     if not ok:

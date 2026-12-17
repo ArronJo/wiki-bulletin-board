@@ -172,6 +172,9 @@ def test_files_upload_list_download_delete(w):
     ("run.exe", b"MZ\x90\x00"),
     ("바이너리.txt", b"abc\x00def"),
     ("noext", b"hello"),
+    ("가짜.zip", b"not a zip"),                        # zip 이 아님
+    ("묶음.zip", _zip({"bin/setup.exe": b"x"})),        # 안에 실행 파일 이름 (2026-12-17)
+    ("묶음2.zip", _zip({"tool.dat": b"MZ\x90\x00x"})),  # 안에 실행 파일 내용
 ])
 def test_files_reject_bad_types(w, name, data):
     client, _, _ = w
@@ -371,3 +374,15 @@ def test_hwpx_with_scripts_folder_rejected():
     assert doc_types._zip_kind(bad) is None
     with pytest.raises(Exception):
         doc_types.detect(bad, "보고.hwpx")
+
+
+def test_files_accept_zip(w):
+    """일정 문서에도 zip 을 올린다 (2026-12-17) — 실행 파일이 없으면 받고, 내려받기는 attachment"""
+    client, _, _ = w
+    iid = client.post(f"{URL}/items", json=item()).json()["id"]
+    data = _zip({"docs/readme.txt": b"hello", "img/a.txt": b"x"})
+    r = up(client, iid, "자료.zip", data)
+    assert r.status_code == 200, r.text
+    f = next(x for x in client.get(URL).json()["items"][0]["files"] if x["name"] == "자료.zip")
+    got = client.get(f"{URL}/items/{iid}/files/{f['id']}")
+    assert got.status_code == 200 and got.content == data and got.headers["content-disposition"].startswith("attachment")

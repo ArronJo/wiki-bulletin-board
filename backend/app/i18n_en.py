@@ -435,8 +435,8 @@ EN: dict[str, str] = {
     "이 일정의 문서를 지울 권한이 없습니다.": "You do not have permission to delete documents of this item.",
 
     # doc_types.py
-    "PDF · Word · Excel · PowerPoint · 한글 · 텍스트 · PNG · JPEG 파일만 올릴 수 있습니다. 매크로가 든 문서는 받지 않습니다.":
-        "Only PDF, Word, Excel, PowerPoint, Hangul, text, PNG and JPEG files can be uploaded. Documents with macros are not accepted.",
+    "PDF · Word · Excel · PowerPoint · 한글 · 텍스트 · PNG · JPEG · ZIP 파일만 올릴 수 있습니다. 매크로가 든 문서는 받지 않습니다.":
+        "Only PDF, Word, Excel, PowerPoint, Hangul, text, PNG, JPEG and ZIP files can be uploaded. Documents with macros are not accepted.",
     "타임라인을 찾을 수 없습니다.": "Timeline not found.",
     "타임라인 이름은 1~{max}자여야 합니다.": "The timeline name must be 1-{max} characters.",
     "'{name}' 타임라인이 이미 있습니다.": "A timeline named '{name}' already exists.",
