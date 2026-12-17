@@ -28,7 +28,7 @@ export function SignupDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      // 개인정보를 평문으로 보내지 않는다 — 비밀번호와 같은 봉투(ML-KEM-768)에 넣는다 (2026-12-16)
+      // 개인정보를 평문으로 보내지 않는다 — 비밀번호와 같은 봉투(ML-KEM-1024)에 넣는다 (2026-12-16)
       await postWithPassword("/api/signup", "signup", { login_id: loginId, display_name: name, department, email, reason }, {},
         { redirectOnAuth: false });
       setDone(true);

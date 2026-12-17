@@ -6,7 +6,7 @@ TLS 를 푸는 곳(nginx 뒤 구간, 회사의 TLS 검사 장비)에서도 비�
 
 | 단계 | 방식 |
 |---|---|
-| 키 교환 | ML-KEM-768 (FIPS 203). 서버 키 쌍은 기동할 때마다 새로 만들고 메모리에만 둔다 |
+| 키 교환 | ML-KEM-1024 (FIPS 203, NIST 보안 수준 5 — 2026-12-17 요청자 지시로 768 에서 올림). 서버 키 쌍은 기동할 때마다 새로 만들고 메모리에만 둔다 |
 | 키 유도 | HKDF-SHA256 — salt = 일회용 challenge, info = 버전 + 용도 |
 | 암호화 | AES-256-GCM — AAD = 버전 + 키 번호 + 용도 |
 
@@ -40,17 +40,18 @@ from pydantic import BaseModel
 from .errors import ApiError
 from .policy import PASSWORD_CHALLENGE_TTL_SECONDS, PASSWORD_CHALLENGE_USED_MAX
 
-class _MlKem768Suite:
-    """1판 — ML-KEM-768 → HKDF-SHA256 → AES-256-GCM. 화면 짝: frontend/src/lib/passwordEnvelope.ts sealV1.
+class _MlKem1024Suite:
+    """2판 — ML-KEM-1024 → HKDF-SHA256 → AES-256-GCM. 화면 짝: frontend/src/lib/passwordEnvelope.ts sealV2.
+    1판(ML-KEM-768, 보안 수준 3)은 2026-12-17 에 지웠다 — 판 번호 1 · 라벨 wiki-pwenv-v1 은 다시 쓰지 않는다.
     새 알고리즘도 이 꼴(alg · label · kem_ct_bytes · new_key · public_bytes · open)을 맞추면 SUITES 에 더할 수 있다"""
 
-    alg = "ML-KEM-768+HKDF-SHA256+AES-256-GCM"
-    label = "wiki-pwenv-v1"
-    kem_ct_bytes = 1088  # ML-KEM-768 암호문 길이 (FIPS 203 Table 3)
+    alg = "ML-KEM-1024+HKDF-SHA256+AES-256-GCM"
+    label = "wiki-pwenv-v2"
+    kem_ct_bytes = 1568  # ML-KEM-1024 암호문 길이 (cryptography 로 캡슐화해 잰 값)
 
     @staticmethod
     def new_key():
-        return mlkem.MLKEM768PrivateKey.generate()
+        return mlkem.MLKEM1024PrivateKey.generate()
 
     @staticmethod
     def public_bytes(private) -> bytes:
@@ -65,8 +66,8 @@ class _MlKem768Suite:
 
 # 판 번호 → 구현 (2026-12-09 요청자 지시 — 알고리즘 교체). 새 알고리즘은 판을 더하고 VERSION 을 올린다.
 # 화면(passwordEnvelope.ts SUITES)도 같은 판을 함께 넣는다. 키를 내줄 때는 VERSION, 받을 때는 표에 있는 모든 판
-SUITES: dict[int, _MlKem768Suite] = {1: _MlKem768Suite()}
-VERSION = 1
+SUITES: dict[int, _MlKem1024Suite] = {2: _MlKem1024Suite()}
+VERSION = 2
 ALG = SUITES[VERSION].alg
 
 Purpose = Literal["login", "setup", "change", "reauth", "signup"]

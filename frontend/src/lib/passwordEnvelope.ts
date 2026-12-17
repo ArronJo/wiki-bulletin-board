@@ -1,13 +1,13 @@
 import { gcm } from "@noble/ciphers/aes.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 import { api, ApiError, clientMessages } from "@/lib/api";
 
 // 전송 봉투 — TLS 와 별도로 비밀번호와 로그인 · 최초 설정 · 회원가입에서 입력한 개인정보를 한 번 더 암호화해 보낸다 (FR-134, D-53).
 // HTTPS 가 없어도(http) 이 값들이 평문으로 다니지 않는다 (2026-12-16 요청자 지시). 담는 필드: 서버 password_transport.FIELDS.
 // 서버 짝: backend/app/password_transport.py. 암호 구현은 이 두 파일에만 둔다 (교체 경계).
-//   ML-KEM-768 캡슐화(@noble/post-quantum) → HKDF-SHA256(@noble/hashes) → AES-256-GCM(@noble/ciphers)
+//   ML-KEM-1024 캡슐화(@noble/post-quantum, NIST 보안 수준 5 — 2026-12-17 에 768 에서 올림) → HKDF-SHA256(@noble/hashes) → AES-256-GCM(@noble/ciphers)
 // WebCrypto(crypto.subtle) 를 쓰지 않는다 — https · localhost 에서만 있어, 다른 PC 에서 http 로 열면 봉투를 만들지 못해
 // 로그인이 되지 않았다. 난수는 crypto.getRandomValues (http 에서도 있다)
 // 알고리즘 교체 (2026-12-09): 판(v) 마다 구현을 SUITES 에 둔다. 서버(password_transport.SUITES)와 같은 판 번호 · 같은 구현으로 맞춘다.
@@ -31,10 +31,10 @@ function b64e(b: Uint8Array): string {
 
 type Sealed = { kem_ct: string; iv: string; ct: string };
 
-/** 1판 — ML-KEM-768 → HKDF-SHA256 → AES-256-GCM. 서버 짝: password_transport._MlKem768Suite */
-async function sealV1(k: PasswordKey, purpose: Purpose, fields: Record<string, string>): Promise<Sealed> {
-  const LABEL = "wiki-pwenv-v1";
-  const { cipherText, sharedSecret } = ml_kem768.encapsulate(b64d(k.public_key));
+/** 2판 — ML-KEM-1024 → HKDF-SHA256 → AES-256-GCM. 서버 짝: password_transport._MlKem1024Suite. 1판(ML-KEM-768)은 지웠다 */
+async function sealV2(k: PasswordKey, purpose: Purpose, fields: Record<string, string>): Promise<Sealed> {
+  const LABEL = "wiki-pwenv-v2";
+  const { cipherText, sharedSecret } = ml_kem1024.encapsulate(b64d(k.public_key));
   const key = hkdf(sha256, sharedSecret, b64d(k.challenge), enc.encode(`${LABEL}|${purpose}`), 32);
   sharedSecret.fill(0);
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -44,7 +44,7 @@ async function sealV1(k: PasswordKey, purpose: Purpose, fields: Record<string, s
 }
 
 // 판 번호 → 구현. 새 알고리즘은 판을 더한다 (서버와 같은 번호). 다 옮긴 옛 판은 지운다
-const SUITES: Record<number, (k: PasswordKey, purpose: Purpose, fields: Record<string, string>) => Promise<Sealed>> = { 1: sealV1 };
+const SUITES: Record<number, (k: PasswordKey, purpose: Purpose, fields: Record<string, string>) => Promise<Sealed>> = { 2: sealV2 };
 
 async function seal(purpose: Purpose, fields: Record<string, string>): Promise<PasswordEnvelope> {
   // api() 를 거치지 않는다 — 같은 요청 거르기가 앞 응답(이미 쓴 challenge)을 다시 내주면 안 된다

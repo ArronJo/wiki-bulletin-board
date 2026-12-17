@@ -46,9 +46,9 @@ def test_create_all_then_skip(where, capsys):
     assert cert.subject.rfc4514_string() == "CN=wiki"
     assert "localhost" in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
     # 양자내성 쌍도 함께 만든다 (2026-12-07) — 이름표 · SAN 은 RSA 쌍과 같다
-    pq_cert = x509.load_pem_x509_certificate((out / "tls-mldsa-65.crt").read_bytes())
-    assert isinstance(load_pem_private_key((out / "tls-mldsa-65.key").read_bytes(), None), mldsa.MLDSA65PrivateKey)
-    assert pq_cert.signature_algorithm_oid.dotted_string == "2.16.840.1.101.3.4.3.18"  # id-ml-dsa-65 (FIPS 204)
+    pq_cert = x509.load_pem_x509_certificate((out / "tls-mldsa-87.crt").read_bytes())
+    assert isinstance(load_pem_private_key((out / "tls-mldsa-87.key").read_bytes(), None), mldsa.MLDSA87PrivateKey)
+    assert pq_cert.signature_algorithm_oid.dotted_string == "2.16.840.1.101.3.4.3.19"  # id-ml-dsa-87 (RFC 9881)
     assert pq_cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value == \
         cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     printed = capsys.readouterr().out
@@ -100,12 +100,12 @@ def test_write_secret_keeps_bytes(tmp_path):
 
 
 def test_tls_self_signed_mldsa_key_is_private(tmp_path):
-    """ML-DSA-65 인증서 — 키는 권한 600, 인증서는 자기 키로 서명돼 있다."""
+    """ML-DSA-87 인증서 — 키는 권한 600, 인증서는 자기 키로 서명돼 있다."""
     import os
     import stat
 
     cert, key = tmp_path / "c.crt", tmp_path / "c.key"
-    keygen.tls_self_signed(cert, key, 825, ["DNS:localhost", "IP:127.0.0.1"], "mldsa65")
+    keygen.tls_self_signed(cert, key, 825, ["DNS:localhost", "IP:127.0.0.1"], "mldsa87")
     c = x509.load_pem_x509_certificate(cert.read_bytes())
     c.verify_directly_issued_by(c)  # 자체 서명이 맞다 (서명이 틀리면 예외)
     if os.name == "posix":  # Windows 는 권한 비트를 쓰지 않는다

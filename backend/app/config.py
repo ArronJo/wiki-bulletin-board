@@ -76,12 +76,12 @@ class Settings:
 
     @property
     def tls_pq_cert_path(self) -> Path:
-        """양자내성(ML-DSA-65) 자체 서명 인증서. nginx 가 RSA 인증서와 함께 걸고 브라우저에 맞는 것을 내준다 (03 §2-8)"""
-        return self.key_folder / "tls-mldsa-65.crt"
+        """양자내성(ML-DSA-87) 자체 서명 인증서. nginx 가 RSA 인증서와 함께 걸고 브라우저에 맞는 것을 내준다 (03 §2-8)"""
+        return self.key_folder / "tls-mldsa-87.crt"
 
     @property
     def tls_pq_key_path(self) -> Path:
-        return self.key_folder / "tls-mldsa-65.key"
+        return self.key_folder / "tls-mldsa-87.key"
 
     @property
     def db_path(self) -> Path:
@@ -114,7 +114,7 @@ def _ensure_outside_source(name: str, path: Path, source_root: Path) -> None:
 # 우선순위: 환경변수 WIKI_KEY_DIR > 이 파일 > 기본값 ~/.config/wiki-bulletin-board/
 KEY_VARS = ("WIKI_KEY_DIR",)
 # 서버 인증서 모드 (WIKI_TLS_CERT_MODE, 2026-12-07 요청자 지시). 기동 스크립트(board-ctl.sh · board_ctl_win.py)도 같은 값을 쓴다
-#   both  — RSA-2048 + ML-DSA-65 함께 (기본, 2026-12-16 요청자 지시 — 인증서 하나만 걸지 않는다). nginx 가 브라우저가 지원하는 쪽을 준다
+#   both  — RSA-2048 + ML-DSA-87 함께 (기본, 2026-12-16 요청자 지시 — 인증서 하나만 걸지 않는다). nginx 가 브라우저가 지원하는 쪽을 준다
 #   mldsa — ML-DSA 만 (2026-12-07 ~ 12-16 의 기본). ML-DSA 를 지원하지 않는 브라우저는 접속하지 못한다
 #   rsa   — RSA 만. 기관 인증서(tls.crt)를 넣었을 때
 TLS_CERT_MODES = ("mldsa", "both", "rsa")

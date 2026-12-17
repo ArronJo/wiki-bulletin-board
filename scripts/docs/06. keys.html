@@ -58,8 +58,8 @@
   secret-store.key       DB 비밀값        AES-256-GCM 256비트   ┘
   collab.key             동기화 서버      공유 비밀 256비트     ┐
   tls.crt · tls.key      HTTPS            RSA-2048 자체 서명    ├ 없으면 다시 만든다
-  tls-mldsa-65.crt · .key   HTTPS (양자내성) ML-DSA-65 자체 서명   ┘</pre>
-  <p><code>~</code> 는 홈 폴더 (Windows <code>C:\Users\&lt;이름&gt;</code>). 키 폴더를 소스 · 데이터 · 백업 폴더 안에 두면 기동이 멈춘다. 기관 인증서를 쓰려면 <code>tls.crt</code> · <code>tls.key</code> 를 바꿔 넣고 <code>WIKI_TLS_CERT_MODE=rsa</code> 으로 기동한다 (양자내성 자체 서명 인증서 <code>tls-mldsa-65.*</code> 를 걸지 않는다).</p>
+  tls-mldsa-87.crt · .key   HTTPS (양자내성) ML-DSA-87 자체 서명   ┘</pre>
+  <p><code>~</code> 는 홈 폴더 (Windows <code>C:\Users\&lt;이름&gt;</code>). 키 폴더를 소스 · 데이터 · 백업 폴더 안에 두면 기동이 멈춘다. 기관 인증서를 쓰려면 <code>tls.crt</code> · <code>tls.key</code> 를 바꿔 넣고 <code>WIKI_TLS_CERT_MODE=rsa</code> 으로 기동한다 (양자내성 자체 서명 인증서 <code>tls-mldsa-87.*</code> 를 걸지 않는다).</p>
 </section>
 
 <section class="s" id="s4">
@@ -85,7 +85,7 @@
     <tr><td class="k">페퍼 키</td><td><a href="../../backend/app/keygen.py">keygen.py:40</a></td><td>버전 1 + <code>secrets.token_bytes(32)</code></td><td>기동 멈춤 — <a href="../../backend/app/passwords.py">passwords.py:273</a></td></tr>
     <tr><td class="k">DB 비밀값 키</td><td><a href="../../backend/app/keygen.py">keygen.py:45</a></td><td><code>secrets.token_hex(32)</code></td><td>기동 멈춤 — <a href="../../backend/app/secret_store.py">secret_store.py:81</a></td></tr>
     <tr><td class="k">동기화 서버 키</td><td><a href="../../backend/app/keygen.py">keygen.py:50</a></td><td><code>secrets.token_urlsafe(32)</code></td><td>새로 만든다</td></tr>
-    <tr><td class="k">HTTPS 인증서</td><td><a href="../../backend/app/keygen.py">keygen.py <code>tls_self_signed</code></a></td><td>RSA-2048 · ML-DSA-65 (양자내성) 두 쌍, 825일</td><td>새로 만든다</td></tr>
+    <tr><td class="k">HTTPS 인증서</td><td><a href="../../backend/app/keygen.py">keygen.py <code>tls_self_signed</code></a></td><td>RSA-2048 · ML-DSA-87 (양자내성) 두 쌍, 825일</td><td>새로 만든다</td></tr>
   </table></div>
   <p class="nav"><a href="00.%20%EB%AA%A9%EC%B0%A8.md">목차</a> · 이전 <a href="05.%20db-backup.html">05. db-backup</a> · 다음 <a href="07.%20legalize-kr.html">07. legalize-kr.sh</a></p>
 </section>

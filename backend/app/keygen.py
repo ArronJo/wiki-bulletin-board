@@ -12,7 +12,7 @@ CBOM(backend/app/crypto_inventory.py)도 키 생성 위치로 이 파일만 가�
 | `secret-store.key` | DB 비밀값 키 | 대칭 암호키 — AES-256-GCM | 256비트, 16진수 64자 | 지도 API 키 등 DB 안 비밀값 · 업로드 파일 암호화 키를 여기서 뽑는다 (secret_store.py · file_store.py) |
 | `collab.key` | 동기화 서버 비밀값 | 공유 비밀 (API 인증용 토큰) | 256비트, URL-safe base64 43자 | FastAPI ↔ 동기화 서버 내부 API (collab.py · collab/server.mjs) |
 | `tls.crt` · `tls.key` | TLS 인증서 · 키 (RSA) | 비대칭 키쌍 — RSA-2048 + 자체 서명 X.509 (SHA-256) | PEM, 825일 | nginx HTTPS (scripts/board-ctl.sh · scripts/lib/board_ctl_win.py) |
-| `tls-mldsa-65.crt` · `tls-mldsa-65.key` | TLS 인증서 · 키 (양자내성) | 비대칭 키쌍 — ML-DSA-65 + 자체 서명 X.509 | PEM, 825일 | 위와 같다. nginx 가 두 인증서를 함께 걸고 ML-DSA 를 지원하는 브라우저에는 이것을, 아니면 RSA 를 내준다 (2026-12-07 요청자 지시, docs/design/03 §2-8) |
+| `tls-mldsa-87.crt` · `tls-mldsa-87.key` | TLS 인증서 · 키 (양자내성) | 비대칭 키쌍 — ML-DSA-87 + 자체 서명 X.509 | PEM, 825일 | 위와 같다. nginx 가 두 인증서를 함께 걸고 ML-DSA 를 지원하는 브라우저에는 이것을, 아니면 RSA 를 내준다 (2026-12-07 요청자 지시, docs/design/03 §2-8) |
 
 앞의 셋은 백업에 들어가지 않고 잃으면 되살릴 수 없다 — scripts/keys.sh 로 따로 보관한다.
 뒤의 것들은 없으면 다시 만들어도 된다 (동기화 서버는 재기동, 인증서는 브라우저가 새로 신뢰해야 한다).
@@ -53,13 +53,13 @@ def collab_secret() -> str:
     return secrets.token_urlsafe(KEY_BYTES)
 
 
-TLS_ALGOS = ("rsa", "mldsa65")
+TLS_ALGOS = ("rsa", "mldsa87")
 
 
 def tls_self_signed(cert: Path, key: Path, days: int, san: list[str], algo: str = "rsa") -> None:
     """자체 서명 서버 인증서 (CN=wiki · SAN · serverAuth · CA:FALSE).
 
-    algo: "rsa" — RSA-2048 · SHA-256 서명, "mldsa65" — ML-DSA-65 (FIPS 204, 양자내성. 해시를 따로 고르지 않는다).
+    algo: "rsa" — RSA-2048 · SHA-256 서명, "mldsa87" — ML-DSA-87 (FIPS 204, 양자내성. 해시를 따로 고르지 않는다).
     san: ["DNS:localhost", "IP:127.0.0.1", …]. 키 파일은 권한 600, 인증서는 644 (Windows 는 권한을 무시한다).
     """
     from cryptography import x509
@@ -82,7 +82,7 @@ def tls_self_signed(cert: Path, key: Path, days: int, san: list[str], algo: str 
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         digest, key_format = hashes.SHA256(), serialization.PrivateFormat.TraditionalOpenSSL
     else:
-        private = mldsa.MLDSA65PrivateKey.generate()
+        private = mldsa.MLDSA87PrivateKey.generate()
         digest, key_format = None, serialization.PrivateFormat.PKCS8  # ML-DSA 는 PKCS8 로만 저장된다
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wiki")])
     now = dt.datetime.now(dt.timezone.utc)
@@ -106,7 +106,7 @@ def tls_self_signed(cert: Path, key: Path, days: int, san: list[str], algo: str 
 
 # ---------- 명령 (scripts/keys.sh · keys.bat 의 create, 기동 스크립트의 keydir · ensure-tls 가 부른다) ----------
 
-TLS_PQ_CERT, TLS_PQ_KEY = "tls-mldsa-65.crt", "tls-mldsa-65.key"  # config.py tls_pq_*_path 와 같은 이름
+TLS_PQ_CERT, TLS_PQ_KEY = "tls-mldsa-87.crt", "tls-mldsa-87.key"  # config.py tls_pq_*_path 와 같은 이름
 TLS_DAYS = 825  # Apple 기기가 서버 인증서로 받아 주는 최대 유효 기간 (board-ctl 과 같은 값)
 KINDS = ("audit", "pepper", "secret", "collab", "tls")
 LABEL = {"audit": "감사 로그 키", "pepper": "비밀번호 페퍼", "secret": "DB 비밀값 키",
@@ -117,7 +117,7 @@ ROLE = {
     "pepper": "비밀번호 해시에 섞는 서버 비밀값 — DB 가 새어도 비밀번호를 대입해 볼 수 없게 한다. 잃으면 아무도 로그인하지 못한다",
     "secret": "DB 에 넣는 비밀값(지도 API 키 등)과 업로드 파일(이미지 · 첨부 · 타임라인 문서)을 AES-256-GCM 으로 암호화한다. 잃으면 그 값과 모든 업로드 파일을 열 수 없다",
     "collab": "FastAPI 와 동기화 서버(공동 편집)가 서로를 확인하는 내부 통신 비밀값. 없으면 다시 만든다",
-    "tls": "브라우저 ↔ nginx 사이 HTTPS 에 쓰는 자체 서명 인증서와 개인키 — RSA-2048 과 양자내성 ML-DSA-65 두 쌍. 없으면 다시 만든다",
+    "tls": "브라우저 ↔ nginx 사이 HTTPS 에 쓰는 자체 서명 인증서와 개인키 — RSA-2048 과 양자내성 ML-DSA-87 두 쌍. 없으면 다시 만든다",
 }
 
 def default_san() -> list[str]:
@@ -200,7 +200,7 @@ def create(kinds: list[str], out: Path | None = None) -> int:
         else:
             san = default_san()
             tls_self_signed(cert, path, TLS_DAYS, san)
-            tls_self_signed(pq_cert, pq_key, TLS_DAYS, san, "mldsa65")
+            tls_self_signed(pq_cert, pq_key, TLS_DAYS, san, "mldsa87")
             path = f"{path} · {cert} · {pq_key} · {pq_cert}"
         print(f"만듦    {LABEL[kind]:<14} {path}")
         print(f"        {ROLE[kind]}")
@@ -224,7 +224,7 @@ def create(kinds: list[str], out: Path | None = None) -> int:
 
 
 def ensure_tls(days: int, san: list[str]) -> int:
-    """기동 스크립트용 — 키 폴더에 인증서가 없으면 만든다. RSA 쌍과 ML-DSA-65 쌍을 따로 본다 (모드에 따라 한쪽만).
+    """기동 스크립트용 — 키 폴더에 인증서가 없으면 만든다. RSA 쌍과 ML-DSA-87 쌍을 따로 본다 (모드에 따라 한쪽만).
 
     RSA 쌍이 없으면 옛 위치(데이터 폴더 tls/wiki.*)에서 옮기거나 새로 만든다.
     옛 인증서를 옮기는 이유: 새로 만들면 브라우저 · 다른 PC 에 신뢰 등록한 인증서가 쓸모없어진다 (2026-11-29 키 폴더로 모음).
@@ -240,7 +240,7 @@ def ensure_tls(days: int, san: list[str]) -> int:
     if s.tls_cert_mode in ("both", "rsa"):
         pairs.append(("rsa", s.tls_cert_path, s.tls_key_path))
     if s.tls_cert_mode in ("both", "mldsa"):
-        pairs.append(("mldsa65", s.tls_pq_cert_path, s.tls_pq_key_path))
+        pairs.append(("mldsa87", s.tls_pq_cert_path, s.tls_pq_key_path))
     for _, cert, key in pairs:
         if (cert.exists() or key.exists()) and not (cert.is_file() and key.is_file()):
             print(f"인증서 · 키 중 하나만 있습니다: {cert} · {key}. 둘 다 치우거나 짝을 맞추세요", file=sys.stderr)
@@ -248,13 +248,8 @@ def ensure_tls(days: int, san: list[str]) -> int:
     for algo, cert, key in pairs:
         if cert.is_file() and key.is_file():
             continue
-        # 옛 이름(2026-12-17 전, tls-mldsa.*) — 이름에 매개변수 집합(-65)을 붙였다. 다시 만들지 않고 옮긴다 (신뢰 등록한 PC 가 그대로 쓰게)
-        old_pq_cert, old_pq_key = cert.with_name("tls-mldsa.crt"), key.with_name("tls-mldsa.key")
-        if algo == "mldsa65" and old_pq_cert.is_file() and old_pq_key.is_file() and not (cert.exists() or key.exists()):
-            old_pq_key.rename(key)
-            old_pq_cert.rename(cert)
-            print(f"인증서 이름을 바꿨습니다: {old_pq_cert.name} → {cert.name}")
-            continue
+        # 옛 ML-DSA-65 쌍(tls-mldsa.* · tls-mldsa-65.*, 2026-12-17 전)은 쓰지 않는다 — 보안 수준 5 로 올리며 ML-DSA-87 을 새로 만든다.
+        # 옛 파일은 지우지 않고 그대로 둔다 (키를 스스로 지우지 않는다). 신뢰 등록한 PC 는 새 인증서를 다시 등록해야 한다
         old_cert, old_key = s.data_dir / "tls" / "wiki.crt", s.data_dir / "tls" / "wiki.key"
         if algo == "rsa" and old_cert.is_file() and old_key.is_file():
             cert.parent.mkdir(parents=True, exist_ok=True)
@@ -263,7 +258,7 @@ def ensure_tls(days: int, san: list[str]) -> int:
             print(f"인증서를 키 폴더로 옮겼습니다: {old_cert.parent} → {cert.parent}")
             continue
         tls_self_signed(cert, key, days, san, algo)
-        label = "RSA-2048" if algo == "rsa" else "ML-DSA-65 (양자내성)"
+        label = "RSA-2048" if algo == "rsa" else "ML-DSA-87 (양자내성)"
         print(f"자체 서명 인증서를 만들었습니다 — {label}: {cert} ({','.join(san)})")
     return 0
 

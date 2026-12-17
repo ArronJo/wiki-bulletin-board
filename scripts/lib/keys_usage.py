@@ -35,7 +35,7 @@ def usage() -> str:
   secret  secret-store.key      DB 비밀값        AES-256-GCM 256비트    잃으면 되살릴 수 없다 — export 로 보관
   collab  collab.key            동기화 서버      공유 비밀 256비트      없으면 다시 만든다
   tls     tls.crt · tls.key     HTTPS            RSA-2048 자체 서명     없으면 다시 만든다
-          tls-mldsa-65.crt · .key  HTTPS (양자내성) ML-DSA-65 자체 서명    없으면 다시 만든다. 지원하는 브라우저에만 쓰인다
+          tls-mldsa-87.crt · .key  HTTPS (양자내성) ML-DSA-87 자체 서명    없으면 다시 만든다. 지원하는 브라우저에만 쓰인다
 
 규칙
   - create 는 서버의 키 폴더가 아니라 scripts/keys/ 에 만든다 (저장소에 올라가지 않는다). 있는 파일은 덮어쓰지 않는다

@@ -111,7 +111,7 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 | `secret-store.key` | AES-256-GCM | DB 에 넣는 비밀값(지도 API 키 등)을 암호화한다 | 그 값을 열 수 없다 |
 | `collab.key` | HMAC-SHA256 | FastAPI 와 동기화 서버(공동 편집)가 내부 요청마다 서명한다. 기동마다 새로 만든다 | 다시 만든다 |
 | `tls.crt` · `tls.key` | RSA-2048 · SHA-256 서명 | HTTPS 인증서와 개인키 (자체 서명, §8) | 다시 만든다 |
-| `tls-mldsa-65.crt` · `tls-mldsa-65.key` | ML-DSA-65 (FIPS 204, 양자내성) | HTTPS 인증서와 개인키 (자체 서명, §8) | 다시 만든다 |
+| `tls-mldsa-87.crt` · `tls-mldsa-87.key` | ML-DSA-87 (FIPS 204, 양자내성) | HTTPS 인증서와 개인키 (자체 서명, §8) | 다시 만든다 |
 
 키를 미리 만들지 않으면 서버가 첫 기동 때 키 폴더에 스스로 만든다.
 
@@ -127,12 +127,12 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 
 ## 8. TLS (HTTPS 인증서)
 
-브라우저는 nginx 와 HTTPS 로만 통신한다. 인증서는 키 폴더의 `tls-mldsa-65.crt` · `tls-mldsa-65.key`(양자내성 ML-DSA-65)와 `tls.crt` · `tls.key`(RSA-2048)다 — 기본 모드(`both`)는 둘 다 걸고, 브라우저가 ML-DSA 를 지원하면 ML-DSA, 아니면 RSA 를 준다. 어느 쪽이든 키 교환은 양자내성 하이브리드(X25519MLKEM768)이고, 로그인 비밀번호는 따로 ML-KEM-768 봉투로 보낸다.
+브라우저는 nginx 와 HTTPS 로만 통신한다. 인증서는 키 폴더의 `tls-mldsa-87.crt` · `tls-mldsa-87.key`(양자내성 ML-DSA-87)와 `tls.crt` · `tls.key`(RSA-2048)다 — 기본 모드(`both`)는 둘 다 걸고, 브라우저가 ML-DSA 를 지원하면 ML-DSA, 아니면 RSA 를 준다. 어느 쪽이든 키 교환은 양자내성 하이브리드(X25519MLKEM768)이고, 로그인 비밀번호는 따로 ML-KEM-1024 봉투로 보낸다.
 
 | 경우 | 할 일 |
 |---|---|
 | 자체 서명 (기본) | 할 일 없음 — 없으면 첫 기동 때 만든다. 브라우저에 인증서 경고가 뜬다 |
-| 다른 PC 에서 접속 | 인증서에 서버 이름 · 주소를 넣는다: `tls.crt` · `tls.key` · `tls-mldsa-65.crt` · `tls-mldsa-65.key` 를 지우고 `WIKI_TLS_NAMES=wiki.example,10.0.0.5` 로 기동 (새로 만들 때만 반영) |
+| 다른 PC 에서 접속 | 인증서에 서버 이름 · 주소를 넣는다: `tls.crt` · `tls.key` · `tls-mldsa-87.crt` · `tls-mldsa-87.key` 를 지우고 `WIKI_TLS_NAMES=wiki.example,10.0.0.5` 로 기동 (새로 만들 때만 반영) |
 | 기관 인증서 | `tls.crt` 에 서버 인증서 + 중간 인증서를 이어 붙인 파일, `tls.key` 에 개인키를 넣고 `WIKI_TLS_CERT_MODE=rsa` 로 다시 시작 (양자내성 자체 서명 인증서를 걸지 않는다) — [nginx: 인증서 체인](https://nginx.org/en/docs/http/configuring_https_servers.html#chains) |
 | 인증서 모드 | `WIKI_TLS_CERT_MODE` — `both`(기본, RSA + ML-DSA) · `mldsa`(ML-DSA 만 — 지원하지 않는 브라우저는 접속 실패. `ML-DSA` 로 적어도 된다) · `rsa`(RSA 만) |
 | HTTPS 끄기 | `WIKI_TLS=0` — 시험 전용 (로그인 쿠키가 평문으로 다닌다) |

@@ -7,7 +7,7 @@
 #   동기화  : 127.0.0.1:${WIKI_COLLAB_PORT:-8310} (공동 편집, nginx /collab 만 접속)
 #
 # - nginx 가 없으면 기동하지 않는다 — 없으면 감사 로그의 접속 IP 를 믿을 수 없다 (docs/design/03 §2-5)
-# - 인증서가 없으면 자체 서명 인증서를 키 폴더에 만든다 — 기본 RSA-2048 + ML-DSA-65, 모드에 따라 하나만 (docs/design/03 §2-6 · 2-8)
+# - 인증서가 없으면 자체 서명 인증서를 키 폴더에 만든다 — 기본 RSA-2048 + ML-DSA-87, 모드에 따라 하나만 (docs/design/03 §2-6 · 2-8)
 # - 콘솔 출력(최초 등록 토큰 포함)은 데이터 폴더 run/console.log (권한 0600) 에 쓴다.
 #   토큰을 앱 로그(logs/)에 남기지 않기 위해 logs/ 와 나눈다 (FR-79)
 # - macOS 기본 bash 3.2 에서도 돈다
@@ -71,9 +71,9 @@ key_dir() { (cd "$ROOT/backend" && .venv/bin/python -m app.keygen keydir); }
 KEY_DIR="$(key_dir 2>/dev/null || true)"
 TLS_CERT="$KEY_DIR/tls.crt"
 TLS_KEY="$KEY_DIR/tls.key"
-# 양자내성(ML-DSA-65) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
-TLS_PQ_CERT="$KEY_DIR/tls-mldsa-65.crt"
-TLS_PQ_KEY="$KEY_DIR/tls-mldsa-65.key"
+# 양자내성(ML-DSA-87) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
+TLS_PQ_CERT="$KEY_DIR/tls-mldsa-87.crt"
+TLS_PQ_KEY="$KEY_DIR/tls-mldsa-87.key"
 # 서버 인증서 모드 — both(RSA + ML-DSA, 기본) · mldsa(ML-DSA 만) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
 TLS_CERT_MODE="$(printf '%s' "${WIKI_TLS_CERT_MODE:-both}" | tr '[:upper:]' '[:lower:]' | tr -d '_-')"
 TLS_CERTS="$RUN_DIR/tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다
@@ -516,9 +516,9 @@ ssl_certificate_key $TLS_PQ_KEY;"; ca="$ca $TLS_PQ_CERT"
     # shellcheck disable=SC2086 — 경로에 공백이 없다 (키 폴더 경로에 공백이 있으면 아래 cat 이 실패해 기동이 멈춘다)
     cat $ca > "$TLS_CA"
     case "$TLS_CERT_MODE" in
-      both)  echo "서버 인증서 = both — RSA-2048 + ML-DSA-65 (브라우저가 지원하는 쪽을 준다)" ;;
+      both)  echo "서버 인증서 = both — RSA-2048 + ML-DSA-87 (브라우저가 지원하는 쪽을 준다)" ;;
       rsa)   echo "서버 인증서 = rsa — RSA-2048 만" ;;
-      mldsa) echo "서버 인증서 = mldsa — ML-DSA-65 만"
+      mldsa) echo "서버 인증서 = mldsa — ML-DSA-87 만"
              echo "경고: ML-DSA 를 지원하지 않는 브라우저 · 클라이언트는 경고 화면 없이 접속에 실패합니다 (WIKI_TLS_CERT_MODE=both 면 RSA 로 받는다)" ;;
     esac
 }
@@ -653,12 +653,12 @@ prepare_nginx() {
   if [ "$TLS_CERT_MODE" = "both" ] && [ -s "$TLS_CERTS" ] && pq_cert_fails; then
     printf '%s\n' "ssl_certificate $TLS_CERT;" "ssl_certificate_key $TLS_KEY;" > "$TLS_CERTS"
     cat "$TLS_CERT" > "$TLS_CA"
-    echo "경고: nginx 가 양자내성(ML-DSA-65) 인증서를 읽지 못해 RSA 인증서만 겁니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
+    echo "경고: nginx 가 양자내성(ML-DSA-87) 인증서를 읽지 못해 RSA 인증서만 겁니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
     echo "대안: ML-DSA 를 지원하는 OpenSSL 로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/design/03. 아키텍처.md §2-8)" >&2
     echo "대안: 키 파일이 깨졌으면 지우고 다시 시작하면 새로 만듭니다 — rm \"$TLS_PQ_CERT\" \"$TLS_PQ_KEY\" (그 인증서를 신뢰 등록한 PC 는 다시 등록해야 한다)" >&2
   fi
   if [ "$TLS_CERT_MODE" = "mldsa" ] && pq_cert_fails; then
-    echo "오류: mldsa 모드인데 nginx 가 ML-DSA-65 인증서를 읽지 못했습니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
+    echo "오류: mldsa 모드인데 nginx 가 ML-DSA-87 인증서를 읽지 못했습니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
     echo "대안: WIKI_TLS_CERT_MODE=both 로 기동하거나(RSA 로 받는다), 키 파일이 깨졌으면 rm \"$TLS_PQ_CERT\" \"$TLS_PQ_KEY\" 후 다시 시작" >&2
     exit 1
   fi

@@ -42,13 +42,13 @@ def _check_password_transport() -> str:
     _package_version("cryptography", "cryptography")
     try:
         from cryptography.hazmat.primitives.asymmetric import mlkem
-        key = mlkem.MLKEM768PrivateKey.generate()
+        key = mlkem.MLKEM1024PrivateKey.generate()
         shared, ct = key.public_key().encapsulate()
         ok = key.decapsulate(ct) == shared
     except Exception as exc:  # UnsupportedAlgorithm 등
-        raise StartupCheckError(f"ML-KEM-768 을 쓸 수 없습니다: {exc}") from exc
+        raise StartupCheckError(f"ML-KEM-1024 을 쓸 수 없습니다: {exc}") from exc
     if not ok:
-        raise StartupCheckError("ML-KEM-768 자체 확인 실패")
+        raise StartupCheckError("ML-KEM-1024 자체 확인 실패")
     from .password_transport import describe
     return describe()
 

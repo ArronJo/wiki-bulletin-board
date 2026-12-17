@@ -81,7 +81,7 @@ TLS = ENV.get("WIKI_TLS", "1") == "1"
 
 
 def _key_dir() -> Path | None:
-    """키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR). 인증서도 여기 tls.crt · tls.key · tls-mldsa-65.crt · tls-mldsa-65.key"""
+    """키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR). 인증서도 여기 tls.crt · tls.key · tls-mldsa-87.crt · tls-mldsa-87.key"""
     sys.path.insert(0, str(ROOT / "backend"))
     try:
         from app.config import load_settings
@@ -94,9 +94,9 @@ def _key_dir() -> Path | None:
 KEY_DIR = _key_dir()
 TLS_CERT = (KEY_DIR or DATA_DIR) / "tls.crt"
 TLS_KEY = (KEY_DIR or DATA_DIR) / "tls.key"
-# 양자내성(ML-DSA-65) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
-TLS_PQ_CERT = (KEY_DIR or DATA_DIR) / "tls-mldsa-65.crt"
-TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa-65.key"
+# 양자내성(ML-DSA-87) 인증서 — RSA 인증서와 함께 건다. nginx 가 브라우저가 지원하는 쪽을 골라 내준다 (docs/design/03 §2-8)
+TLS_PQ_CERT = (KEY_DIR or DATA_DIR) / "tls-mldsa-87.crt"
+TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa-87.key"
 # 서버 인증서 모드 — both(RSA + ML-DSA, 기본) · mldsa(ML-DSA 만) · rsa(기관 인증서를 넣었을 때). 값 검사는 backend/app/config.py (03 §2-8)
 TLS_CERT_MODE = (ENV.get("WIKI_TLS_CERT_MODE") or "both").strip().lower().replace("-", "").replace("_", "")
 TLS_CERTS = RUN_DIR / "tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다
@@ -595,9 +595,9 @@ def ensure_cert() -> None:
     TLS_CERTS.write_text("".join(f"ssl_certificate {ngx_path(c)};\nssl_certificate_key {ngx_path(k)};\n" for c, k in pairs),
                          encoding="utf-8")
     TLS_CA.write_bytes(b"".join(c.read_bytes() for c, _ in pairs))
-    print({"both": "서버 인증서 = both — RSA-2048 + ML-DSA-65 (브라우저가 지원하는 쪽을 준다)",
+    print({"both": "서버 인증서 = both — RSA-2048 + ML-DSA-87 (브라우저가 지원하는 쪽을 준다)",
            "rsa": "서버 인증서 = rsa — RSA-2048 만",
-           "mldsa": "서버 인증서 = mldsa — ML-DSA-65 만"}[TLS_CERT_MODE], flush=True)
+           "mldsa": "서버 인증서 = mldsa — ML-DSA-87 만"}[TLS_CERT_MODE], flush=True)
     if TLS_CERT_MODE == "mldsa":
         err("경고: ML-DSA 를 지원하지 않는 브라우저 · 클라이언트는 경고 화면 없이 접속에 실패합니다 (WIKI_TLS_CERT_MODE=both 면 RSA 로 받는다)")
 
@@ -660,13 +660,13 @@ def prepare_nginx(nginx: str) -> None:
         TLS_CA.write_bytes(TLS_CERT.read_bytes())
         v = subprocess.run([nginx, "-V"], capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW)
         found = re.findall(r"OpenSSL [0-9.]+", v.stdout + v.stderr)
-        err(f"경고: nginx 가 양자내성(ML-DSA-65) 인증서를 읽지 못해 RSA 인증서만 겁니다 — {found[-1] if found else 'OpenSSL 버전 모름'}")
+        err(f"경고: nginx 가 양자내성(ML-DSA-87) 인증서를 읽지 못해 RSA 인증서만 겁니다 — {found[-1] if found else 'OpenSSL 버전 모름'}")
         err("대안: ML-DSA 를 지원하는 OpenSSL 로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/design/03. 아키텍처.md §2-8)")
         err(f'대안: 키 파일이 깨졌으면 지우고 다시 시작하면 새로 만듭니다 — del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" (그 인증서를 신뢰 등록한 PC 는 다시 등록해야 한다)')
         r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
                            creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0 and TLS_CERT_MODE == "mldsa":
-        err("오류: mldsa 모드인데 nginx 설정 검사에 실패했습니다 — nginx 가 ML-DSA-65 인증서를 읽지 못했을 수 있습니다 (nginx -V 로 OpenSSL 확인)")
+        err("오류: mldsa 모드인데 nginx 설정 검사에 실패했습니다 — nginx 가 ML-DSA-87 인증서를 읽지 못했을 수 있습니다 (nginx -V 로 OpenSSL 확인)")
         err(f'대안: WIKI_TLS_CERT_MODE=both 로 기동하거나(RSA 로 받는다), 키 파일이 깨졌으면 del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" 후 다시 시작')
     if r.returncode != 0:
         err(f"nginx 설정 검사에 실패했습니다:\n{r.stdout}{r.stderr}")

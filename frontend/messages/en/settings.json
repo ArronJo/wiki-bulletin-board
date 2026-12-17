@@ -230,7 +230,7 @@
         },
         "tls_pq_key": {
           "name": "HTTPS private key (quantum-resistant)",
-          "role": "Private key of the quantum-resistant (ML-DSA-65) certificate. Browsers that support this signature get this pair; others get the RSA pair above. Recreated if missing (not needed in run modes with HTTPS off)."
+          "role": "Private key of the quantum-resistant (ML-DSA-87) certificate. Browsers that support this signature get this pair; others get the RSA pair above. Recreated if missing (not needed in run modes with HTTPS off)."
         },
         "tls_pq_cert": {
           "name": "HTTPS certificate (quantum-resistant)",
