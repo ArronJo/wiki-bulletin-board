@@ -411,13 +411,18 @@ def login(
 ):
     # 아이디는 봉투 안에 있다 — 주소별 상한을 먼저 보고(봉투를 열기 전에), 연 뒤 주소 + 아이디별 상한을 본다
     _throttle(request, at, "login_throttle")
-    data = _open(request, body.password_envelope, "login")
+    # 로그인 challenge 는 비밀번호가 맞았을 때만 쓴 것으로 기록한다 (보안 점검 F1 남은 부분, 2026-12-17) — 쓰레기 봉투 ·
+    # 틀린 비밀번호는 표에 자리를 차지하지 않아, 주소를 많이 가진 공격자도 표를 채워 모두의 로그인을 503 으로 만들 수 없다.
+    # 틀린 봉투를 다시 보내면 같은 '틀림' 이 한 번 더 기록될 뿐이다 (비밀번호를 바꿔 넣을 수는 없다)
+    transport = request.app.state.password_transport
+    data = transport.open(body.password_envelope, "login", consume=False)
     _login_throttle(request, at, data["login_id"])
     with _admit():
-        return _login(data, request, response, conn, at)
+        return _login(data, request, response, conn, at, lambda: transport.consume(body.password_envelope, "login"))
 
 
-def _login(data: dict[str, str], request: Request, response: Response, conn: sqlite3.Connection, at: datetime):
+def _login(data: dict[str, str], request: Request, response: Response, conn: sqlite3.Connection, at: datetime,
+           consume):
     password = data["password"]
     login_id = data["login_id"].strip().lower()
     ip = client_ip(request)
@@ -457,6 +462,7 @@ def _login(data: dict[str, str], request: Request, response: Response, conn: sql
         # 이번 시도로 잠기거나 대기에 들어가도 응답은 '틀림' 이다 — 잠김은 다음에 맞혔을 때 알려 준다
         _record_failure(conn, uid, login_id, at, ip, "auth.login_fail")
         raise ApiError(401, "LOGIN_FAILED", LOGIN_FAILED_MESSAGE)
+    consume()  # 맞힌 봉투는 여기서 끝 — 같은 봉투가 동시에 와도 하나만 지나간다
     if temp_password_expired(row, at):
         # 비밀번호는 맞혔다 — 실패 횟수는 올리지 않는다. 맞힌 뒤에만 알려 주므로 만료 여부가 남에게 드러나지 않는다
         with tx(conn):

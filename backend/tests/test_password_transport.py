@@ -39,6 +39,25 @@ def test_envelope_logs_in_once_and_replay_fails(env):
     assert r.status_code == 400 and r.json()["code"] == "PASSWORD_KEY_EXPIRED"
 
 
+def test_failed_login_envelopes_do_not_fill_the_used_table(env):
+    """로그인 challenge 는 비밀번호가 맞았을 때만 표에 남는다 — 주소가 많은 공격자도 쓰레기 봉투 · 틀린 비밀번호로
+    표를 채워 모두의 로그인을 503 으로 만들 수 없다 (보안 점검 F1 남은 부분)"""
+    client, _, _ = setup_with_member(env)
+    client.post("/api/auth/logout")
+    used = client.app.state.password_transport._used
+    before = len(used)
+    junk = seal(client, "login", {"x": "y"})  # 열리지만 필드가 틀린 봉투
+    assert _login(client, junk).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
+    wrong = seal(client, "login", {"login_id": "kim", "password": "Wrong123!"})
+    assert _login(client, wrong).json()["code"] == "LOGIN_FAILED"
+    assert _login(client, wrong).json()["code"] == "LOGIN_FAILED"  # 다시 보내도 같은 '틀림' 일 뿐
+    nobody = seal(client, "login", {"login_id": "nobody", "password": GOOD_PW})
+    assert _login(client, nobody).json()["code"] == "LOGIN_FAILED"
+    assert len(used) == before
+    assert _login(client, seal(client, "login", {"login_id": "kim", "password": GOOD_PW})).status_code == 200
+    assert len(used) == before + 1
+
+
 def test_purpose_is_bound(env):
     client, _, _ = setup_with_member(env)
     client.post("/api/auth/logout")

@@ -143,8 +143,8 @@ class PasswordTransport:
         return {"v": v, "alg": SUITES[v].alg, "key_id": self.key_id, "public_key": self._public_b64[v],
                 "challenge": challenge, "expires_in": PASSWORD_CHALLENGE_TTL_SECONDS}
 
-    def _take(self, raw: bytes, purpose: str) -> None:
-        """서명 · 만료를 보고, 처음 쓰는 것이면 만료까지 기억한다. 아니면 PASSWORD_KEY_EXPIRED"""
+    def _check(self, raw: bytes) -> tuple[float, float]:
+        """서명 · 만료를 본다. (만료, 지금) — 둘 다 monotonic. 틀리면 PASSWORD_KEY_EXPIRED"""
         body, mac = raw[:-_MAC_BYTES], raw[-_MAC_BYTES:]
         if not hmac.compare_digest(mac, self._mac(body)):
             raise _expired()  # 이 서버가 내준 것이 아니다 (다시 띄우기 전에 받은 것 포함)
@@ -152,6 +152,11 @@ class PasswordTransport:
         expires = self._started + int.from_bytes(body[_NONCE_BYTES:], "big")
         if expires <= now:
             raise _expired()
+        return expires, now
+
+    def _take(self, raw: bytes, purpose: str) -> None:
+        """서명 · 만료를 보고, 처음 쓰는 것이면 만료까지 기억한다. 아니면 PASSWORD_KEY_EXPIRED"""
+        expires, now = self._check(raw)
         with self._lock:
             # 쓴 순서대로 쌓이므로 앞에서부터 지난 것을 버린다 (TTL 이 같아 늦어도 TTL 한 번 안에 비워진다)
             while self._used and next(iter(self._used.values()))[0] <= now:
@@ -164,8 +169,9 @@ class PasswordTransport:
             self._used[raw] = (expires, purpose)
             self._count[purpose] += 1
 
-    def open(self, env: Envelope, purpose: Purpose) -> dict[str, str]:
-        """봉투를 열어 담긴 필드(FIELDS[purpose])를 돌려준다. 틀리면 400 (어디서 틀렸는지는 알려주지 않는다)."""
+    def open(self, env: Envelope, purpose: Purpose, *, consume: bool = True) -> dict[str, str]:
+        """봉투를 열어 담긴 필드(FIELDS[purpose])를 돌려준다. 틀리면 400 (어디서 틀렸는지는 알려주지 않는다).
+        consume=False — 쓴 표에 넣지 않고, 이미 쓴 것인지만 본다. 부르는 쪽이 성공한 뒤 consume() 으로 넣는다 (로그인)"""
         suite = SUITES.get(env.v)
         if suite is None:
             raise _invalid()
@@ -175,7 +181,13 @@ class PasswordTransport:
         kem_ct = _b64d(env.kem_ct, exact=suite.kem_ct_bytes)
         iv = _b64d(env.iv, exact=_IV_BYTES)
         ct = _b64d(env.ct, max_len=_CT_MAX)
-        self._take(salt, purpose)  # 맞든 틀리든 한 번 쓰면 끝
+        if consume:
+            self._take(salt, purpose)  # 맞든 틀리든 한 번 쓰면 끝
+        else:
+            self._check(salt)
+            with self._lock:
+                if salt in self._used:
+                    raise _expired()  # 이미 썼다 (재전송)
         try:
             plain = suite.open(self._private[env.v], salt, kem_ct, iv, ct, self.key_id, purpose)
         except (ValueError, InvalidTag):
@@ -191,6 +203,11 @@ class PasswordTransport:
         if not all(_utf8_ok(v) for v in data.values()):
             raise _invalid()
         return data
+
+
+    def consume(self, env: Envelope, purpose: Purpose) -> None:
+        """open(consume=False) 로 연 봉투의 challenge 를 쓴 것으로 기록한다. 이미 썼으면(동시 재전송) PASSWORD_KEY_EXPIRED"""
+        self._take(_b64d(env.challenge, exact=_NONCE_BYTES + _EXP_BYTES + _MAC_BYTES), purpose)
 
 
 def _utf8_ok(s: str) -> bool:
