@@ -62,7 +62,7 @@ function ItemForm({ draft, setDraft, statuses, bodyMax, disabled }: { draft: Dra
           {t("form.body")}
           <span className="font-normal text-slate-400">{t("form.bodyCount", { n: draft.body.length, max: bodyMax })}</span>
         </span>
-        <textarea value={draft.body} onChange={f("body")} maxLength={bodyMax} rows={3} placeholder={t("form.bodyPlaceholder")} disabled={disabled} className={`mt-1 resize-y ${input}`} />
+        <textarea value={draft.body} onChange={f("body")} maxLength={bodyMax} rows={6} placeholder={t("form.bodyPlaceholder")} disabled={disabled} className={`mt-1 resize-y ${input}`} />
       </label>
     </div>
   );
