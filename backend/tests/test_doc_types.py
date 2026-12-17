@@ -5,14 +5,52 @@ from __future__ import annotations
 import email.message
 import gzip
 import io
+import struct
 import tarfile
 import zipfile
+import zlib
+from pathlib import Path
+
+import py7zr
 
 import pytest
 from PIL import Image
 
 from app import doc_types
 from app.errors import ApiError
+
+
+DATA = Path(__file__).parent / "data"  # 시험 파일: oletools 0.60.2 · rarfile 4.5 소스 묶음의 tests 폴더에서 가져왔다
+
+
+def _7z(files: dict[str, bytes], password: str | None = None, header_encryption: bool = False) -> bytes:
+    buf = io.BytesIO()
+    with py7zr.SevenZipFile(buf, "w", password=password, header_encryption=header_encryption) as z:
+        for name, data in files.items():
+            z.writestr(data, name)
+    return buf.getvalue()
+
+
+def _vint(n: int) -> bytes:
+    out = b""
+    while True:
+        b, n = n & 0x7F, n >> 7
+        if not n:
+            return out + bytes([b])
+        out += bytes([b | 0x80])
+
+
+def _rar(files: dict[str, bytes]) -> bytes:
+    """RAR5, 압축하지 않은 항목만 (rar 를 만드는 도구가 없어 형식대로 쓴다 — rarfile 이 CRC 까지 확인하고 읽는다)"""
+    def hdr(body: bytes) -> bytes:
+        size = _vint(len(body))
+        return struct.pack("<I", zlib.crc32(size + body)) + size + body
+    out = b"Rar!\x1a\x07\x01\x00" + hdr(_vint(1) + _vint(0) + _vint(0))
+    for name, data in files.items():
+        n = name.encode()
+        out += hdr(_vint(2) + _vint(2) + _vint(len(data)) + _vint(4) + _vint(len(data)) + _vint(0x20)
+                   + struct.pack("<I", zlib.crc32(data)) + _vint(0) + _vint(0) + _vint(len(n)) + n) + data
+    return out + hdr(_vint(5) + _vint(0) + _vint(0))
 
 
 def _img(fmt: str) -> bytes:
@@ -70,7 +108,9 @@ def _refused(data: bytes, name: str) -> str:
     ("a.eml", _eml()), ("b.eml", _eml(("메모.txt", b"hello"))),
     ("a.tar", _tar({"docs/a.txt": b"hello"})), ("a.tgz", _tar({"a.txt": b"x"}, "w:gz")),
     ("a.tar.gz", _tar({"a.txt": b"x"}, "w:gz")), ("app.log.gz", gzip.compress(b"log line")),
-    ("a.7z", b"7z\xbc\xaf\x27\x1c" + b"\0" * 26), ("a.rar", b"Rar!\x1a\x07\x01\x00" + b"\0" * 8),
+    ("a.7z", _7z({"docs/a.txt": b"hello"})), ("b.7z", _7z({"a.txt": b"hi"}, password="pw")),  # 내용만 암호 — 이름은 본다
+    ("a.rar", _rar({"docs/a.txt": b"hello"})), ("b.rar", (DATA / "rar5-crc.rar").read_bytes()),  # 압축 항목 — unrar 없이 목록만
+    ("a.ppt", (DATA / "embedded-simple-2007.ppt").read_bytes()),
 ])
 def test_new_types_accepted(name, data):
     assert _ok(data, name) == name.rsplit(".", 1)[-1].lower()
@@ -83,6 +123,10 @@ def test_new_types_accepted(name, data):
     ("a.eml", b"\x00\x01binary"), ("a.eml", b"just text without headers"),
     ("a.odt", _zip({"mimetype": b"application/vnd.oasis.opendocument.text", "Basic/Standard/Module1.xml": b"x"})),  # 매크로
     ("a.tar", b"not a tar"), ("a.gz", b"not gzip"),
+    ("c.7z", _7z({"a.txt": b"hi"}, password="pw", header_encryption=True)),  # 목록에 암호 — 안을 볼 수 없다
+    ("c.rar", (DATA / "rar5-hpsw.rar").read_bytes()),                        # 목록에 암호
+    ("m.ppt", (DATA / "sample_with_vba.ppt").read_bytes()),                  # 본문 스트림 안의 VBA 매크로
+    ("m.xls", (DATA / "excel4_sample_macro.xls").read_bytes()),              # Excel4(XLM) 매크로
     ("a.html", b"<html></html>"),                            # 브라우저가 실행하는 글자 파일은 받지 않는다 (.js 는 실행 파일로 거절)
 ])
 def test_mismatch_or_unsupported_refused(name, data):
@@ -95,6 +139,11 @@ def test_mismatch_or_unsupported_refused(name, data):
     ("a.tar", _tar({"bin/run.sh": b"#!/bin/sh\n"})),         # tar 안의 스크립트
     ("a.tgz", _tar({"x.dll": b"hello"}, "w:gz")),            # tgz 안의 실행 파일 이름
     ("tool.gz", gzip.compress(b"\x7fELF\x02")),              # gzip 으로 싼 실행 파일
+    ("a.7z", _7z({"bin/setup.exe": b"hi"})),                 # 7z 안의 실행 파일 이름
+    ("b.7z", _7z({"notes.txt": b"MZ\x90\x00"})),             # 7z 안의 이름을 바꾼 실행 파일
+    ("c.7z", _7z({"a.exe": b"hi"}, password="pw")),          # 내용에 암호를 건 7z 의 실행 파일 이름
+    ("a.rar", _rar({"x/run.exe": b"hi"})),                   # rar 안의 실행 파일 이름
+    ("b.rar", _rar({"notes.txt": b"MZ\x90\x00"})),           # rar 안의 이름을 바꾼 실행 파일 (압축하지 않은 항목)
 ])
 def test_executables_inside_refused(name, data):
     assert _refused(data, name) == "EXECUTABLE_NOT_ALLOWED"
@@ -133,6 +182,7 @@ class _FakeOle:
 def test_old_office(monkeypatch, ext, entries, ok):
     monkeypatch.setattr(doc_types.olefile, "isOleFile", lambda data=None: True)
     monkeypatch.setattr(doc_types.olefile, "OleFileIO", lambda f: _FakeOle(entries))
+    monkeypatch.setattr(doc_types, "_has_macro", lambda data: False)  # 가짜 OLE — 매크로 판정은 진짜 파일로 따로 본다
     assert doc_types._is_ole_office(b"\0" * 600, ext) is ok
 
 

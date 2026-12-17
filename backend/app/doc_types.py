@@ -7,7 +7,7 @@
 | 오피스 | .pdf | 머리 `%PDF-` |
 | | .docx · .xlsx · .pptx | zipfile — `[Content_Types].xml` + 본문 부품(word/document.xml 등). 매크로(vbaProject.bin · macroEnabled)는 거부 |
 | | .odt · .ods · .odp | zipfile — `mimetype` 이 OpenDocument 종류. 매크로 폴더 `Basic/` · `Scripts/` 가 있으면 거부 |
-| | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). VBA 저장소(Macros · _VBA_PROJECT_CUR · VBA)가 있으면 거부 |
+| | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). oletools(olevba)가 VBA · XLM 매크로를 찾으면 거부 — ppt 는 VBA 를 본문 스트림 안에 압축해 넣는다 (2026-12-17) |
 | | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
 | | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
 | 텍스트 | .txt · .log · .sql · .md · .csv · .tsv · .json · .xml · .yaml · .yml | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
@@ -20,7 +20,8 @@
 | | .msg | olefile — Outlook 메일 속성 스트림. 첨부마다 실행 파일 판정 |
 | 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이다 (안의 실행 파일은 attachments.check 가 본다) |
 | | .tar · .tgz · .gz | tarfile · gzip(표준) — 항목마다 이름 · 앞부분으로 실행 파일 판정. 항목 수 · 펼친 크기 상한 |
-| | .7z · .rar | 머리만 본다 (`7z BC AF 27 1C` · `Rar! 1A 07`). 안은 보지 않는다 — 표준 라이브러리로 열 수 없고 패키지는 들이지 않았다 (2026-12-17 요청자 결정) |
+| | .7z | py7zr — 항목 수 · 펼친 크기 상한 안이고, 항목마다 이름 · 앞부분으로 실행 파일 판정. 목록에 암호가 걸려 열 수 없으면 거부, 내용만 암호면 이름만 본다 (2026-12-17 요청자 결정) |
+| | .rar | rarfile — 항목 수 · 크기 상한, 항목마다 이름으로 실행 파일 판정. 압축하지 않고 넣은 항목은 앞부분도 본다 (압축 항목을 풀려면 unrar 프로그램이 있어야 해서 보지 않는다). 목록에 암호가 걸려 열 수 없으면 거부 |
 
 모든 종류는 먼저 attachments.check (페이지 첨부와 같은 실행 파일 판정 — 내용 머리 · zip 안 항목)를 거친다 (2026-12-17).
 받지 않는 형식: html · js 처럼 브라우저가 실행하는 글자 파일 (svg 만 예외 — 이미지로 많이 쓴다).
@@ -41,6 +42,10 @@ import tarfile
 import zipfile
 
 import olefile
+import py7zr
+import rarfile
+from oletools import olevba
+from py7zr.io import Py7zBytesIO, WriterFactory
 from PIL import Image
 
 from zlib import error as zlib_error
@@ -222,8 +227,7 @@ _OLE_MACRO = {"macros", "_vba_project_cur", "vba", "_vba_project"}
 
 
 def _is_ole_office(data: bytes, kind: str) -> bool:
-    """옛 오피스(doc · xls · ppt) — 본문 스트림이 있고 VBA 저장소가 없다.
-    shortcut: ppt 는 VBA 를 'PowerPoint Document' 스트림 안에 압축해 넣기도 해 이름만으로는 다 못 찾는다 — 매크로 판정이 더 필요하면 oletools 를 들인다"""
+    """옛 오피스(doc · xls · ppt) — 본문 스트림이 있고 매크로가 없다"""
     if len(data) < 512 or not olefile.isOleFile(data=data):
         return False
     try:
@@ -233,7 +237,23 @@ def _is_ole_office(data: bytes, kind: str) -> bool:
         return False
     if any(_OLE_MACRO & set(e) for e in entries):
         return False
-    return any(len(e) == 1 and e[0] in _OLE_BODY[kind] for e in entries)
+    if not any(len(e) == 1 and e[0] in _OLE_BODY[kind] for e in entries):
+        return False
+    return not _has_macro(data)
+
+
+def _has_macro(data: bytes) -> bool:
+    """oletools 로 VBA · XLM 매크로를 찾는다. 읽지 못하면 매크로가 있다고 본다"""
+    try:
+        vp = olevba.VBA_Parser("upload", data=data)
+    except Exception:  # noqa: BLE001 — oletools 가 망가진 파일에 여러 종류의 예외를 낸다
+        return True
+    try:
+        return bool(vp.detect_macros())
+    except Exception:  # noqa: BLE001
+        return True
+    finally:
+        vp.close()
 
 
 def _is_svg(data: bytes) -> bool:
@@ -327,6 +347,60 @@ def _is_gz(data: bytes, filename: str) -> bool:
     return True
 
 
+class _HeadFactory(WriterFactory):
+    """py7zr 가 푼 항목마다 앞 4바이트만 남긴다"""
+
+    def __init__(self):
+        self.heads: dict[str, Py7zBytesIO] = {}
+
+    def create(self, filename: str) -> Py7zBytesIO:
+        self.heads[filename] = Py7zBytesIO(filename, 4)
+        return self.heads[filename]
+
+
+def _check_7z(data: bytes) -> bool:
+    """7z — 항목 수 · 펼친 크기 상한 안이고, 항목마다 이름 · 앞부분이 실행 파일이 아니다"""
+    if not data.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return False
+    try:
+        with py7zr.SevenZipFile(io.BytesIO(data), max_extract_size=ZIP_MAX_UNPACKED) as z:
+            infos = z.list()
+            if not infos or len(infos) > ZIP_MAX_ENTRIES or sum(i.uncompressed or 0 for i in infos) > ZIP_MAX_UNPACKED:
+                return False
+            for i in infos:
+                attachments.check(b"", i.filename)
+            if z.needs_password():
+                return True  # 내용에 암호 — 이름만 본다 (암호 건 zip 과 같다)
+            factory = _HeadFactory()
+            z.extractall(factory=factory)
+    except (py7zr.exceptions.ArchiveError, py7zr.exceptions.PasswordRequired, OSError, EOFError, ValueError, KeyError):
+        return False
+    for name, head in factory.heads.items():
+        head.seek(0)
+        attachments.check(head.read(4), name)
+    return True
+
+
+def _check_rar(data: bytes) -> bool:
+    """rar — 항목 수 · 크기 상한 안이고, 항목마다 이름이 실행 파일이 아니다. 압축하지 않은 항목은 앞부분도 본다"""
+    if not data.startswith(b"Rar!\x1a\x07"):
+        return False
+    try:
+        with rarfile.RarFile(io.BytesIO(data)) as r:
+            infos = r.infolist()
+            if not infos or len(infos) > ZIP_MAX_ENTRIES or sum(i.file_size or 0 for i in infos) > ZIP_MAX_UNPACKED:
+                return False
+            for i in infos:
+                head = b""
+                if not i.is_dir() and i.compress_type == rarfile.RAR_M0 and not i.needs_password():
+                    with r.open(i) as f:
+                        head = f.read(4)
+                attachments.check(head, i.filename)
+    except (rarfile.Error, OSError, EOFError, ValueError):
+        return False
+    return True
+
+
 def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[str, str]:
     """(확장자, mime). 받지 않는 종류 · 확장자와 내용이 다르면 415."""
     # 모든 종류에 먼저 실행 파일 판정 — 확장자를 바꾼 실행 파일 · 스크립트(#! 로 시작하는 .txt), zip 바탕 문서(docx 등) 안의 실행 파일 (2026-12-17)
@@ -365,9 +439,9 @@ def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[
     elif want == "gz":
         ok = _is_gz(data, filename)
     elif want == "7z":
-        ok = data.startswith(b"7z\xbc\xaf\x27\x1c")
+        ok = _check_7z(data)
     elif want == "rar":
-        ok = data.startswith(b"Rar!\x1a\x07")
+        ok = _check_rar(data)
     else:
         ok = _is_text(data)
     if not ok:
