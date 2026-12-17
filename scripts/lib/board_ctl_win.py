@@ -634,7 +634,7 @@ def prepare_nginx(nginx: str) -> None:
         listen = "\n".join([
             f"listen {WEB_HOST}:{WEB_PORT} ssl;",
             f"include {ngx_path(TLS_CERTS)};  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)",
-            "ssl_protocols TLSv1.2 TLSv1.3;",
+            f"include {ngx_path(ROOT / 'scripts' / 'lib' / 'nginx-tls.conf')};  # 프로토콜 · 암호 묶음 · 키 교환 (CNSA 2.0)",
             "error_page 497 =307 https://$host:$server_port$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)",
         ])
     else:

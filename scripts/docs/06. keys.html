@@ -53,8 +53,8 @@
   <div class="rule"></div>
   <div class="kbox red"><b>중요</b> — 키 폴더를 정하지 않으면 서버가 첫 기동 때 기본 폴더 <code>~/.config/wiki-bulletin-board/</code> (실행 계정의 홈 폴더)에 키를 자동으로 만든다. 서버에 맞는 곳에 두려면 <b>첫 기동 전에</b> <code>conf/keys.env</code> 에 <code>WIKI_KEY_DIR=&lt;폴더&gt;</code> 를 적는다. 나중에 바꾸면 키 파일을 직접 옮겨야 한다.</div>
 <pre class="cmd">~/.config/wiki-bulletin-board/        ← 기본. 바꾸려면 conf/keys.env 에 WIKI_KEY_DIR=&lt;폴더&gt;
-  audit-hmac.key         감사 로그        HMAC-SHA256 256비트   ┐
-  password-pepper.keys   비밀번호 페퍼    HMAC-SHA256 256비트   ├ 잃으면 되살릴 수 없다 — export 로 보관
+  audit-hmac.key         감사 로그        HMAC-SHA384 256비트   ┐
+  password-pepper.keys   비밀번호 페퍼    HMAC-SHA384 256비트   ├ 잃으면 되살릴 수 없다 — export 로 보관
   secret-store.key       DB 비밀값        AES-256-GCM 256비트   ┘
   collab.key             동기화 서버      공유 비밀 256비트     ┐
   tls.crt · tls.key      HTTPS            RSA-2048 자체 서명    ├ 없으면 다시 만든다

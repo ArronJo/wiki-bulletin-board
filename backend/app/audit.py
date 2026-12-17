@@ -78,8 +78,9 @@ _FROM_REQUEST = object()
 # 모든 행을 새 방식 · 새 키로 다시 잇는다 (_rechain — 행 내용은 그대로, 해시만). 옛 키가 새어 나갔어도 옛 행까지 새 키로 지켜진다.
 # audit_meta 'segments' 는 [{from, alg, key}] — 다시 이은 뒤에는 하나다. 옛 키는 그 키로 만든 백업(DB 백업 파일 · 정기 백업)을
 # 되살려 검증할 때만 필요하다 — 지우려면 retire-audit-key.
-ALGS = {"hmac-sha256": hashlib.sha256}  # 이름 → hmac 다이제스트. 새 방식은 여기에 더한다
-ALG = "hmac-sha256"                     # 지금 방식 — 새 구간을 열 때 쓴다
+# 이름 → hmac 다이제스트. 새 방식은 여기에 더한다. hmac-sha256 은 옛 사슬 · 옛 백업을 확인할 때만 쓴다
+ALGS = {"hmac-sha256": hashlib.sha256, "hmac-sha384": hashlib.sha384}
+ALG = "hmac-sha384"                     # 지금 방식 — CNSA 2.0 (해시는 SHA-384, 2026-12-17). 기동 때 옛 방식 사슬을 다시 잇는다
 _LEGACY_ALG = "sha256"
 _KEY_BYTES = keygen.KEY_BYTES
 _KEYRING_NOTE = "감사 로그 HMAC 키 (03 §7-3). 옛 버전은 그 키로 만든 백업을 검증할 때 쓴다 — 지우려면 retire-audit-key. 따로 보관할 것"
@@ -93,7 +94,7 @@ class AuditKeyError(RuntimeError):
     """키 파일 · 사슬 상태가 맞지 않아 기동할 수 없을 때."""
 
 
-def _mac(key: bytes, prev_hash: str, body: str, alg: str = "hmac-sha256") -> str:
+def _mac(key: bytes, prev_hash: str, body: str, alg: str) -> str:
     return hmac.new(key, (prev_hash + body).encode("utf-8"), ALGS[alg]).hexdigest()
 
 
@@ -442,7 +443,7 @@ def _rekey(conn: sqlite3.Connection, key: bytes, at: datetime) -> None:
         conn.execute("DROP TRIGGER audit_logs_no_update")
         prev = GENESIS
         for r in conn.execute("SELECT * FROM audit_logs ORDER BY id").fetchall():
-            h = _mac(key, prev, _body(_fields_of(r)))
+            h = _mac(key, prev, _body(_fields_of(r)), ALG)  # 기록하는 방식(ALG)과 같은 방식으로
             conn.execute("UPDATE audit_logs SET prev_hash = ?, hash = ? WHERE id = ?", (prev, h, r["id"]))
             prev = h
         # schema_001.sql 과 같은 트리거를 다시 건다

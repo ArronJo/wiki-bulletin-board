@@ -111,10 +111,12 @@ def generate_temp_password() -> str:
 
 # ---------------------------------------------------------------- 페퍼 키 파일
 
-PEPPER_ALG = "hmac-sha256"
+PEPPER_ALG = "hmac-sha384"  # CNSA 2.0 (2026-12-17). 옛 hmac-sha256 해시(pv<n>:)는 로그인 성공 때 다시 만든다 (needs_rehash)
 _PEPPER_BYTES = keygen.KEY_BYTES
 LEGACY_VERSION = 0  # 접두사 없는 해시 — 페퍼 도입 전
-_PREFIX_RE = re.compile(r"^pv([1-9][0-9]{0,8}):(.+)$", re.S)
+# 저장 형식: p384v<키 버전>:<argon2 해시> (HMAC-SHA384 페퍼). 옛 형식 pv<키 버전>: 는 HMAC-SHA256 페퍼
+_PREFIX_RE = re.compile(r"^p(384)?v([1-9][0-9]{0,8}):(.+)$", re.S)
+_PEPPER_DIGEST = {"384": hashlib.sha384, None: hashlib.sha256}
 
 
 class PepperKeyError(RuntimeError):
@@ -201,7 +203,7 @@ def retire_key(path: Path, version: int) -> None:
 
 def version_of(stored_hash: str) -> int:
     m = _PREFIX_RE.match(stored_hash)
-    return int(m.group(1)) if m else LEGACY_VERSION
+    return int(m.group(2)) if m else LEGACY_VERSION
 
 
 class PasswordHasher(Protocol):
@@ -221,7 +223,7 @@ _argon2_slots = threading.BoundedSemaphore(PASSWORD_HASH_PARALLEL)
 
 
 class PepperedArgon2Hasher:
-    name = "argon2id (argon2-cffi) + hmac-sha256 pepper"
+    name = "argon2id (argon2-cffi) + hmac-sha384 pepper"
 
     def __init__(self) -> None:
         self._ph = _Argon2()
@@ -239,8 +241,8 @@ class PepperedArgon2Hasher:
         return self._ring
 
     @staticmethod
-    def _pepper(key: bytes, password: str) -> bytes:
-        return hmac.new(key, password.encode("utf-8"), hashlib.sha256).digest()
+    def _pepper(key: bytes, password: str, alg: str | None = "384") -> bytes:
+        return hmac.new(key, password.encode("utf-8"), _PEPPER_DIGEST[alg]).digest()
 
     def hash(self, password: str) -> str:
         if not utf8_encodable(password):  # 부르는 쪽이 check_password_rule 로 먼저 거른다. 여기까지 오면 코드 오류
@@ -248,7 +250,7 @@ class PepperedArgon2Hasher:
         ring = self.ring
         v = ring.current
         with _argon2_slots:
-            return f"pv{v}:" + self._ph.hash(self._pepper(ring.keys[v], password))
+            return f"p384v{v}:" + self._ph.hash(self._pepper(ring.keys[v], password))
 
     def _argon2_verify(self, encoded: str, secret: str | bytes) -> bool:
         try:
@@ -271,19 +273,19 @@ class PepperedArgon2Hasher:
         m = _PREFIX_RE.match(stored_hash)
         if m is None:  # 페퍼 도입 전 해시 — 로그인 성공 뒤 needs_rehash 로 옮긴다
             return self._argon2_verify(stored_hash, password)
-        key = ring.keys.get(int(m.group(1)))
+        key = ring.keys.get(int(m.group(2)))
         if key is None:
-            log.error("페퍼 키 버전 %s 이 키 파일에 없습니다 — 이 해시는 확인할 수 없습니다", m.group(1))
+            log.error("페퍼 키 버전 %s 이 키 파일에 없습니다 — 이 해시는 확인할 수 없습니다", m.group(2))
             self.dummy_verify(password)
             return False
-        return self._argon2_verify(m.group(2), self._pepper(key, password))
+        return self._argon2_verify(m.group(3), self._pepper(key, password, m.group(1)))
 
     def needs_rehash(self, stored_hash: str) -> bool:
         m = _PREFIX_RE.match(stored_hash)
-        if m is None or int(m.group(1)) != self.ring.current:
-            return True
+        if m is None or m.group(1) != "384" or int(m.group(2)) != self.ring.current:
+            return True  # 페퍼 전 · 옛 페퍼 방식(HMAC-SHA256) · 옛 키 버전
         try:
-            return self._ph.check_needs_rehash(m.group(2))
+            return self._ph.check_needs_rehash(m.group(3))
         except InvalidHashError:
             return True
 

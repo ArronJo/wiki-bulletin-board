@@ -159,8 +159,8 @@ test("F8: 상한 안의 메시지는 1009 로 끊기지 않는다", async () => 
 // 5차 F4 · F14 — 내부 요청은 collab.key 원문이 아니라 요청마다 서명으로 받는다 (짝: backend/app/collab_sig.py)
 function sig(method, path, body, { ts = Math.floor(Date.now() / 1000), nonce = randomBytes(16).toString("hex") } = {}) {
   const key = readFileSync(join(keyDir, "collab.key"), "utf8").trim();
-  const base = `${method}\n${path}\n${ts}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`;
-  return `v1.${ts}.${nonce}.${createHmac("sha256", key).update(base).digest("hex")}`;
+  const base = `${method}\n${path}\n${ts}\n${nonce}\n${createHash("sha384").update(body).digest("hex")}`;
+  return `v2.${ts}.${nonce}.${createHmac("sha384", key).update(base).digest("hex")}`;
 }
 const kick = (headers, body = '{"docs":[]}') =>
   fetch(`http://127.0.0.1:${port}/kick`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });

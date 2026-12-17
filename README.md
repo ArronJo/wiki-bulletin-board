@@ -127,7 +127,7 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 
 ## 8. TLS (HTTPS 인증서)
 
-브라우저는 nginx 와 HTTPS 로만 통신한다. 인증서는 키 폴더의 `tls-mldsa-87.crt` · `tls-mldsa-87.key`(양자내성 ML-DSA-87)와 `tls.crt` · `tls.key`(RSA-2048)다 — 기본 모드(`both`)는 둘 다 걸고, 브라우저가 ML-DSA 를 지원하면 ML-DSA, 아니면 RSA 를 준다. 어느 쪽이든 키 교환은 양자내성 하이브리드(X25519MLKEM768)이고, 로그인 비밀번호는 따로 ML-KEM-1024 봉투로 보낸다.
+브라우저는 nginx 와 HTTPS 로만 통신한다. 인증서는 키 폴더의 `tls-mldsa-87.crt` · `tls-mldsa-87.key`(양자내성 ML-DSA-87)와 `tls.crt` · `tls.key`(RSA-2048)다 — 기본 모드(`both`)는 둘 다 걸고, 브라우저가 ML-DSA 를 지원하면 ML-DSA, 아니면 RSA 를 준다. 키 교환 · 암호 묶음은 §12 를 따른다 (`scripts/lib/nginx-tls.conf`). 로그인 비밀번호는 따로 ML-KEM-1024 봉투로 보낸다.
 
 | 경우 | 할 일 |
 |---|---|
@@ -181,3 +181,47 @@ limitations under the License.
 ```
 
 전문: [LICENSE](LICENSE)
+
+## 12. 암호 알고리즘
+
+양자 컴퓨터로도 풀기 어렵게 만든 NIST 표준 알고리즘(양자내성)과, 미국 NSA 가 국가안보 시스템에 쓰도록 정한 알고리즘 묶음(CNSA 2.0)을 쓴다. 전체 목록은 실행 중 `도움말` 의 CBOM(암호 자산 목록, §10)에 있다.
+
+### 12-1. 쓰는 곳
+
+| 쓰는 곳 | 알고리즘 | NIST 표준 | CNSA 2.0 |
+|---|---|---|---|
+| 로그인 · 가입 · 비밀번호 변경 봉투 (HTTPS 와 별도로 한 번 더 암호화) | ML-KEM-1024 → HKDF-SHA384 → AES-256-GCM | FIPS 203 · SP 800-56C · FIPS 197 · SP 800-38D | 맞음 |
+| 서버 인증서 (양자내성) | ML-DSA-87 | FIPS 204 | 맞음 |
+| HTTPS 암호 묶음 | TLS 1.3 `TLS_AES_256_GCM_SHA384` 만 · TLS 1.2 ECDHE + AES-256-GCM + SHA-384 만 | FIPS 197 · SP 800-38D | 맞음 |
+| HTTPS 키 교환 | SecP384r1MLKEM1024 를 먼저 고른다 | FIPS 203 | 맞음 |
+| 감사 로그 사슬 · 비밀번호 페퍼 · 내부 요청 서명 | HMAC-SHA384 | FIPS 198-1 · FIPS 180-4 | 맞음 |
+| DB 비밀값 · 업로드 파일 암호화 | AES-256-GCM (파일 키는 HKDF-SHA384 로 뽑는다) | FIPS 197 · SP 800-38D · SP 800-56C | 맞음 |
+
+CNSA 2.0 이 정한 알고리즘은 ML-KEM-1024 · ML-DSA-87 · AES-256 · SHA-384(또는 SHA-512)다. 매개변수 단계는 NIST 보안 수준 5(가장 높음)다.
+
+### 12-2. CNSA 2.0 과 다른 곳
+
+아래는 CNSA 2.0 알고리즘이 아니다. 그래서 이 위키 전체를 "CNSA 2.0 준수" 라고 할 수는 없다.
+
+| 무엇 | 왜 남겼나 |
+|---|---|
+| HTTPS 키 교환을 X25519MLKEM768(보안 수준 3) · X25519 · P-384 로도 받는다 | SecP384r1MLKEM1024 를 지원하지 않는 브라우저가 있다. Chrome 159 는 이것만 받게 한 서버에 접속하지 못했다 (측정 2026-12-17) |
+| RSA-2048 인증서를 함께 건다 (기본 `both`) | ML-DSA 를 지원하지 않는 브라우저용이다. `WIKI_TLS_CERT_MODE=mldsa` 면 걸지 않는다 (§8) |
+| 비밀번호 해시는 Argon2id 다 | NIST · CNSA 표준이 아니다. 페퍼(HMAC-SHA384)를 섞은 뒤 Argon2id 로 해시한다 |
+| 파일 무결성 · 세션 식별 등에 SHA-256 을 쓴다 | 비밀 키 없이 쓰는 확인용 해시다. CNSA 2.0 은 SHA-384 이상을 요구한다 |
+| 키 백업 파일의 키 유도는 scrypt 다 | NIST · CNSA 표준이 아니다 |
+| 2026-12-17 전에 만든 값은 SHA-256 방식으로 확인한다 | 옛 비밀번호 해시는 로그인할 때, 감사 로그 · 업로드 파일은 기동할 때 새 방식으로 바꾼다. 유출 안내 조회 해시는 식별값을 저장하지 않아 바꿀 수 없다 |
+
+### 12-3. 출처
+
+| 출처 | 확인한 내용 |
+|---|---|
+| [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) | ML-KEM — "ML-KEM-512, ML-KEM-768, and ML-KEM-1024" (뒤로 갈수록 강하다) |
+| [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) | ML-DSA 표준 |
+| [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html) §3 · Table 2 | ML-DSA 세 단계가 NIST 보안 수준 2 · 3 · 5 |
+| [NIST FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) · [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | AES · GCM |
+| [NIST FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) · [SP 800-56C Rev. 2](https://csrc.nist.gov/pubs/sp/800/56/c/r2/final) | SHA-384 · HMAC · HKDF |
+| [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) | 양자내성 전환 지침 — CBOM 의 보안 수준 판정 근거 |
+| [CNSA 2.0 TLS 1.3 프로필 (IETF 초안 -06)](https://www.ietf.org/archive/id/draft-becker-cnsa2-tls-profile-06.html) §3 · §7 · §8 | "ML-DSA-87 ... for signing, and ML-KEM-1024 ... for key establishment", `TLS_AES_256_GCM_SHA384` 만, HKDF 는 SHA-384 |
+| [CNSA 2.0 인증서 프로필 (IETF 초안 -05)](https://www.ietf.org/archive/id/draft-jenkins-cnsa2-pkix-profile-05.txt) §3 · §4 | "SHA-384 (preferred, or alternatively SHA-512), AES-256", 그 밖의 해시는 SHA-384 · SHA-512 만 |
+| [NSA CNSA 2.0 FAQ](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF) | 1차 원문. 자동 접속이 막혀(403) 직접 대조하지 못했다 — 위 두 초안이 이 문서를 인용한다 |

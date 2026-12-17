@@ -7,11 +7,11 @@ TLS 를 푸는 곳(nginx 뒤 구간, 회사의 TLS 검사 장비)에서도 비�
 | 단계 | 방식 |
 |---|---|
 | 키 교환 | ML-KEM-1024 (FIPS 203, NIST 보안 수준 5 — 2026-12-17 요청자 지시로 768 에서 올림). 서버 키 쌍은 기동할 때마다 새로 만들고 메모리에만 둔다 |
-| 키 유도 | HKDF-SHA256 — salt = 일회용 challenge, info = 버전 + 용도 |
+| 키 유도 | HKDF-SHA384 — salt = 일회용 challenge, info = 버전 + 용도 (CNSA 2.0 — HKDF 는 SHA-384, 2026-12-17) |
 | 암호화 | AES-256-GCM — AAD = 버전 + 키 번호 + 용도 |
 
 - challenge 는 한 번만 쓴다. 봉투를 가로채 다시 보내도(재전송) 받지 않는다.
-- challenge 는 서버가 서명한 값이다 (난수 + 만료 + HMAC-SHA256). 내줄 때는 아무것도 기억하지 않고, 쓴 것만 만료까지 기억한다 —
+- challenge 는 서버가 서명한 값이다 (난수 + 만료 + HMAC-SHA384 앞 16바이트). 내줄 때는 아무것도 기억하지 않고, 쓴 것만 만료까지 기억한다 —
   로그인 전 누구나 부를 수 있어도 기억할 표가 차지 않으므로 발급 횟수에 상한을 두지 않는다 (보안 점검 2차 F12).
 - 용도(login · setup · change · reauth)를 키와 AAD 에 묶는다. 로그인 봉투를 비밀번호 변경에 쓰지 못한다.
 - 평문 비밀번호 필드는 받지 않는다 — 봉투로만 받는다 (대비책으로 평문을 열어 두지 않는다).
@@ -41,12 +41,12 @@ from .errors import ApiError
 from .policy import PASSWORD_CHALLENGE_TTL_SECONDS, PASSWORD_CHALLENGE_USED_MAX
 
 class _MlKem1024Suite:
-    """2판 — ML-KEM-1024 → HKDF-SHA256 → AES-256-GCM. 화면 짝: frontend/src/lib/passwordEnvelope.ts sealV2.
-    1판(ML-KEM-768, 보안 수준 3)은 2026-12-17 에 지웠다 — 판 번호 1 · 라벨 wiki-pwenv-v1 은 다시 쓰지 않는다.
+    """3판 — ML-KEM-1024 → HKDF-SHA384 → AES-256-GCM (CNSA 2.0 알고리즘). 화면 짝: frontend/src/lib/passwordEnvelope.ts sealV3.
+    지운 판 — 1판(ML-KEM-768 + HKDF-SHA256), 2판(ML-KEM-1024 + HKDF-SHA256). 둘 다 2026-12-17. 판 번호 · 라벨은 다시 쓰지 않는다.
     새 알고리즘도 이 꼴(alg · label · kem_ct_bytes · new_key · public_bytes · open)을 맞추면 SUITES 에 더할 수 있다"""
 
-    alg = "ML-KEM-1024+HKDF-SHA256+AES-256-GCM"
-    label = "wiki-pwenv-v2"
+    alg = "ML-KEM-1024+HKDF-SHA384+AES-256-GCM"
+    label = "wiki-pwenv-v3"
     kem_ct_bytes = 1568  # ML-KEM-1024 암호문 길이 (cryptography 로 캡슐화해 잰 값)
 
     @staticmethod
@@ -60,14 +60,14 @@ class _MlKem1024Suite:
     def open(self, private, salt: bytes, kem_ct: bytes, iv: bytes, ct: bytes, key_id: str, purpose: str) -> bytes:
         """InvalidTag · ValueError 를 그대로 올린다 (부른 쪽이 '읽을 수 없음' 으로 바꾼다)"""
         shared = private.decapsulate(kem_ct)
-        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=f"{self.label}|{purpose}".encode()).derive(shared)
+        key = HKDF(algorithm=hashes.SHA384(), length=32, salt=salt, info=f"{self.label}|{purpose}".encode()).derive(shared)
         return AESGCM(key).decrypt(iv, ct, f"{self.label}|{key_id}|{purpose}".encode())
 
 
 # 판 번호 → 구현 (2026-12-09 요청자 지시 — 알고리즘 교체). 새 알고리즘은 판을 더하고 VERSION 을 올린다.
 # 화면(passwordEnvelope.ts SUITES)도 같은 판을 함께 넣는다. 키를 내줄 때는 VERSION, 받을 때는 표에 있는 모든 판
-SUITES: dict[int, _MlKem1024Suite] = {2: _MlKem1024Suite()}
-VERSION = 2
+SUITES: dict[int, _MlKem1024Suite] = {3: _MlKem1024Suite()}
+VERSION = 3
 ALG = SUITES[VERSION].alg
 
 Purpose = Literal["login", "setup", "change", "reauth", "signup"]
@@ -83,7 +83,7 @@ FIELDS: dict[str, frozenset[str]] = {
 
 _IV_BYTES = 12
 _CT_MAX = 8192  # 회원가입 요청(사유 500자 등)이 들어가는 크기
-# challenge 32바이트 = 난수 12 + 만료(기동 뒤 초, 4바이트) + HMAC-SHA256 앞 16바이트. 화면은 그대로 HKDF salt 로 쓴다
+# challenge 32바이트 = 난수 12 + 만료(기동 뒤 초, 4바이트) + HMAC-SHA384 앞 16바이트. 화면은 그대로 HKDF salt 로 쓴다
 _NONCE_BYTES, _EXP_BYTES, _MAC_BYTES = 12, 4, 16
 
 
@@ -129,7 +129,7 @@ class PasswordTransport:
         self._lock = threading.Lock()
 
     def _mac(self, body: bytes) -> bytes:
-        return hmac.new(self._mac_key, body, hashlib.sha256).digest()[:_MAC_BYTES]
+        return hmac.new(self._mac_key, body, hashlib.sha384).digest()[:_MAC_BYTES]
 
     def issue(self, client_versions: list[int] | None = None) -> dict:
         """공개 키 + 일회용 challenge. 서버는 아무것도 기억하지 않는다 — 서명으로 나중에 알아본다.

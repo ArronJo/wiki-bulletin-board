@@ -285,7 +285,7 @@ def test_key_rotation_rechains_with_new_key_and_old_key_can_go(settings):
         f = audit._fields_of(r)
         if r["action"] == "old.key":
             f["action"] = "forged"
-        h = audit._mac(old_key, prev, audit._body(f))
+        h = audit._mac(old_key, prev, audit._body(f), audit.ALG)
         conn.execute("UPDATE audit_logs SET action = ?, prev_hash = ?, hash = ? WHERE id = ?", (f["action"], prev, h, r["id"]))
         prev = h
     assert audit.verify_chain(conn) == 1
@@ -304,4 +304,23 @@ def test_rechain_refused_when_chain_or_anchor_is_broken(settings):
     audit.rotate_key(settings)
     line = audit.prepare(settings, conn, AT, open_segment=True)
     assert "다시 이음" not in line and "BROKEN at 2" in line
+    conn.close()
+
+
+def test_sha256_chain_is_rechained_to_sha384_on_start(settings):
+    """CNSA 2.0 (2026-12-17) — hmac-sha256 사슬은 서버 기동 때 hmac-sha384 로 다시 잇는다. 옛 방식으로 사슬이 온전해야 한다"""
+    conn = _conn(settings)
+    monkey = audit.ALG
+    audit.ALG = "hmac-sha256"
+    try:
+        audit.prepare(settings, conn, AT, open_segment=True)
+        with tx(conn):
+            for i in range(3):
+                audit.append(conn, at=AT, action=f"old.{i}")
+    finally:
+        audit.ALG = monkey
+    line = audit.prepare(settings, conn, AT, open_segment=True)
+    assert "hmac-sha384" in line and "다시 이음" in line and "chain ok" in line
+    assert audit.verify_chain(conn) is None
+    assert len(conn.execute("SELECT hash FROM audit_logs ORDER BY id DESC LIMIT 1").fetchone()[0]) == 96  # SHA-384 hex
     conn.close()

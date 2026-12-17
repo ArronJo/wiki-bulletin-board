@@ -145,7 +145,7 @@ def test_expired_entries_free_their_purpose(monkeypatch):
 def test_key_endpoint_shape(env):
     client = env[0]
     k = client.get("/api/auth/password-key").json()
-    assert k["alg"] == "ML-KEM-1024+HKDF-SHA256+AES-256-GCM" and k["v"] == 2
+    assert k["alg"] == "ML-KEM-1024+HKDF-SHA384+AES-256-GCM" and k["v"] == 3
     assert len(base64.b64decode(k["public_key"])) == 1568 and len(base64.b64decode(k["challenge"])) == 32
 
 
@@ -240,7 +240,7 @@ def test_hasher_and_rule_handle_lone_surrogate(env):
 
 
 def test_algorithm_swap_issues_new_version_and_still_opens_old(monkeypatch):
-    """알고리즘 교체 — 3판을 더하고 VERSION 을 올리면 키는 3판으로 내주고, 2판 봉투도 계속 연다 (2026-12-09)"""
+    """알고리즘 교체 — 4판을 더하고 VERSION 을 올리면 키는 4판으로 내주고, 3판 봉투도 계속 연다 (2026-12-09)"""
     import json
     import os
 
@@ -248,43 +248,44 @@ def test_algorithm_swap_issues_new_version_and_still_opens_old(monkeypatch):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-    class TestSuite(password_transport._MlKem1024Suite):  # 시험용 3판 — 실제 교체 때는 새 알고리즘 구현이 이 자리에 온다
-        alg = "TEST-ML-KEM-1024+HKDF-SHA256+AES-256-GCM"
-        label = "wiki-pwenv-test-v3"
+    class TestSuite(password_transport._MlKem1024Suite):  # 시험용 4판 — 실제 교체 때는 새 알고리즘 구현이 이 자리에 온다
+        alg = "TEST-ML-KEM-1024+HKDF-SHA384+AES-256-GCM"
+        label = "wiki-pwenv-test-v4"
 
-    monkeypatch.setitem(password_transport.SUITES, 3, TestSuite())
-    monkeypatch.setattr(password_transport, "VERSION", 3)
+    monkeypatch.setitem(password_transport.SUITES, 4, TestSuite())
+    monkeypatch.setattr(password_transport, "VERSION", 4)
     t = password_transport.PasswordTransport()
 
     def envelope(v: int, label: str, k: dict, public: bytes) -> password_transport.Envelope:
         from cryptography.hazmat.primitives.asymmetric import mlkem
         shared, kem_ct = mlkem.MLKEM1024PublicKey.from_public_bytes(public).encapsulate()
         salt = base64.b64decode(k["challenge"])
-        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=f"{label}|login".encode()).derive(shared)
+        key = HKDF(algorithm=hashes.SHA384(), length=32, salt=salt, info=f"{label}|login".encode()).derive(shared)
         iv = os.urandom(12)
         ct = AESGCM(key).encrypt(iv, json.dumps({"login_id": "kim", "password": GOOD_PW}).encode(), f"{label}|{k['key_id']}|login".encode())
         b = lambda x: base64.b64encode(x).decode()  # noqa: E731
         return password_transport.Envelope(v=v, key_id=k["key_id"], challenge=k["challenge"], kem_ct=b(kem_ct), iv=b(iv), ct=b(ct))
 
     k = t.issue()
-    assert k["v"] == 3 and k["alg"] == TestSuite.alg
-    assert t.open(envelope(3, TestSuite.label, k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
-    # 배포 전에 열어 둔 옛 화면(2판만 안다)이 "2" 를 알려 오면 2판 키를 주고, 그 봉투도 연다
-    k = t.issue([2])
-    assert k["v"] == 2 and k["alg"] == "ML-KEM-1024+HKDF-SHA256+AES-256-GCM"
-    assert t.open(envelope(2, "wiki-pwenv-v2", k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
-    assert t.issue([2, 3])["v"] == 3 and t.issue([9])["v"] == 3  # 둘 다 알면 높은 판, 겹치는 판이 없으면 지금 판
+    assert k["v"] == 4 and k["alg"] == TestSuite.alg
+    assert t.open(envelope(4, TestSuite.label, k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
+    # 배포 전에 열어 둔 옛 화면(3판만 안다)이 "3" 을 알려 오면 3판 키를 주고, 그 봉투도 연다
+    k = t.issue([3])
+    assert k["v"] == 3 and k["alg"] == "ML-KEM-1024+HKDF-SHA384+AES-256-GCM"
+    assert t.open(envelope(3, "wiki-pwenv-v3", k, base64.b64decode(k["public_key"])), "login") == {"login_id": "kim", "password": GOOD_PW}
+    assert t.issue([3, 4])["v"] == 4 and t.issue([9])["v"] == 4  # 둘 다 알면 높은 판, 겹치는 판이 없으면 지금 판
 
 
 def test_removed_v1_is_not_offered_or_opened():
-    """1판(ML-KEM-768, 보안 수준 3)은 지웠다 (2026-12-17) — 옛 화면이 1판만 알려 와도 2판 키를 주고, 1판 봉투는 받지 않는다"""
+    """1판(ML-KEM-768) · 2판(HKDF-SHA256)은 지웠다 (2026-12-17) — 옛 화면이 옛 판만 알려 와도 3판 키를 주고, 옛 판 봉투는 받지 않는다"""
     t = password_transport.PasswordTransport()
-    k = t.issue([1])
-    assert k["v"] == 2 and len(base64.b64decode(k["public_key"])) == 1568
-    env = password_transport.Envelope(v=1, key_id=k["key_id"], challenge=k["challenge"], kem_ct="", iv="", ct="")
-    with pytest.raises(ApiError) as e:
-        t.open(env, "login")
-    assert e.value.code == "PASSWORD_ENVELOPE_INVALID"
+    k = t.issue([1, 2])
+    assert k["v"] == 3 and len(base64.b64decode(k["public_key"])) == 1568
+    for old in (1, 2):
+        env = password_transport.Envelope(v=old, key_id=k["key_id"], challenge=k["challenge"], kem_ct="", iv="", ct="")
+        with pytest.raises(ApiError) as e:
+            t.open(env, "login")
+        assert e.value.code == "PASSWORD_ENVELOPE_INVALID"
 
 
 def test_personal_fields_travel_only_in_envelope(env):

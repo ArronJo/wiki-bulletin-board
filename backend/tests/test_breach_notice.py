@@ -349,3 +349,28 @@ def test_same_subject_is_refused_across_requests(env):
     dump = "\n".join(conn.iterdump()).lower()
     conn.close()
     assert "kim@example" not in dump  # 겹침 확인 값도 식별값을 그대로 두지 않는다
+
+
+def test_lookup_rows_saved_with_old_sha256_still_found(env):
+    """CNSA 2.0 (2026-12-17) 전에 HMAC-SHA256 으로 저장한 조회 해시도 찾고, 같은 대상자를 다시 올리지 못한다.
+    식별값을 저장하지 않아 새 방식으로 다시 만들 수 없으므로 찾을 때 두 방식을 함께 본다"""
+    import hashlib
+    import hmac
+
+    from app.breach_notice_api import _norm_code, _norm_key
+    client, _, settings = _setup(env)
+    nid, codes = _published_with_subjects(client)
+    code = codes["Kim@Example.co.kr"]
+    box = client.app.state.secret_box
+    old = lambda msg: hmac.new(box.legacy_lookup_key(), msg.encode(), hashlib.sha256).hexdigest()  # noqa: E731
+    conn = connect(settings.db_path)
+    with conn:  # 2026-12-17 전 행처럼 바꿔 둔다
+        conn.execute("UPDATE breach_notice_subjects SET lookup_hash = ?, key_hash = ? WHERE lookup_hash = (SELECT lookup_hash FROM breach_notice_subjects WHERE notice_id = ? ORDER BY id LIMIT 1)",
+                     (old(f"{nid}\n{_norm_key('Kim@Example.co.kr')}\n{_norm_code(code)}"), old(f"key\n{nid}\n{_norm_key('Kim@Example.co.kr')}"), nid))
+    conn.close()
+    client2_cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert _lookup(client, nid, "kim@example.co.kr", code, "198.51.100.9").json()["found"] is True
+    client.cookies.update(client2_cookies)
+    r = client.post(f"/api/admin/breach-notices/{nid}/subjects", json={"rows": [ROWS[0]]})
+    assert r.status_code == 409 and r.json()["code"] == "BREACH_SUBJECT_EXISTS"

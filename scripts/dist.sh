@@ -61,7 +61,7 @@ cmd_build() {
   mkdir -p "$stage/app/scripts/lib"
   cp "$ROOT/scripts/board-ctl.sh" "$ROOT/scripts/pwa-local.sh" \
      "$ROOT/scripts/keys.sh" "$ROOT/scripts/db-backup.sh" "$stage/app/scripts/"
-  cp "$ROOT/scripts/lib/nginx.conf.template" "$stage/app/scripts/lib/"
+  cp "$ROOT/scripts/lib/nginx.conf.template" "$ROOT/scripts/lib/nginx-tls.conf" "$stage/app/scripts/lib/"
   # 회사 설정은 예시만 — 받는 사람이 conf/branding.env 로 복사해 고친다 (board-ctl.sh BRAND_FILE)
   mkdir -p "$stage/app/conf" "$stage/매뉴얼"
   cp "$ROOT/conf/branding.env.example" "$stage/app/conf/"

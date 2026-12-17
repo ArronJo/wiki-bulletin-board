@@ -42,20 +42,20 @@ function collabSecret() {
   return secret;
 }
 
-// ---- 내부 요청 서명 (HMAC-SHA256) — 짝: backend/app/collab_sig.py. 형식을 함께 바꾼다 ----
+// ---- 내부 요청 서명 (HMAC-SHA384, CNSA 2.0) — 짝: backend/app/collab_sig.py. 형식을 함께 바꾼다 ----
 // collab.key 원문을 보내지 않고 요청마다 서명만 보낸다. 127.0.0.1 포트는 같은 PC 의 다른 계정이 먼저 잡을 수 있어, 원문을 보내면
 // 한 번 받아 간 키로 내부 API 를 계속 부를 수 있었다 (보안 점검 4차 F3 · F4, 5차 F4 · F14). 모든 OS 에서 같다.
-//   머리글 x-collab-sig: v1.<유닉스 초>.<1회용 값 32자 hex>.<HMAC hex>
-//   서명할 글: <방법>\n<경로?질의>\n<초>\n<1회용 값>\n<본문 SHA-256 hex>
+//   머리글 x-collab-sig: v2.<유닉스 초>.<1회용 값 32자 hex>.<HMAC hex>
+//   서명할 글: <방법>\n<경로?질의>\n<초>\n<1회용 값>\n<본문 SHA-384 hex>
 const SIG_SKEW_S = 60; //          서명 시각과 받은 시각의 차이 상한 (초)
-const SIG_RE = /^v1\.(\d{1,12})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
+const SIG_RE = /^v2\.(\d{1,12})\.([0-9a-f]{32})\.([0-9a-f]{96})$/;
 const seenNonces = new Map(); //   1회용 값 → 지울 시각(ms). 넣은 순서 = 지울 시각 순서
 const sigBase = (method, path, ts, nonce, body) =>
-  `${method.toUpperCase()}\n${path}\n${ts}\n${nonce}\n${createHash("sha256").update(body ?? "").digest("hex")}`;
+  `${method.toUpperCase()}\n${path}\n${ts}\n${nonce}\n${createHash("sha384").update(body ?? "").digest("hex")}`;
 function sign(method, path, body) {
   const ts = Math.floor(Date.now() / 1000);
   const nonce = randomBytes(16).toString("hex");
-  return `v1.${ts}.${nonce}.${createHmac("sha256", collabSecret()).update(sigBase(method, path, ts, nonce, body)).digest("hex")}`;
+  return `v2.${ts}.${nonce}.${createHmac("sha384", collabSecret()).update(sigBase(method, path, ts, nonce, body)).digest("hex")}`;
 }
 function verifySig(header, method, path, body) {
   const m = SIG_RE.exec(typeof header === "string" ? header : "");
@@ -68,7 +68,7 @@ function verifySig(header, method, path, body) {
   } catch {
     return false;
   }
-  const want = createHmac("sha256", key).update(sigBase(method, path, Number(m[1]), m[2], body)).digest();
+  const want = createHmac("sha384", key).update(sigBase(method, path, Number(m[1]), m[2], body)).digest();
   if (!timingSafeEqual(want, Buffer.from(m[3], "hex"))) return false;
   for (const [n, exp] of seenNonces) {
     if (exp > now) break;

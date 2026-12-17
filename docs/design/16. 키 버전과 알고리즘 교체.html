@@ -138,12 +138,12 @@ pre.cmd .c{color:#7E93AC}
   <div class="rule"></div>
   <div class="scroll"><table class="tb">
     <tr><th>대상</th><th>판 표시</th><th>지금 판 · 알고리즘</th><th>판 표 (코드)</th><th>옛 판 처리</th></tr>
-    <tr><td class="k">비밀번호 해시</td><td><code>pv&lt;n&gt;:</code></td><td>페퍼 키 v1 · argon2id + HMAC-SHA256 페퍼</td><td><a href="../../backend/app/passwords.py"><code>passwords.py</code></a> (페퍼 키 파일)</td><td>로그인할 때 지금 판으로 다시 해시 (<a href="#s4">§4</a>)</td></tr>
-    <tr><td class="k">감사 로그 사슬</td><td><code>audit_meta.segments</code> — 구간마다 (방식, 키 버전)</td><td><code>hmac-sha256</code> · 키 v1</td><td><a href="../../backend/app/audit.py"><code>audit.py</code></a> <code>ALGS</code> · <code>ALG</code>, 키 묶음 <code>audit-hmac.key</code></td><td>서버 기동 때 옛 방식 · 옛 키로 사슬 전체와 닻을 확인한 뒤, <b>모든 행을 새 방식 · 새 키로 다시 잇는다</b> (행 내용은 그대로, 해시만). 감사 로그 <code>audit.rechain</code> 에 옛 마지막 해시를 남긴다. 사슬이 끊겼거나 닻이 맞지 않으면 다시 잇지 않는다</td></tr>
+    <tr><td class="k">비밀번호 해시</td><td><code>pv&lt;n&gt;:</code></td><td>페퍼 키 v1 · argon2id + HMAC-SHA384 페퍼</td><td><a href="../../backend/app/passwords.py"><code>passwords.py</code></a> (페퍼 키 파일)</td><td>로그인할 때 지금 판으로 다시 해시 (<a href="#s4">§4</a>)</td></tr>
+    <tr><td class="k">감사 로그 사슬</td><td><code>audit_meta.segments</code> — 구간마다 (방식, 키 버전)</td><td><code>hmac-sha384</code> · 키 v1</td><td><a href="../../backend/app/audit.py"><code>audit.py</code></a> <code>ALGS</code> · <code>ALG</code>, 키 묶음 <code>audit-hmac.key</code></td><td>서버 기동 때 옛 방식 · 옛 키로 사슬 전체와 닻을 확인한 뒤, <b>모든 행을 새 방식 · 새 키로 다시 잇는다</b> (행 내용은 그대로, 해시만). 감사 로그 <code>audit.rechain</code> 에 옛 마지막 해시를 남긴다. 사슬이 끊겼거나 닻이 맞지 않으면 다시 잇지 않는다</td></tr>
     <tr><td class="k">DB 안의 비밀값</td><td><code>enc:v&lt;n&gt;:</code> (키 1) · <code>enc:v&lt;n&gt;k&lt;키&gt;:</code></td><td>v1 · AES-256-GCM</td><td><a href="../../backend/app/secret_store.py"><code>secret_store.py</code></a> <code>SECRET_SUITES</code> · <code>SECRET_CURRENT</code></td><td>기동 때 지금 판으로 다시 암호화 (감사 로그 <code>system.secret_reencrypt</code>)</td></tr>
     <tr><td class="k">업로드 파일</td><td>파일 머리 <code>WKF&lt;n&gt;</code> (키 1) · <code>WKK&lt;n&gt;&lt;키 1바이트&gt;</code></td><td>1판 · AES-256-GCM (판마다 키를 HKDF 로 따로 뽑음)</td><td><a href="../../backend/app/secret_store.py"><code>secret_store.py</code></a> <code>FILE_SUITES</code> · <code>FILE_CURRENT</code></td><td>기동 때 지금 판으로 다시 쓴다 (<code>file_store.seal_existing</code>)</td></tr>
     <tr><td class="k">DB 백업 · 키 백업 파일</td><td>머리의 <code>format</code> (<code>wiki-db/&lt;n&gt;</code> · <code>wiki-keys/&lt;n&gt;</code>)</td><td>1판 · scrypt + AES-256-GCM</td><td><a href="../../backend/app/db_backup.py"><code>db_backup.py</code></a> · <a href="../../backend/app/key_backup.py"><code>key_backup.py</code></a> <code>FORMATS</code> · <code>FORMAT</code></td><td>옛 파일은 그대로 두고 계속 연다. 새 백업만 새 판</td></tr>
-    <tr><td class="k">비밀번호 봉투</td><td><code>v</code></td><td>v1 · ML-KEM-1024 + HKDF-SHA256 + AES-256-GCM</td><td><a href="../../backend/app/password_transport.py"><code>password_transport.py</code></a> <code>SUITES</code> · <code>VERSION</code>, 화면 <a href="../../frontend/src/lib/passwordEnvelope.ts"><code>passwordEnvelope.ts</code></a> <code>SUITES</code></td><td>저장되는 것이 없다. 화면이 아는 판을 알려 오고(<code>?v=1,2</code>) 서버가 둘 다 아는 가장 높은 판의 키를 준다</td></tr>
+    <tr><td class="k">비밀번호 봉투</td><td><code>v</code></td><td>v1 · ML-KEM-1024 + HKDF-SHA384 + AES-256-GCM</td><td><a href="../../backend/app/password_transport.py"><code>password_transport.py</code></a> <code>SUITES</code> · <code>VERSION</code>, 화면 <a href="../../frontend/src/lib/passwordEnvelope.ts"><code>passwordEnvelope.ts</code></a> <code>SUITES</code></td><td>저장되는 것이 없다. 화면이 아는 판을 알려 오고(<code>?v=1,2</code>) 서버가 둘 다 아는 가장 높은 판의 키를 준다</td></tr>
   </table></div>
   <h3>판 하나의 구현이 갖춰야 하는 것</h3>
   <ul class="ok">
@@ -220,8 +220,8 @@ pre.cmd .c{color:#7E93AC}
     <tr><td class="k">비밀번호 봉투</td><td>키는 2판으로 나간다 · 1판만 아는 화면에는 1판 키를 주고 그 봉투를 연다 · 겹치는 판이 없으면 지금 판</td></tr>
   </table></div>
   <h3>기동 로그 — 판이 한 줄에 나온다 (2026-12-09 운영)</h3>
-  <pre class="cmd">audit = hmac-sha256 · key …/audit-hmac.key · chain ok
-password_pepper = argon2id + hmac-sha256 pepper · 현재 v1 · … · 해시 v0 1명 · v1 8명
+  <pre class="cmd">audit = hmac-sha384 · key …/audit-hmac.key · chain ok
+password_pepper = argon2id + hmac-sha384 pepper · 현재 v1 · … · 해시 v0 1명 · v1 8명
 secret_store = v1 · file v1 · key …/secret-store.key · 암호화 1건 · 이번에 바꿈 0건 · 판 옮김 0건</pre>
   <p class="src">로그 파일: <code>../wiki-bulletin-board-data/logs/app.log</code>. 봉투 판은 <code>curl -sk "https://127.0.0.1:3300/api/auth/password-key?v=1"</code> 응답의 <code>v</code> · <code>alg</code> 로 본다.</p>
 </section>

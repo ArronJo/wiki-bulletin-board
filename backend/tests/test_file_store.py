@@ -21,12 +21,12 @@ def test_image_is_encrypted_on_disk_and_shown_as_original(env):
     data = png_bytes()
     url = upload(client, pid, data).json()["url"]
     raw = _stored(settings, url.rsplit("/", 1)[1]).read_bytes()
-    assert raw.startswith(b"WKF1") and b"\x89PNG" not in raw and len(raw) == len(data) + 4 + 12 + 16
+    assert raw.startswith(b"WKF2") and b"\x89PNG" not in raw and len(raw) == len(data) + 4 + 12 + 16
     r = client.get(url)
     assert r.status_code == 200 and r.content == data
     # 정기 백업에도 암호문 그대로 들어간다
     path = jobs.run_backup(settings, clock())
-    assert next((path / "uploads").rglob(url.rsplit("/", 1)[1])).read_bytes().startswith(b"WKF1")
+    assert next((path / "uploads").rglob(url.rsplit("/", 1)[1])).read_bytes().startswith(b"WKF2")
 
 
 def test_tampered_or_plain_file_is_not_served(env):
@@ -51,7 +51,7 @@ def test_existing_plain_files_are_sealed_once(env):
     f = _stored(settings, url.rsplit("/", 1)[1])
     f.write_bytes(data)  # 암호화 전 저장본처럼 평문으로 되돌린다
     assert file_store.seal_existing(settings.uploads_dir) == 1
-    assert f.read_bytes().startswith(b"WKF1") and client.get(url).content == data
+    assert f.read_bytes().startswith(b"WKF2") and client.get(url).content == data
     assert file_store.seal_existing(settings.uploads_dir) == 0  # 두 번 돌려도 같다
 
 
@@ -73,20 +73,20 @@ def test_range_download_of_encrypted_file(env):
 
 
 def test_algorithm_swap_moves_old_files_to_new_version(env, monkeypatch):
-    """알고리즘 교체 — 2판을 더하고 지금 판을 올리면 1판 파일도 열리고, 기동 때 2판으로 다시 쓴다 (2026-12-09)"""
+    """알고리즘 교체 — 3판을 더하고 지금 판을 올리면 2판 파일도 열리고, 기동 때 3판으로 다시 쓴다 (2026-12-09)"""
     from app import secret_store
     client, _, settings = setup_with_member(env)
     pid = new_page(client, "판 교체")
     data = png_bytes()
     url = upload(client, pid, data).json()["url"]
     f = _stored(settings, url.rsplit("/", 1)[1])
-    assert f.read_bytes().startswith(b"WKF1")
-    monkeypatch.setitem(secret_store.FILE_SUITES, 2, secret_store._AesGcm(b"wiki-file-store-test-v2"))
-    monkeypatch.setattr(secret_store, "FILE_CURRENT", 2)
+    assert f.read_bytes().startswith(b"WKF2")
+    monkeypatch.setitem(secret_store.FILE_SUITES, 3, secret_store._AesGcm(b"wiki-file-store-test-v3"))
+    monkeypatch.setattr(secret_store, "FILE_CURRENT", 3)
     file_store.install(client.app.state.secret_box.file_box())  # 기동 때처럼 판마다 키를 다시 뽑는다
-    assert client.get(url).content == data  # 옮기기 전에도 1판으로 열린다
+    assert client.get(url).content == data  # 옮기기 전에도 2판으로 열린다
     assert file_store.seal_existing(settings.uploads_dir) == 1
-    assert f.read_bytes().startswith(b"WKF2") and client.get(url).content == data
+    assert f.read_bytes().startswith(b"WKF3") and client.get(url).content == data
     assert file_store.seal_existing(settings.uploads_dir) == 0  # 두 번 돌려도 같다
 
 
@@ -111,7 +111,7 @@ def test_secret_key_rotation_moves_files_and_values_then_old_key_can_go(env):
     file_store.install(box.file_box())
     assert file_store.seal_existing(settings.uploads_dir) == 1
     stored = conn.execute("SELECT value FROM system_settings WHERE key = 'google_maps_key'").fetchone()[0]
-    assert stored.startswith("enc:v1k2:") and f.read_bytes()[:5] == b"WKK1\x02"
+    assert stored.startswith("enc:v1k2:") and f.read_bytes()[:5] == b"WKK2\x02"
     client.app.state.secret_box = box
     assert client.get(url).content == data
     assert box.lookup_key() == lookup_before  # 유출 안내 조회 키는 가장 낮은 버전에서 — 바뀌지 않는다
@@ -121,3 +121,21 @@ def test_secret_key_rotation_moves_files_and_values_then_old_key_can_go(env):
     with pytest.raises(secret_store.SecretStoreError, match="지금 키"):
         secret_store.retire_key(settings, conn, 2)
     conn.close()
+
+
+def test_sha256_files_move_to_hkdf_sha384(env, monkeypatch):
+    """CNSA 2.0 (2026-12-17) — 1판(HKDF-SHA256 키) 파일은 열리고, 기동 때 2판(HKDF-SHA384 키)으로 다시 쓴다"""
+    from app import secret_store
+    client, _, settings = setup_with_member(env)
+    pid = new_page(client, "1판에서 2판")
+    data = png_bytes()
+    monkeypatch.setattr(secret_store, "FILE_CURRENT", 1)
+    file_store.install(client.app.state.secret_box.file_box())
+    url = upload(client, pid, data).json()["url"]
+    f = _stored(settings, url.rsplit("/", 1)[1])
+    assert f.read_bytes().startswith(b"WKF1")
+    monkeypatch.setattr(secret_store, "FILE_CURRENT", 2)
+    file_store.install(client.app.state.secret_box.file_box())
+    assert client.get(url).content == data
+    assert file_store.seal_existing(settings.uploads_dir) == 1
+    assert f.read_bytes().startswith(b"WKF2") and client.get(url).content == data

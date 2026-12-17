@@ -157,7 +157,7 @@ def test_files_upload_list_download_delete(w):
     assert len(client.get(URL).json()["items"][0]["files"]) == 4
     stored = list((settings.uploads_dir / "spaces" / "1" / "timeline").iterdir())
     assert len(stored) == 4
-    assert all(f.read_bytes().startswith(b"WKF1") for f in stored)  # 디스크에는 암호문 (file_store)
+    assert all(f.read_bytes().startswith(b"WKF2") for f in stored)  # 디스크에는 암호문 (file_store)
     # 일정을 지우면 문서도 지운다
     assert client.delete(f"{URL}/items/{iid}").status_code == 200
     assert not (settings.uploads_dir / "spaces" / "1" / "timeline").exists()

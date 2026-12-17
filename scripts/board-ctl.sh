@@ -579,7 +579,7 @@ server {
     ssl_certificate $TLS_CERT;
     ssl_certificate_key $TLS_KEY;
     include $TLS_CERTS;
-    ssl_protocols TLSv1.2 TLSv1.3;
+    include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 · 키 교환 (CNSA 2.0)
     set_real_ip_from unix:;
     real_ip_header proxy_protocol;
     # https 로 온 접속 → 같은 경로의 http 로. 주소는 고정 (Host 헤더를 믿지 않는다). 302 — 브라우저에 박히지 않는다
@@ -628,7 +628,7 @@ prepare_nginx() {
     scheme="https"
     printf '%s\n' "listen $WEB_HOST:$WEB_PORT ssl;" \
       "include $TLS_CERTS;  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)" \
-      "ssl_protocols TLSv1.2 TLSv1.3;" \
+      "include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 · 키 교환 (CNSA 2.0)" \
       "error_page 497 =307 https://\$host:\$server_port\$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)" \
       > "$RUN_DIR/listen.conf"
   else

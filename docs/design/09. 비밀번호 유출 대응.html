@@ -194,7 +194,7 @@ pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF
   <div class="hflow">
     <div class="fnode"><div class="n">입력</div><div class="h">비밀번호</div><div class="d">화면에서 봉투(FR-134)로 암호화돼 와서 서버 안에서만 풀린다</div></div>
     <div class="arr">→</div>
-    <div class="fnode hi"><div class="n">1</div><div class="h">HMAC-SHA256(페퍼 vN)</div><div class="d">현재 버전 페퍼 키로 섞는다 (HMAC — 비밀 키를 넣어 만드는 해시)</div></div>
+    <div class="fnode hi"><div class="n">1</div><div class="h">HMAC-SHA384(페퍼 vN)</div><div class="d">현재 버전 페퍼 키로 섞는다 (HMAC — 비밀 키를 넣어 만드는 해시)</div></div>
     <div class="arr">→</div>
     <div class="fnode hi"><div class="n">2</div><div class="h">Argon2id</div><div class="d">사용자마다 다른 솔트 · 메모리 64 MiB · 반복 3 · 병렬 4 (argon2-cffi 25.1.0 기본값)</div></div>
     <div class="arr">→</div>

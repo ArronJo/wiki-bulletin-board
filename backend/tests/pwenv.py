@@ -29,12 +29,12 @@ def seal(client, purpose: str, fields: dict, *, key: dict | None = None, aad_pur
     public = mlkem.MLKEM1024PublicKey.from_public_bytes(base64.b64decode(k["public_key"]))
     shared, kem_ct = public.encapsulate()
     salt = base64.b64decode(k["challenge"])
-    aes = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=f"wiki-pwenv-v2|{purpose}".encode()).derive(shared)
+    aes = HKDF(algorithm=hashes.SHA384(), length=32, salt=salt, info=f"wiki-pwenv-v3|{purpose}".encode()).derive(shared)
     iv = os.urandom(12)
-    aad = f"wiki-pwenv-v2|{k['key_id']}|{aad_purpose or purpose}".encode()
+    aad = f"wiki-pwenv-v3|{k['key_id']}|{aad_purpose or purpose}".encode()
     ct = AESGCM(aes).encrypt(iv, _json.dumps(fields).encode(), aad)
     b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
-    return {"v": 2, "key_id": k["key_id"], "challenge": k["challenge"], "kem_ct": b64(kem_ct), "iv": b64(iv), "ct": b64(ct)}
+    return {"v": 3, "key_id": k["key_id"], "challenge": k["challenge"], "kem_ct": b64(kem_ct), "iv": b64(iv), "ct": b64(ct)}
 
 
 class SealingClient(TestClient):

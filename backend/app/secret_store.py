@@ -14,7 +14,7 @@
 | 항목 | 값 |
 |---|---|
 | 알고리즘 | AES-256-GCM, 논스 12바이트 — 파일 하나를 한 번에 (업로드 상한 policy.UPLOAD_MAX_BYTES 10MB 라 나눠 암호화하지 않는다) |
-| 키 | 위 `secret-store.key` 에서 HKDF-SHA256(info `wiki-file-store-v1`)으로 따로 뽑은 키 — 키 파일을 늘리지 않으면서 용도를 나눈다. 키 백업(scripts/keys.sh)은 그대로 |
+| 키 | 위 `secret-store.key` 에서 HKDF-SHA384(info `wiki-file-store-v2`, 2판 — 2026-12-17 CNSA 2.0. 1판은 HKDF-SHA256)로 따로 뽑은 키 — 키 파일을 늘리지 않으면서 용도를 나눈다. 키 백업(scripts/keys.sh)은 그대로 |
 | 파일 형식 | `WKF1`(4바이트) + 논스(12) + 암호문 + 인증 태그(16) |
 | 묶는 값(AAD) | `WKF1` — 파일 이름은 묶지 않는다 (페이지 복제 · 백업이 암호문을 그대로 복사해 다른 이름으로 쓴다) |
 | 위변조 | 인증 태그가 맞지 않으면 열지 않는다 (FileSealError) |
@@ -61,20 +61,22 @@ class SecretStoreError(RuntimeError):
 
 FILE_MAGIC_BASE = b"WKF"  # 업로드 파일 머리 (1번 키) — WKF + 판 한 글자 (WKF1). 4바이트
 FILE_MAGIC_KEYED = b"WKK"  # 2번 키부터 — WKK + 판 한 글자 + 키 버전 1바이트 (WKK1\x02). 5바이트
-_LOOKUP_INFO = b"wiki-breach-lookup-v1"
+_LOOKUP_INFO = b"wiki-breach-lookup-v1"  # 옛 조회 키 (HKDF-SHA256) — 이미 저장된 조회 해시를 찾을 때만
+_LOOKUP_INFO_V2 = b"wiki-breach-lookup-v2"  # 지금 조회 키 (HKDF-SHA384, 2026-12-17)
 _NONCE = 12
 
 
 class _AesGcm:
     """판 하나의 구현 — AES-256-GCM. 비밀값 · 파일이 같은 꼴로 쓴다. 새 알고리즘도 이 꼴(derive · seal · open)을 맞춘다"""
 
-    def __init__(self, info: bytes | None) -> None:
+    def __init__(self, info: bytes | None, kdf_hash: type[hashes.HashAlgorithm] = hashes.SHA384) -> None:
         self.info = info  # None 이면 비밀값 키를 그대로 쓴다 (1판 비밀값 — 처음부터 그렇게 저장했다)
+        self.kdf_hash = kdf_hash
 
     def derive(self, master: bytes) -> bytes:
         if self.info is None:
             return master
-        return HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=self.info).derive(master)
+        return HKDF(algorithm=self.kdf_hash(), length=_KEY_BYTES, salt=None, info=self.info).derive(master)
 
     def seal(self, key: bytes, data: bytes, aad: bytes) -> tuple[bytes, bytes]:
         nonce = secrets.token_bytes(_NONCE)
@@ -87,8 +89,9 @@ class _AesGcm:
 # 판 번호 → (구현, AAD 에 넣는 표시). 새 알고리즘은 아래에 판을 더하고 CURRENT 를 올린다 — 옛 판은 옮긴 뒤 지운다
 SECRET_SUITES: dict[int, tuple[_AesGcm, str]] = {1: (_AesGcm(None), "wiki-secret-v1")}
 SECRET_CURRENT = 1
-FILE_SUITES: dict[int, _AesGcm] = {1: _AesGcm(b"wiki-file-store-v1")}
-FILE_CURRENT = 1
+# 1판 — HKDF-SHA256 (옛 파일을 열 때만, 기동 때 2판으로 다시 쓴다). 2판 — HKDF-SHA384 (CNSA 2.0, 2026-12-17)
+FILE_SUITES: dict[int, _AesGcm] = {1: _AesGcm(b"wiki-file-store-v1", hashes.SHA256), 2: _AesGcm(b"wiki-file-store-v2")}
+FILE_CURRENT = 2
 # 키 버전은 키 파일(secret-store.key, 키 묶음 — keyring_file.py)이 정한다. 가장 큰 버전이 지금 키 (2026-12-09 요청자 지시)
 
 
@@ -186,6 +189,10 @@ class SecretBox:
         """개인별 유출 항목 조회의 HMAC 키 (breach_notice_api.py) — 같은 키를 여러 용도로 쓰지 않게 HKDF 로 따로 뽑는다.
         언제나 가장 낮은 키 버전에서 뽑는다 — 저장된 조회 해시는 식별값을 저장하지 않아 새 키로 다시 만들 수 없다.
         그래서 그 키 버전은 유출 안내 대상자가 남아 있는 동안 지울 수 없다 (retire_key)"""
+        return HKDF(algorithm=hashes.SHA384(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO_V2).derive(self._keys[min(self._keys)])
+
+    def legacy_lookup_key(self) -> bytes:
+        """옛 조회 키 (HKDF-SHA256) — 2026-12-17 전에 저장한 조회 해시는 식별값이 없어 새 키로 다시 만들 수 없다. 찾을 때만 쓴다"""
         return HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO).derive(self._keys[min(self._keys)])
 
     def protect(self, name: str, value: str) -> str:

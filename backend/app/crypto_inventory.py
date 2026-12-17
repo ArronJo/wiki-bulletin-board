@@ -41,27 +41,46 @@ INVENTORY: list[dict] = [
         "uses": [("backend/app/passwords.py", "from argon2 import PasswordHasher")],
     },
     {
-        "id": "hmac-sha256",
-        "name": "HMAC-SHA256",
+        "id": "hmac-sha384",
+        "name": "HMAC-SHA384",
         "asset": "algorithm",
         "primitive": "mac",
         "functions": ["tag", "verify"],
-        "purpose": "감사 로그 사슬 — 각 행을 앞 행과 비밀 키로 묶는다 (03 §7-3). 비밀번호 페퍼 — Argon2id 앞에 DB 밖 키로 섞는다 (FR-135). FastAPI ↔ 동기화 서버 내부 요청 서명 — collab.key 원문 대신 (app/collab_sig.py)",
-        "implementation": "Python 표준 hmac · hashlib",
+        "purpose": "감사 로그 사슬 — 각 행을 앞 행과 비밀 키로 묶는다 (03 §7-3). 비밀번호 페퍼 — Argon2id 앞에 DB 밖 키로 섞는다 (FR-135). FastAPI ↔ 동기화 서버 내부 요청 서명 — collab.key 원문 대신 (app/collab_sig.py). 봉투 challenge 서명. 개인별 유출 항목 조회 해시. 2026-12-17 CNSA 2.0 에 맞춰 SHA-256 에서 올렸다",
+        "implementation": "Python 표준 hmac · hashlib · Node.js crypto (동기화 서버)",
         "pqc": ("ok", "§4.1.3 — 128비트 이상 대칭 방식은 최소 Category 1"),
-        "purpose_en": "Audit log chain — binds each row to the previous row with a secret key (03 §7-3). Password pepper — mixed in before Argon2id with a key kept outside the DB (FR-135). Signing internal requests between FastAPI and the sync server — instead of sending collab.key itself (app/collab_sig.py)",
-        "implementation_en": "Python standard hmac · hashlib",
+        "purpose_en": "Audit log chain — binds each row to the previous row with a secret key (03 §7-3). Password pepper — mixed in before Argon2id with a key kept outside the DB (FR-135). Signing internal requests between FastAPI and the sync server — instead of sending collab.key itself (app/collab_sig.py). Envelope challenge signature. Per-person breach lookup hash. Raised from SHA-256 on 2026-12-17 to match CNSA 2.0",
+        "implementation_en": "Python standard hmac · hashlib · Node.js crypto (sync server)",
         "pqc_basis_en": "§4.1.3 — symmetric schemes of 128 bits or more are at least Category 1",
         "pqc_level": 1,
         "uses": [
             ("backend/app/audit.py", "hmac.new(key, (prev_hash + body).encode(\"utf-8\"), ALGS[alg])"),  # 감사 로그 사슬 — 구간마다 방식(ALGS) · 키 버전 (2026-12-09)
             ("backend/app/audit.py", "hmac.compare_digest("),
-            ("backend/app/passwords.py", "hmac.new(key, password.encode(\"utf-8\"), hashlib.sha256)"),
-            ("backend/app/password_transport.py", "hmac.new(self._mac_key, body, hashlib.sha256)"),  # 봉투 challenge 서명 — 내줄 때 기억하지 않는다 (보안 점검 2차 F12)
+            ("backend/app/passwords.py", "hmac.new(key, password.encode(\"utf-8\"), _PEPPER_DIGEST[alg])"),  # 페퍼 — 새 해시는 SHA-384, 옛 pv<n>: 은 SHA-256 으로 확인
+            ("backend/app/password_transport.py", "hmac.new(self._mac_key, body, hashlib.sha384)"),  # 봉투 challenge 서명 — 내줄 때 기억하지 않는다 (보안 점검 2차 F12)
             ("backend/app/password_transport.py", "hmac.compare_digest(mac, self._mac(body))"),
-            ("backend/app/breach_notice_api.py", "hmac.new(request.app.state.secret_box.lookup_key(), msg, hashlib.sha256)"),  # 개인별 유출 항목 조회 — 식별값 · 조회 코드 대신 이 값만 저장
-            ("backend/app/collab_sig.py", "hmac.new(key.encode(), _base(method, path, ts, nonce, body), hashlib.sha256)"),  # 내부 요청 서명 (5차 F4 · F14)
+            ("backend/app/breach_notice_api.py", "hmac.new(box.lookup_key(), msg, hashlib.sha384)"),  # 개인별 유출 항목 조회 — 식별값 · 조회 코드 대신 이 값만 저장
+            ("backend/app/collab_sig.py", "hmac.new(key.encode(), _base(method, path, ts, nonce, body), hashlib.sha384)"),  # 내부 요청 서명 (5차 F4 · F14)
+            ("backend/app/collab_sig.py", "hashlib.sha384(body)"),  # 서명할 글에 넣는 본문 지문
             ("backend/app/collab_sig.py", "hmac.compare_digest(want, mac)"),
+        ],
+    },
+    {
+        "id": "hmac-sha256",
+        "name": "HMAC-SHA256 (옛 값 확인용)",
+        "name_en": "HMAC-SHA256 (checking old values only)",
+        "asset": "algorithm",
+        "primitive": "mac",
+        "functions": ["verify"],
+        "purpose": "2026-12-17 전에 저장한 값을 확인할 때만 — 개인별 유출 항목 조회 해시(식별값이 없어 새 방식으로 다시 만들 수 없다), 옛 페퍼 해시(pv<n>:, 로그인 성공 때 SHA-384 로 다시 만든다), 옛 감사 로그 사슬(기동 때 SHA-384 로 다시 잇는다)",
+        "implementation": "Python 표준 hmac · hashlib",
+        "pqc": ("ok", "§4.1.3 — 128비트 이상 대칭 방식은 최소 Category 1"),
+        "purpose_en": "Only to check values stored before 2026-12-17 — per-person breach lookup hashes (cannot be recomputed with the new scheme because the identifier is not stored), old pepper hashes (pv<n>:, rehashed to SHA-384 on successful login), old audit log chains (rechained to SHA-384 at startup)",
+        "implementation_en": "Python standard hmac · hashlib",
+        "pqc_basis_en": "§4.1.3 — symmetric schemes of 128 bits or more are at least Category 1",
+        "pqc_level": 1,
+        "uses": [
+            ("backend/app/breach_notice_api.py", "hmac.new(box.legacy_lookup_key(), msg, hashlib.sha256)"),
         ],
     },
     {
@@ -79,7 +98,6 @@ INVENTORY: list[dict] = [
         "pqc_level": 2,
         "uses": [
             ("backend/app/sessions.py", "hashlib.sha256(session_id"),
-            ("backend/app/collab_sig.py", "hashlib.sha256(body)"),  # 내부 요청 서명에 넣는 본문 지문
             ("backend/app/setup_token.py", "hashlib.sha256(normalize(token)"),
             ("backend/app/setup_token.py", "secrets.compare_digest("),
             ("backend/app/images_api.py", "hashlib.sha256(data)"),
@@ -184,23 +202,41 @@ INVENTORY: list[dict] = [
         ],
     },
     {
-        "id": "hkdf-sha256",
-        "name": "HKDF-SHA256",
+        "id": "hkdf-sha384",
+        "name": "HKDF-SHA384",
         "asset": "algorithm",
         "primitive": "kdf",
         "functions": ["keyderive"],
-        "purpose": "비밀번호 봉투 — ML-KEM 공유 비밀에서 AES 키를 만든다. salt = 일회용 challenge, info = 버전 + 용도 (FR-134). 업로드 파일 키 — DB 비밀값 키에서 파일용 키를 따로 뽑는다 (info = wiki-file-store-v1, 2026-12-04)",
-        "implementation": "서버: cryptography · 브라우저: @noble/hashes 2.4.0 hkdf (http 에서도 동작 — WebCrypto 는 https · localhost 전용)",
-        "pqc": ("ok", "§4.1.3 — HMAC-SHA256 기반 대칭 방식, 128비트 이상은 최소 Category 1"),
-        "purpose_en": "Password envelope — derives the AES key from the ML-KEM shared secret. salt = one-time challenge, info = version + purpose (FR-134). Upload file key — derives a separate file key from the DB secrets key (info = wiki-file-store-v1, 2026-12-04)",
-        "implementation_en": "Server: cryptography · Browser: @noble/hashes 2.4.0 hkdf (works over http — WebCrypto is https · localhost only)",
-        "pqc_basis_en": "§4.1.3 — symmetric scheme based on HMAC-SHA256; 128 bits or more is at least Category 1",
+        "purpose": "비밀번호 봉투 — ML-KEM 공유 비밀에서 AES 키를 만든다. salt = 일회용 challenge, info = 버전 + 용도 (FR-134). 업로드 파일 키 — DB 비밀값 키에서 파일용 키를 따로 뽑는다 (info = wiki-file-store-v2). 유출 조회 HMAC 키 (info = wiki-breach-lookup-v2). 2026-12-17 CNSA 2.0 에 맞춰 SHA-256 에서 올렸다",
+        "implementation": "서버: cryptography · 브라우저: @noble/hashes 2.4.0 hkdf + sha384 (http 에서도 동작 — WebCrypto 는 https · localhost 전용)",
+        "pqc": ("ok", "§4.1.3 — HMAC 기반 대칭 방식, 128비트 이상은 최소 Category 1"),
+        "purpose_en": "Password envelope — derives the AES key from the ML-KEM shared secret. salt = one-time challenge, info = version + purpose (FR-134). Upload file key — derives a separate file key from the DB secrets key (info = wiki-file-store-v2). Breach lookup HMAC key (info = wiki-breach-lookup-v2). Raised from SHA-256 on 2026-12-17 to match CNSA 2.0",
+        "implementation_en": "Server: cryptography · Browser: @noble/hashes 2.4.0 hkdf + sha384 (works over http — WebCrypto is https · localhost only)",
+        "pqc_basis_en": "§4.1.3 — HMAC-based symmetric scheme; 128 bits or more is at least Category 1",
         "pqc_level": 1,
         "uses": [
-            ("backend/app/password_transport.py", "HKDF(algorithm=hashes.SHA256(), length=32"),
-            ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=self.info)"),  # 판마다 키를 비밀값 키에서 따로 뽑는다 (업로드 파일 등)
-            ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO)"),  # 개인별 유출 항목 조회의 HMAC 키
-            ("frontend/src/lib/passwordEnvelope.ts", "hkdf(sha256, sharedSecret, b64d(k.challenge)"),
+            ("backend/app/password_transport.py", "HKDF(algorithm=hashes.SHA384(), length=32"),
+            ("backend/app/secret_store.py", "HKDF(algorithm=self.kdf_hash(), length=_KEY_BYTES, salt=None, info=self.info)"),  # 판마다 키 — 2판부터 SHA-384, 1판(옛 파일)은 SHA-256
+            ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA384(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO_V2)"),  # 개인별 유출 항목 조회의 HMAC 키
+            ("frontend/src/lib/passwordEnvelope.ts", "hkdf(sha384, sharedSecret, b64d(k.challenge)"),
+        ],
+    },
+    {
+        "id": "hkdf-sha256",
+        "name": "HKDF-SHA256 (옛 값 확인용)",
+        "name_en": "HKDF-SHA256 (old values only)",
+        "asset": "algorithm",
+        "primitive": "kdf",
+        "functions": ["keyderive"],
+        "purpose": "2026-12-17 전 값만 — 1판 업로드 파일 키(기동 때 2판으로 다시 암호화), 옛 유출 조회 HMAC 키(info = wiki-breach-lookup-v1)",
+        "implementation": "cryptography",
+        "pqc": ("ok", "§4.1.3 — HMAC 기반 대칭 방식, 128비트 이상은 최소 Category 1"),
+        "purpose_en": "Values from before 2026-12-17 only — version 1 upload file keys (re-encrypted to version 2 at startup), old breach lookup HMAC key (info = wiki-breach-lookup-v1)",
+        "implementation_en": "cryptography",
+        "pqc_basis_en": "§4.1.3 — HMAC-based symmetric scheme; 128 bits or more is at least Category 1",
+        "pqc_level": 1,
+        "uses": [
+            ("backend/app/secret_store.py", "HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=None, info=_LOOKUP_INFO)"),
         ],
     },
     {
@@ -255,7 +291,23 @@ INVENTORY: list[dict] = [
         "implementation_en": "nginx + OpenSSL (cipher suites · key exchange groups are the defaults — not set separately)",
         "pqc_basis_en": "The protocol itself is not assessed — key exchange: the 'ML-KEM hybrid' · 'classical ECDH' rows below; server certificate signatures: the 'RSA-2048 signature' · 'ML-DSA-87 signature' rows",
         "pqc_level": None,
-        "uses": [("scripts/board-ctl.sh", "ssl_protocols TLSv1.2 TLSv1.3;")],
+        "uses": [("scripts/lib/nginx-tls.conf", "ssl_protocols TLSv1.2 TLSv1.3;")],
+    },
+    {
+        "id": "secp384r1mlkem1024",
+        "name": "SecP384r1MLKEM1024 (하이브리드 키 교환, 우선)",
+        "asset": "algorithm",
+        "primitive": "kem",
+        "functions": ["encapsulate", "decapsulate"],
+        "purpose": "TLS 1.3 키 교환 — 서버가 가장 먼저 고른다 (ssl_ecdh_curve 의 '/' 앞 묶음, 2026-12-17). 지원하는 클라이언트와는 이것을 쓴다 (측정: openssl s_client -groups 'X25519MLKEM768:SecP384r1MLKEM1024' → Negotiated TLS1.3 group: SecP384r1MLKEM1024). Chrome 159 는 지원하지 않아 X25519MLKEM768 로 붙는다 (측정 2026-12-17)",
+        "implementation": "nginx + OpenSSL 4.x, scripts/lib/nginx-tls.conf",
+        "pqc": ("ok", "Table 5 — ML-KEM-1024 은 Security Category 5. 하이브리드는 입력 하나가 승인 방식이면 된다 (§4.1.2)"),
+        "name_en": "SecP384r1MLKEM1024 (hybrid key exchange, preferred)",
+        "purpose_en": "TLS 1.3 key exchange — the server picks it first (the tuple before '/' in ssl_ecdh_curve, 2026-12-17). Used with clients that support it (measured: openssl s_client -groups 'X25519MLKEM768:SecP384r1MLKEM1024' → Negotiated TLS1.3 group: SecP384r1MLKEM1024). Chrome 159 does not support it and connects with X25519MLKEM768 (measured 2026-12-17)",
+        "implementation_en": "nginx + OpenSSL 4.x, scripts/lib/nginx-tls.conf",
+        "pqc_basis_en": "Table 5 — ML-KEM-1024 is Security Category 5. For a hybrid, it is enough that one input is an approved scheme (§4.1.2)",
+        "pqc_level": 5,
+        "uses": [("scripts/lib/nginx-tls.conf", "ssl_ecdh_curve SecP384r1MLKEM1024/X25519MLKEM768:X25519:secp384r1;")],
     },
     {
         "id": "x25519mlkem768",
@@ -263,15 +315,15 @@ INVENTORY: list[dict] = [
         "asset": "algorithm",
         "primitive": "kem",
         "functions": ["encapsulate", "decapsulate"],
-        "purpose": "TLS 1.3 키 교환 — ML-KEM 을 지원하는 브라우저와는 기본으로 이것을 쓴다 (측정: `openssl s_client -connect 127.0.0.1:3300` → Negotiated TLS1.3 group: X25519MLKEM768, OpenSSL 4.1.0, 2026-11-18)",
+        "purpose": "TLS 1.3 키 교환 — SecP384r1MLKEM1024 를 지원하지 않는 브라우저(측정: Chrome 159, 2026-12-17)와는 이것을 쓴다. 브라우저 호환 때문에 남긴다 — CNSA 2.0 은 ML-KEM-1024 만 허용한다 (측정: `openssl s_client -connect 127.0.0.1:3300` → Negotiated TLS1.3 group: X25519MLKEM768, OpenSSL 4.1.0, 2026-11-18)",
         "implementation": "nginx + OpenSSL 4.1.0 기본 그룹",
         "pqc": ("ok", "Table 5 — ML-KEM-768 은 Security Category 3, NIST 기본 권장. 하이브리드는 입력 하나가 승인 방식이면 된다 (§4.1.2)"),
         "name_en": "X25519MLKEM768 (hybrid key exchange)",
-        "purpose_en": "TLS 1.3 key exchange — used by default with browsers that support ML-KEM (measured: `openssl s_client -connect 127.0.0.1:3300` → Negotiated TLS1.3 group: X25519MLKEM768, OpenSSL 4.1.0, 2026-11-18)",
+        "purpose_en": "TLS 1.3 key exchange — used with browsers that do not support SecP384r1MLKEM1024 (measured: Chrome 159, 2026-12-17). Kept for browser compatibility — CNSA 2.0 allows only ML-KEM-1024 (measured: `openssl s_client -connect 127.0.0.1:3300` → Negotiated TLS1.3 group: X25519MLKEM768, OpenSSL 4.1.0, 2026-11-18)",
         "implementation_en": "nginx + OpenSSL 4.1.0 default group",
         "pqc_basis_en": "Table 5 — ML-KEM-768 is Security Category 3, the NIST default recommendation. For a hybrid, it is enough that one input is an approved scheme (§4.1.2)",
         "pqc_level": 3,
-        "uses": [("scripts/board-ctl.sh", "ssl_protocols TLSv1.2 TLSv1.3;")],
+        "uses": [("scripts/lib/nginx-tls.conf", "ssl_protocols TLSv1.2 TLSv1.3;")],
     },
     {
         "id": "ecdh-classical",
@@ -287,7 +339,7 @@ INVENTORY: list[dict] = [
         "implementation_en": "nginx + OpenSSL 4.1.0 — open as long as TLS 1.2 is allowed",
         "pqc_basis_en": "Table 4 — ECDH: deprecated after 2030, disallowed after 2035. Target of attacks that intercept now and decrypt later (§4.1.2)",
         "pqc_level": 0,
-        "uses": [("scripts/board-ctl.sh", "ssl_protocols TLSv1.2 TLSv1.3;")],
+        "uses": [("scripts/lib/nginx-tls.conf", "ssl_protocols TLSv1.2 TLSv1.3;")],
     },
     {
         "id": "rsa-2048-sha256",
@@ -345,5 +397,5 @@ CALL_PATTERNS: list[str] = [
     r"crypto\.subtle\.\w+\(",
     r"crypto\.getRandomValues\(",
 ]
-SCAN_FILES: list[str] = ["backend/app/*.py", "collab/*.mjs", "scripts/*.sh", "scripts/*.template",
+SCAN_FILES: list[str] = ["backend/app/*.py", "collab/*.mjs", "scripts/*.sh", "scripts/*.template", "scripts/lib/*.conf",
                          "frontend/src/**/*.ts", "frontend/src/**/*.tsx"]

@@ -49,7 +49,7 @@ def test_hash_is_peppered_and_key_lives_outside_db(env):
     client, _, console, settings = env
     do_setup(client, console)
     h = _hash_of(settings)
-    assert h.startswith("pv1:$argon2id$")
+    assert h.startswith("p384v1:$argon2id$")
     # DB 값만으로는 비밀번호를 맞혀 볼 수 없다 — 평문을 Argon2 에 넣으면 틀린다
     with pytest.raises(Exception):
         RawArgon2().verify(h.split(":", 1)[1], GOOD_PW)
@@ -70,7 +70,7 @@ def test_legacy_hash_is_rehashed_on_login(env):
     assert _login(client, "Wrong123!").status_code == 401  # 틀린 비밀번호로는 바꾸지 않는다
     assert passwords.version_of(_hash_of(settings)) == 0
     assert _login(client).status_code == 200
-    assert _hash_of(settings).startswith("pv1:")
+    assert _hash_of(settings).startswith("p384v1:")
     assert _count(settings, "auth.password_rehash") == 1
     assert _login(client).status_code == 200
     assert _count(settings, "auth.password_rehash") == 1  # 이미 현재 버전이면 다시 하지 않는다
@@ -90,7 +90,7 @@ def test_rotate_then_rehash_then_retire(env, monkeypatch, capsys):
     # 재기동하면 새 버전을 읽고, 로그인할 때 v1 → v2
     with TestClient(create_app(settings, clock=clock, console=console), headers={"Origin": ORIGIN}) as c2:
         assert _login(c2).status_code == 200
-    assert _hash_of(settings).startswith("pv2:")
+    assert _hash_of(settings).startswith("p384v2:")
     assert cli.main(["retire-pepper", "1"]) == 0
     assert sorted(passwords.read_keyring(settings.pepper_key_path).keys) == [2]
     capsys.readouterr()
@@ -123,7 +123,7 @@ def test_cli_reset_uses_pepper(env, monkeypatch, capsys):
     capsys.readouterr()
     assert cli.reset_password("chief") == 0
     temp = re.search(r"임시 비밀번호: (\S+)", capsys.readouterr().out).group(1)
-    assert _hash_of(settings).startswith("pv1:")
+    assert _hash_of(settings).startswith("p384v1:")
     assert _login(client, temp).status_code == 200
 
 
@@ -170,3 +170,19 @@ def test_cli_runs_as_module(env):
     )
     assert r.returncode == 0, r.stderr
     assert "현재 버전 v1" in r.stdout
+
+
+def test_old_sha256_pepper_hash_verifies_and_needs_rehash(tmp_path):
+    """CNSA 2.0 (2026-12-17) — 옛 형식 pv<n>:(HMAC-SHA256 페퍼)는 확인되고, 다시 만들 대상이다. 새 해시는 p384v<n>:"""
+    import hashlib
+    import hmac
+
+    ring = passwords.create_keyring(tmp_path / "pepper.keys")
+    h = passwords.PepperedArgon2Hasher()
+    h.load(ring)
+    v = ring.current
+    old = f"pv{v}:" + RawArgon2().hash(hmac.new(ring.keys[v], GOOD_PW.encode(), hashlib.sha256).digest())
+    assert h.verify(old, GOOD_PW) and not h.verify(old, GOOD_PW + "x")
+    assert h.needs_rehash(old) and passwords.version_of(old) == v
+    new = h.hash(GOOD_PW)
+    assert new.startswith(f"p384v{v}:") and h.verify(new, GOOD_PW) and not h.needs_rehash(new)

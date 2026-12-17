@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>종단간 암호화</title>
 <!--
-  종단간(end-to-end) 데이터 암호화 — 비밀번호 봉투(ML-KEM-1024 → HKDF-SHA256 → AES-256-GCM)의 처리 순서와 적용 범위.
+  종단간(end-to-end) 데이터 암호화 — 비밀번호 봉투(ML-KEM-1024 → HKDF-SHA384 → AES-256-GCM)의 처리 순서와 적용 범위.
   템플릿: projects-llm-report/ref/ref-report-vertical (세로 문서). 외부 요청 없음 (망분리).
   순서 그림: assets/e2e-password-envelope.html (archify 로 만든 것, 원본 .archify/sequence-pwenv-20261120-0905/candidate.json).
 -->
@@ -220,11 +220,11 @@ pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF
   <h3>단계와 코드 위치</h3>
   <div class="steps">
     <div class="step"><div class="no">0</div><div><h4>서버가 뜰 때 키 쌍을 만든다</h4><p>ML-KEM-1024 비밀 키 · 공개 키와 <code>key_id</code>(무작위 16자리). 메모리에만 두고 파일로 쓰지 않는다. 기동 확인에서 ML-KEM 을 실제로 한 번 돌려 보고, 안 되면 서버가 뜨지 않는다.</p><div class="where"><code>backend/app/main.py:90</code> · <code>password_transport.py:84-90</code> · <code>startup_checks.py:40-53</code></div></div></div>
-    <div class="step"><div class="no">1</div><div><h4>공개 키 · challenge 받기</h4><p><code>GET /api/auth/password-key</code> — 공개 키와 일회용 challenge(32바이트 = 난수 12 + 만료 4 + HMAC-SHA256 16). 서버는 내줄 때 아무것도 기억하지 않고, 봉투를 받을 때 서명 · 만료를 확인한 뒤 쓴 challenge 만 만료까지 기억한다. 그래서 발급 횟수에 상한이 없다 — 같은 주소의 누가 많이 받아 가도 다른 사람의 로그인이 막히지 않는다.</p><div class="where"><code>auth_api.py:36</code> · <code>password_transport.py:92-101</code> · 값: <code>policy.py</code> <code>PASSWORD_CHALLENGE_TTL_SECONDS</code> · <code>PASSWORD_CHALLENGE_USED_MAX</code></div></div></div>
-    <div class="step hi"><div class="no">2</div><div><h4>브라우저 안에서 봉인</h4><p>① 공개 키로 ML-KEM-1024 캡슐화 → 공유 비밀 + 캡슐 암호문(1088바이트) ② HKDF-SHA256 으로 AES 키 유도 — salt = challenge, info = <code>wiki-pwenv-v2|용도</code> ③ AES-256-GCM 으로 <code>{password}</code> 를 잠근다 — 12바이트 무작위 IV, AAD = <code>wiki-pwenv-v2|key_id|용도</code> ④ 공유 비밀을 0 으로 지운다.</p><div class="where"><code>frontend/src/lib/passwordEnvelope.ts:25-48</code> (<code>seal</code>)</div></div></div>
+    <div class="step"><div class="no">1</div><div><h4>공개 키 · challenge 받기</h4><p><code>GET /api/auth/password-key</code> — 공개 키와 일회용 challenge(32바이트 = 난수 12 + 만료 4 + HMAC-SHA384 16). 서버는 내줄 때 아무것도 기억하지 않고, 봉투를 받을 때 서명 · 만료를 확인한 뒤 쓴 challenge 만 만료까지 기억한다. 그래서 발급 횟수에 상한이 없다 — 같은 주소의 누가 많이 받아 가도 다른 사람의 로그인이 막히지 않는다.</p><div class="where"><code>auth_api.py:36</code> · <code>password_transport.py:92-101</code> · 값: <code>policy.py</code> <code>PASSWORD_CHALLENGE_TTL_SECONDS</code> · <code>PASSWORD_CHALLENGE_USED_MAX</code></div></div></div>
+    <div class="step hi"><div class="no">2</div><div><h4>브라우저 안에서 봉인</h4><p>① 공개 키로 ML-KEM-1024 캡슐화 → 공유 비밀 + 캡슐 암호문(1088바이트) ② HKDF-SHA384 으로 AES 키 유도 — salt = challenge, info = <code>wiki-pwenv-v3|용도</code> ③ AES-256-GCM 으로 <code>{password}</code> 를 잠근다 — 12바이트 무작위 IV, AAD = <code>wiki-pwenv-v3|key_id|용도</code> ④ 공유 비밀을 0 으로 지운다.</p><div class="where"><code>frontend/src/lib/passwordEnvelope.ts:25-48</code> (<code>seal</code>)</div></div></div>
     <div class="step hi"><div class="no">3</div><div><h4>봉투를 보낸다</h4><p><code>{v, key_id, challenge, kem_ct, iv, ct}</code>(모두 base64)를 <code>password_envelope</code> 필드로. 아이디처럼 비밀이 아닌 값은 봉투 밖 평문 필드로 함께. nginx · Next.js 는 봉투를 열 수 없다.</p><div class="where"><code>passwordEnvelope.ts:58-85</code> (<code>postWithPassword</code> · <code>send</code>)</div></div></div>
     <div class="step hi"><div class="no">4</div><div><h4>서버가 연다</h4><p>버전 → <code>key_id</code> 확인(다르면 만료) → 길이 확인 → challenge 소비(맞든 틀리든 한 번 쓰면 끝) → 복원(decapsulate) → HKDF 로 같은 키 유도 → AES-GCM 복호 · 태그 확인 → JSON 의 필드 이름이 용도와 정확히 같은지. 어디서 틀렸는지는 알려 주지 않는다.</p><div class="where"><code>backend/app/password_transport.py:110-138</code> (<code>open</code>) · 부르는 곳 <code>auth_api.py:121</code>(설정) · <code>:233</code>(로그인) · <code>:338</code>(변경)</div></div></div>
-    <div class="step"><div class="no">5</div><div><h4>확인 · 저장</h4><p>꺼낸 비밀번호는 메모리에서만 쓰고, Argon2id(HMAC-SHA256 페퍼) 해시와 비교하거나 새 해시로 저장한다. 로그 · 감사 로그에 남기지 않는다.</p><div class="where"><code>backend/app/passwords.py</code> (FR-135)</div></div></div>
+    <div class="step"><div class="no">5</div><div><h4>확인 · 저장</h4><p>꺼낸 비밀번호는 메모리에서만 쓰고, Argon2id(HMAC-SHA384 페퍼) 해시와 비교하거나 새 해시로 저장한다. 로그 · 감사 로그에 남기지 않는다.</p><div class="where"><code>backend/app/passwords.py</code> (FR-135)</div></div></div>
   </div>
 </section>
 
@@ -236,11 +236,11 @@ pre.cmd{font-family:var(--mono);font-size:12.5px;background:#0B2340;color:#E6EEF
   <div class="scroll"><table class="tb">
     <tr><th>단계</th><th>방식</th><th>서버 구현</th><th>브라우저 구현</th></tr>
     <tr><td class="k">키 나눠 갖기</td><td>ML-KEM-1024 (FIPS 203 — 양자 컴퓨터로도 풀기 어렵게 만든 키 교환)</td><td rowspan="3"><code>cryptography</code> 50.0.2 (OpenSSL 4.0.3)</td><td><code>@noble/post-quantum</code> 0.7.1</td></tr>
-    <tr><td class="k">키 유도</td><td>HKDF-SHA256 — salt = challenge, info = 버전 · 용도</td><td><code>@noble/hashes</code> 2.4.0 — WebCrypto 는 https · localhost 에서만 있어 http 에서 봉투를 만들지 못했다 (2026-12-16)</td></tr>
+    <tr><td class="k">키 유도</td><td>HKDF-SHA384 — salt = challenge, info = 버전 · 용도</td><td><code>@noble/hashes</code> 2.4.0 — WebCrypto 는 https · localhost 에서만 있어 http 에서 봉투를 만들지 못했다 (2026-12-16)</td></tr>
     <tr><td class="k">암호화</td><td>AES-256-GCM — IV 12바이트, AAD = 버전 · key_id · 용도</td><td><code>@noble/ciphers</code> 2.4.0</td></tr>
     <tr><td class="k">난수</td><td>challenge · key_id · IV</td><td>Python <code>secrets</code></td><td><code>crypto.getRandomValues</code></td></tr>
   </table></div>
-  <p class="src">암호 구현은 이 두 파일에만 있다 — 검증필 암호모듈(KCMVP)로 바꿀 때 <code>password_transport.py</code> · <code>passwordEnvelope.ts</code> 만 고친다. 기동 로그 확인: <code>startup check password_transport = ML-KEM-1024+HKDF-SHA256+AES-256-GCM · cryptography 50.0.2 (OpenSSL 4.0.3 …)</code> (<a href="07.%20%ED%8C%A8%ED%82%A4%EC%A7%80.md"><code>07. 패키지.md §4</code></a>).</p>
+  <p class="src">암호 구현은 이 두 파일에만 있다 — 검증필 암호모듈(KCMVP)로 바꿀 때 <code>password_transport.py</code> · <code>passwordEnvelope.ts</code> 만 고친다. 기동 로그 확인: <code>startup check password_transport = ML-KEM-1024+HKDF-SHA384+AES-256-GCM · cryptography 50.0.2 (OpenSSL 4.0.3 …)</code> (<a href="07.%20%ED%8C%A8%ED%82%A4%EC%A7%80.md"><code>07. 패키지.md §4</code></a>).</p>
 </section>
 
 <!-- 5 -->

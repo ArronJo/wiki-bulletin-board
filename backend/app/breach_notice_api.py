@@ -362,15 +362,21 @@ def _show_code(code: str) -> str:
     return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
 
 
-def _lookup_hash(request: Request, notice_id: int, key: str, code: str) -> str:
-    msg = f"{notice_id}\n{_norm_key(key)}\n{_norm_code(code)}".encode("utf-8")
-    return hmac.new(request.app.state.secret_box.lookup_key(), msg, hashlib.sha256).hexdigest()
+def _hashes(request: Request, msg: bytes) -> tuple[str, str]:
+    """(지금 값 HMAC-SHA384, 옛 값 HMAC-SHA256). 새로 넣을 때는 지금 값, 찾을 때는 둘 다 — 2026-12-17 전 행은 옛 값으로 저장돼 있고
+    식별값을 저장하지 않아 다시 만들 수 없다 (CNSA 2.0 로 올리며)"""
+    box = request.app.state.secret_box
+    return (hmac.new(box.lookup_key(), msg, hashlib.sha384).hexdigest(),
+            hmac.new(box.legacy_lookup_key(), msg, hashlib.sha256).hexdigest())
 
 
-def _key_hash(request: Request, notice_id: int, key: str) -> str:
+def _lookup_hash(request: Request, notice_id: int, key: str, code: str) -> tuple[str, str]:
+    return _hashes(request, f"{notice_id}\n{_norm_key(key)}\n{_norm_code(code)}".encode("utf-8"))
+
+
+def _key_hash(request: Request, notice_id: int, key: str) -> tuple[str, str]:
     """같은 대상자를 두 번 올리지 않게 보는 값 — 앞에 'key' 를 붙여 _lookup_hash 와 겹치지 않게 한다"""
-    msg = f"key\n{notice_id}\n{_norm_key(key)}".encode("utf-8")
-    return hmac.new(request.app.state.secret_box.lookup_key(), msg, hashlib.sha256).hexdigest()
+    return _hashes(request, f"key\n{notice_id}\n{_norm_key(key)}".encode("utf-8"))
 
 
 class SubjectRow(BaseModel):
@@ -420,13 +426,13 @@ def add_subjects(notice_id: int, body: SubjectsBody, request: Request, response:
                            params={"max": BREACH_SUBJECT_MAX})
         for i, (key, items) in enumerate(cleaned, start=1):
             kh = _key_hash(request, notice_id, key)
-            if conn.execute("SELECT 1 FROM breach_notice_subjects WHERE notice_id = ? AND key_hash = ?", (notice_id, kh)).fetchone():
+            if conn.execute("SELECT 1 FROM breach_notice_subjects WHERE notice_id = ? AND key_hash IN (?, ?)", (notice_id, *kh)).fetchone():
                 # 하나라도 겹치면 이번 요청은 하나도 넣지 않는다 (트랜잭션을 되돌린다)
                 raise ApiError(409, "BREACH_SUBJECT_EXISTS", "{line}번째 줄: 이미 올린 대상자입니다.", extra={"line": i},
                                params={"line": i})
             code = _new_code()
             conn.execute("INSERT INTO breach_notice_subjects (notice_id, lookup_hash, key_hash, items, created_at) VALUES (?, ?, ?, ?, ?)",
-                         (notice_id, _lookup_hash(request, notice_id, key, code), kh, items, iso(at)))
+                         (notice_id, _lookup_hash(request, notice_id, key, code)[0], kh[0], items, iso(at)))
             codes.append({"key": key, "code": _show_code(code)})
         _audit(conn, request, user, at, "subjects_add", notice_id, {"title": notice["title"], "count": len(cleaned)})
     response.headers["Cache-Control"] = "no-store"  # 조회 코드가 든 응답
@@ -455,8 +461,8 @@ def lookup_subject(notice_id: int, body: LookupBody, request: Request, response:
         raise ApiError(404, "BREACH_NOTICE_NOT_FOUND", "유출 안내를 찾을 수 없습니다.")
     row = None
     if _norm_key(body.key) and len(_norm_code(body.code)) == BREACH_LOOKUP_CODE_LENGTH:
-        row = conn.execute("SELECT items FROM breach_notice_subjects WHERE notice_id = ? AND lookup_hash = ?",
-                           (notice_id, _lookup_hash(request, notice_id, body.key, body.code))).fetchone()
+        row = conn.execute("SELECT items FROM breach_notice_subjects WHERE notice_id = ? AND lookup_hash IN (?, ?)",
+                           (notice_id, *_lookup_hash(request, notice_id, body.key, body.code))).fetchone()
     with tx(conn):
         audit.append(conn, at=at, action="breach_notice.lookup" if row else "breach_notice.lookup_fail",
                      target_type="breach_notice", target_id=notice_id, client_ip=client_ip(request))
