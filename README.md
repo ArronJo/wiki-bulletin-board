@@ -135,7 +135,7 @@ cp conf/keys.env.example conf/keys.env     # 열어서 WIKI_KEY_DIR=/srv/wiki-ke
 | 다른 PC 에서 접속 | 인증서에 서버 이름 · 주소를 넣는다: `tls.crt` · `tls.key` · `tls-mldsa-87.crt` · `tls-mldsa-87.key` 를 지우고 `WIKI_TLS_NAMES=wiki.example,10.0.0.5` 로 기동 (새로 만들 때만 반영) |
 | 기관 인증서 | `tls.crt` 에 서버 인증서 + 중간 인증서를 이어 붙인 파일, `tls.key` 에 개인키를 넣고 `WIKI_TLS_CERT_MODE=rsa` 로 다시 시작 (양자내성 자체 서명 인증서를 걸지 않는다) — [nginx: 인증서 체인](https://nginx.org/en/docs/http/configuring_https_servers.html#chains) |
 | 인증서 모드 | `WIKI_TLS_CERT_MODE` — `both`(기본, RSA + ML-DSA) · `mldsa`(ML-DSA 만 — 지원하지 않는 브라우저는 접속 실패. `ML-DSA` 로 적어도 된다) · `rsa`(RSA 만) |
-| HTTPS 끄기 | `WIKI_TLS=0` — 시험 전용 (로그인 쿠키가 평문으로 다닌다) |
+| HTTPS 보안 수준 | `WIKI_TLS` — `5`(기본, 키 교환 ML-KEM-1024 를 먼저 고르고 지원하지 않는 브라우저는 수준 3 · 고전 방식으로 붙는다) · `3`(ML-KEM-768 을 먼저) · `0`(끔 — 시험 전용, 로그인 쿠키가 평문으로 다닌다). 이번 접속에서 실제로 쓴 수준은 로그인 화면에 나온다 |
 
 ## 9. 실행
 
@@ -193,7 +193,7 @@ limitations under the License.
 | 로그인 · 가입 · 비밀번호 변경 봉투 (HTTPS 와 별도로 한 번 더 암호화) | ML-KEM-1024 → HKDF-SHA384 → AES-256-GCM | FIPS 203 · SP 800-56C · FIPS 197 · SP 800-38D | 맞음 |
 | 서버 인증서 (양자내성) | ML-DSA-87 | FIPS 204 | 맞음 |
 | HTTPS 암호 묶음 | TLS 1.3 `TLS_AES_256_GCM_SHA384` 만 · TLS 1.2 ECDHE + AES-256-GCM + SHA-384 만 | FIPS 197 · SP 800-38D | 맞음 |
-| HTTPS 키 교환 | SecP384r1MLKEM1024 를 먼저 고른다 | FIPS 203 | 맞음 |
+| HTTPS 키 교환 | SecP384r1MLKEM1024 를 먼저 고른다 (`WIKI_TLS=5`, 기본) | FIPS 203 | 맞음 |
 | 감사 로그 사슬 · 비밀번호 페퍼 · 내부 요청 서명 | HMAC-SHA384 | FIPS 198-1 · FIPS 180-4 | 맞음 |
 | DB 비밀값 · 업로드 파일 암호화 | AES-256-GCM (파일 키는 HKDF-SHA384 로 뽑는다) | FIPS 197 · SP 800-38D · SP 800-56C | 맞음 |
 
@@ -205,7 +205,7 @@ CNSA 2.0 이 정한 알고리즘은 ML-KEM-1024 · ML-DSA-87 · AES-256 · SHA-3
 
 | 무엇 | 왜 남겼나 |
 |---|---|
-| HTTPS 키 교환을 X25519MLKEM768(보안 수준 3) · X25519 · P-384 로도 받는다 | SecP384r1MLKEM1024 를 지원하지 않는 브라우저가 있다. Chrome 159 는 이것만 받게 한 서버에 접속하지 못했다 (측정 2026-12-17) |
+| HTTPS 키 교환을 X25519MLKEM768(보안 수준 3) · X25519 · P-384 로도 받는다 | SecP384r1MLKEM1024 를 지원하지 않는 브라우저가 있다. Chrome 159 는 이것만 받게 한 서버에 접속하지 못했다 (측정 2026-12-17). 실제로 붙은 수준은 로그인 화면의 'HTTPS 보안 수준' 에 나온다 |
 | RSA-2048 인증서를 함께 건다 (기본 `both`) | ML-DSA 를 지원하지 않는 브라우저용이다. `WIKI_TLS_CERT_MODE=mldsa` 면 걸지 않는다 (§8) |
 | 비밀번호 해시는 Argon2id 다 | NIST · CNSA 표준이 아니다. 페퍼(HMAC-SHA384)를 섞은 뒤 Argon2id 로 해시한다 |
 | 파일 무결성 · 세션 식별 등에 SHA-256 을 쓴다 | 비밀 키 없이 쓰는 확인용 해시다. CNSA 2.0 은 SHA-384 이상을 요구한다 |

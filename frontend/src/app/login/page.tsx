@@ -9,6 +9,7 @@ import { postWithPassword } from "@/lib/passwordEnvelope";
 import { SetupDialog } from "./SetupDialog";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { ServerStatus } from "./ServerStatus";
+import { TlsLevel } from "./TlsLevel";
 import { SignupDialog } from "./SignupDialog";
 import { BRAND_LOGO_URL, useBranding } from "@/lib/branding";
 import { LanguageButton, LanguageDialog, saveLocale } from "@/components/LanguageDialog";
@@ -154,6 +155,7 @@ function LoginForm() {
         )}
       </form>
       <ServerStatus />
+      <TlsLevel />
       {askLang && (
         <LanguageDialog
           first

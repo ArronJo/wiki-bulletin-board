@@ -64,7 +64,12 @@ CONSOLE="$RUN_DIR/console.log"
 BODY_MAX="11m"   # lib/nginx.conf.template 의 client_max_body_size 설명 참고
 IMPORT_BODY_MAX="520m"   # DB 가져오기 — backend/app/policy.py IMPORT_MAX_BYTES(512MB) + multipart 여유분
 IP_UPLOAD_MAX="1030m"    # IP 위치 데이터 업로드 — backend/app/policy.py IP_LOCATION_UPLOAD_MAX_BYTES(1GB) + 여유분
-TLS="${WIKI_TLS:-1}"                         # 0 이면 HTTPS 를 끈다 (시험 전용 — 로그인 쿠키가 평문으로 다닌다)
+TLS="${WIKI_TLS:-5}"   # HTTPS 키 교환 보안 수준 — 0(끔, 시험 전용 — 로그인 쿠키가 평문으로 다닌다) · 3 · 5. 수준마다 scripts/lib/nginx-tls-level<수준>.conf
+if [ "$TLS" != "0" ] && { ! printf '%s' "$TLS" | grep -qE '^[0-9]$' || [ ! -f "$ROOT/scripts/lib/nginx-tls-level$TLS.conf" ]; }; then
+  echo "[board-ctl] 오류: WIKI_TLS=$TLS — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다 (예전 1 은 없어졌습니다)" >&2
+  echo "[board-ctl] 대안: conf/server.env 의 WIKI_TLS 를 5 로 고치세요 (수준 5 를 지원하지 않는 브라우저는 수준 3 으로 붙습니다)" >&2
+  exit 1
+fi
 # 키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR, 기본 ~/.config/wiki-bulletin-board/).
 # 인증서도 여기 tls.crt · tls.key. 가상환경이 없어도 사용법은 나오게 비워 둘 수 있고, start 가 다시 확인한다
 key_dir() { (cd "$ROOT/backend" && .venv/bin/python -m app.keygen keydir); }
@@ -151,7 +156,7 @@ finally:
     s.close()' 2>/dev/null
 }
 
-local_pwa_mode() { [ "${WIKI_LOCAL_PWA:-0}" = "1" ] && [ "$WEB_HOST" = "127.0.0.1" ] && [ "$TLS" != "1" ]; }
+local_pwa_mode() { [ "${WIKI_LOCAL_PWA:-0}" = "1" ] && [ "$WEB_HOST" = "127.0.0.1" ] && [ "$TLS" = "0" ]; }
 
 busy_ports() {
   local p out=""
@@ -222,7 +227,7 @@ wait_owned() {  # wait_owned <이름> <포트> <pid>
 adopt_running_mode() {
   local conf="$RUN_DIR/listen.conf" h
   [ -f "$conf" ] || return 0
-  if grep -q " ssl;" "$conf"; then TLS=1; else TLS=0; fi
+  TLS="$(sed -n 's/.*nginx-tls-level\([0-9]\)\.conf.*/\1/p' "$conf" | head -1)"; TLS="${TLS:-$(grep -q " ssl;" "$conf" && echo 5 || echo 0)}"   # 떠 있는 서버의 수준 (수준 줄이 없는 옛 설정의 https 는 5)
   if grep -q "^listen unix:" "$conf"; then   # 내 PC 전용 모드 — 입구(stream)가 127.0.0.1 에서 듣는다
     WEB_HOST="127.0.0.1"
     return 0
@@ -235,7 +240,7 @@ adopt_running_mode() {
 health_url() {
   local host="$WEB_HOST"
   [ "$host" = "0.0.0.0" ] && host="127.0.0.1"
-  if [ "$TLS" = "1" ]; then echo "https://$host:$WEB_PORT/api/health"; else echo "http://$host:$WEB_PORT/api/health"; fi
+  if [ "$TLS" != "0" ]; then echo "https://$host:$WEB_PORT/api/health"; else echo "http://$host:$WEB_PORT/api/health"; fi
 }
 
 tls_ca() { if [ -f "$TLS_CA" ]; then echo "$TLS_CA"; else echo "$TLS_CERT"; fi; }
@@ -254,7 +259,7 @@ except Exception:
 }
 
 healthy() {
-  if [ "$TLS" = "1" ]; then
+  if [ "$TLS" != "0" ]; then
     tls_get 2 >/dev/null
   else
     curl -sf --max-time 2 "$(health_url)" >/dev/null 2>&1
@@ -373,7 +378,7 @@ print_instances() {
 print_urls() {
   adopt_running_mode
   local web pwa app="" tls="$TLS" host="$WEB_HOST"
-  if [ "$tls" = "1" ]; then
+  if [ "$tls" != "0" ]; then
     web="https://$host:$WEB_PORT/"
     pwa="$web 에서 '앱 설치' — 브라우저가 인증서를 신뢰할 때만. 자체 서명이면 안 된다 (이 PC 전용 앱: scripts/pwa-local.sh)"
   elif [ "$host" = "127.0.0.1" ] && grep -q "^listen unix:" "$RUN_DIR/listen.conf" 2>/dev/null; then   # 내 PC 전용 모드
@@ -464,7 +469,7 @@ cmd_status() {
     echo "멈춤"
     return 3
   fi
-  if [ "$TLS" = "1" ]; then
+  if [ "$TLS" != "0" ]; then
     health="$(tls_get 3 || true)"
   else
     health="$(curl -s --max-time 3 "$(health_url)" 2>/dev/null || true)"
@@ -623,12 +628,13 @@ prepare_nginx() {
   ( umask 077 && "$ROOT/backend/.venv/bin/python" -I -c 'import secrets; print(secrets.token_hex(32))' > "$RUN_DIR/proxy-token" ) || exit 1
   ( umask 077 && printf 'proxy_set_header X-Wiki-Proxy %s;\n' "$(cat "$RUN_DIR/proxy-token")" > "$RUN_DIR/proxy-token.conf" )
   export WIKI_PROXY_TOKEN_FILE="$RUN_DIR/proxy-token"
-  if [ "$TLS" = "1" ]; then
+  if [ "$TLS" != "0" ]; then
     ensure_cert
     scheme="https"
     printf '%s\n' "listen $WEB_HOST:$WEB_PORT ssl;" \
       "include $TLS_CERTS;  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)" \
-      "include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 · 키 교환 (CNSA 2.0)" \
+      "include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 (CNSA 2.0)" \
+      "include $ROOT/scripts/lib/nginx-tls-level$TLS.conf;  # 키 교환 — 보안 수준 WIKI_TLS" \
       "error_page 497 =307 https://\$host:\$server_port\$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)" \
       > "$RUN_DIR/listen.conf"
   else
@@ -644,7 +650,7 @@ prepare_nginx() {
     fi
   fi
   sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_PORT@|$COLLAB_PORT|g" \
-      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" \
+      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" -e "s|@TLS_LEVEL@|$TLS|g" \
       "$ROOT/scripts/lib/nginx.conf.template" > "$RUN_DIR/nginx.conf"
   # both 모드에서 nginx 의 OpenSSL 이 ML-DSA 인증서를 읽지 못하면 RSA 만 걸고 크게 알린다 — 기동은 막지 않는다.
   # mldsa 모드는 내려갈 곳이 없으므로 아래 nginx -t 가 실패해 기동이 멈춘다.

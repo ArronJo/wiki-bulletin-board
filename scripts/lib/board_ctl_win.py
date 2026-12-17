@@ -77,7 +77,12 @@ CONSOLE = RUN_DIR / "console.log"
 BODY_MAX = "11m"          # lib/nginx.conf.template 의 client_max_body_size 설명 참고
 IMPORT_BODY_MAX = "520m"  # backend/app/policy.py IMPORT_MAX_BYTES(512MB) + multipart 여유분
 IP_UPLOAD_MAX = "1030m"   # backend/app/policy.py IP_LOCATION_UPLOAD_MAX_BYTES(1GB) + 여유분
-TLS = ENV.get("WIKI_TLS", "1") == "1"
+TLS_LEVEL = (ENV.get("WIKI_TLS") or "5").strip()   # HTTPS 키 교환 보안 수준 — 0(끔, 시험 전용) · 3 · 5. 수준마다 scripts/lib/nginx-tls-level<수준>.conf (board-ctl.sh 와 같다)
+if TLS_LEVEL != "0" and not (len(TLS_LEVEL) == 1 and TLS_LEVEL.isdigit() and (ROOT / "scripts" / "lib" / f"nginx-tls-level{TLS_LEVEL}.conf").is_file()):
+    print(f"[board-ctl] 오류: WIKI_TLS={TLS_LEVEL} — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다 (예전 1 은 없어졌습니다)", file=sys.stderr)
+    print("[board-ctl] 대안: conf\\server.env 의 WIKI_TLS 를 5 로 고치세요 (수준 5 를 지원하지 않는 브라우저는 수준 3 으로 붙습니다)", file=sys.stderr)
+    sys.exit(1)
+TLS = TLS_LEVEL != "0"
 
 
 def _key_dir() -> Path | None:
@@ -634,7 +639,8 @@ def prepare_nginx(nginx: str) -> None:
         listen = "\n".join([
             f"listen {WEB_HOST}:{WEB_PORT} ssl;",
             f"include {ngx_path(TLS_CERTS)};  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)",
-            f"include {ngx_path(ROOT / 'scripts' / 'lib' / 'nginx-tls.conf')};  # 프로토콜 · 암호 묶음 · 키 교환 (CNSA 2.0)",
+            f"include {ngx_path(ROOT / 'scripts' / 'lib' / 'nginx-tls.conf')};  # 프로토콜 · 암호 묶음 (CNSA 2.0)",
+            f"include {ngx_path(ROOT / 'scripts' / 'lib' / f'nginx-tls-level{TLS_LEVEL}.conf')};  # 키 교환 — 보안 수준 WIKI_TLS",
             "error_page 497 =307 https://$host:$server_port$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)",
         ])
     else:
@@ -649,7 +655,7 @@ def prepare_nginx(nginx: str) -> None:
     for k, v in {"WEB_HOST": WEB_HOST, "WEB_PORT": WEB_PORT, "NEXT_PORT": NEXT_PORT, "COLLAB_PORT": COLLAB_PORT,
                  "RUN_DIR": ngx_path(RUN_DIR), "LOG_DIR": ngx_path(LOG_DIR), "BODY_MAX": BODY_MAX,
                  "IMPORT_BODY_MAX": IMPORT_BODY_MAX, "IP_UPLOAD_MAX": IP_UPLOAD_MAX, "API_PORT": API_PORT,
-                 "WORKERS": "auto"}.items():
+                 "WORKERS": "auto", "TLS_LEVEL": TLS_LEVEL}.items():
         conf = conf.replace(f"@{k}@", str(v))
     (RUN_DIR / "nginx.conf").write_text(conf, encoding="utf-8")
     r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",

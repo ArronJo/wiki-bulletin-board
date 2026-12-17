@@ -48,6 +48,16 @@ http {
         ''      '';
     }
 
+    # 이번 접속의 HTTPS 키 교환이 몇 수준인가 (NIST 보안 수준) — 로그인 화면이 /api/tls 로 받아 보여 준다 (2026-12-17 요청자 지시).
+    # 이름은 nginx 의 $ssl_curve 값 (OpenSSL 그룹 이름). 목록에 없는 것은 양자내성이 아니다(0). http 는 빈 값
+    map $ssl_curve $wiki_tls_level {
+        default            0;
+        ""                 "";
+        SecP384r1MLKEM1024 5;
+        X25519MLKEM768     3;
+        SecP256r1MLKEM768  3;
+    }
+
     include @RUN_DIR@/http-extra.conf;   # 내 PC 전용 모드의 https → http 돌려보내기 서버 (다른 모드는 빈 파일)
 
     server {
@@ -94,6 +104,13 @@ http {
         # proxy_pass 에 경로(/collab)를 적어 동기화 서버로 가는 요청 줄을 고정한다. 경로를 안 적으면 브라우저가 보낸 원래 요청 줄
         # (예: "//collab:x" — nginx 는 // 를 합쳐 /collab:x 로 맞춰 보지만 보낼 때는 원래 값을 보낸다)이 그대로 가서
         # 동기화 서버가 그 주소를 읽다 죽었다 (보안 점검 F1). /collab/... · /collab:x 같은 다른 주소는 여기로 오지 않는다
+        # 로그인 화면의 HTTPS 보안 수준 안내 — configured 는 서버 설정(WIKI_TLS), level 은 이번 접속에서 실제로 쓴 수준.
+        # nginx 가 직접 답한다 (FastAPI 까지 가지 않는다). add_header 를 쓰지 않아 위 머리글을 물려받는다
+        location = /api/tls {
+            default_type application/json;
+            return 200 '{"configured":@TLS_LEVEL@,"group":"$ssl_curve","level":"$wiki_tls_level"}';
+        }
+
         location = /collab {
             limit_conn wiki_collab 16;
             proxy_pass http://127.0.0.1:@COLLAB_PORT@/collab;
