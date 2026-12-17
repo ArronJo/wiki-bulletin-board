@@ -175,11 +175,23 @@ def test_files_upload_list_download_delete(w):
     ("가짜.zip", b"not a zip"),                        # zip 이 아님
     ("묶음.zip", _zip({"bin/setup.exe": b"x"})),        # 안에 실행 파일 이름 (2026-12-17)
     ("묶음2.zip", _zip({"tool.dat": b"MZ\x90\x00x"})),  # 안에 실행 파일 내용
+    ("메모.txt", b"#!/bin/sh\nrm -rf ~\n"),              # 확장자를 바꾼 스크립트 — 글자로 읽혀도 머리로 막는다
+    ("readme.md", b"#!/usr/bin/env python3\nprint(1)\n"),
+    ("보고.docx", _zip({"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<w:document/>", "word/embeddings/x.exe": b"MZ\x90\x00"})),
 ])
 def test_files_reject_bad_types(w, name, data):
     client, _, _ = w
     iid = client.post(f"{URL}/items", json=item()).json()["id"]
     assert up(client, iid, name, data).status_code == 415
+
+
+@pytest.mark.parametrize("name", ["report.pdf", "notes.txt", "photo.png", "a.docx", "a.zip"])
+def test_files_reject_renamed_executable(w, name):
+    """실행 파일의 확장자를 바꿔 올려도 내용 머리(MZ)로 막는다 — 종류 판정보다 먼저 실행 파일 판정"""
+    client, _, _ = w
+    iid = client.post(f"{URL}/items", json=item()).json()["id"]
+    r = up(client, iid, name, b"MZ\x90\x00" + b"\x00" * 200)
+    assert r.status_code == 415 and r.json()["code"] == "EXECUTABLE_NOT_ALLOWED"
 
 
 def test_files_permissions_and_tamper(w):
