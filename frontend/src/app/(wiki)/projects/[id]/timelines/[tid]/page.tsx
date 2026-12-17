@@ -32,7 +32,7 @@ const limits = (d: Timeline): FileLimits => ({ accept: d.file_accept, maxBytes: 
 
 const input = "w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600";
 
-function ItemForm({ draft, setDraft, statuses, bodyMax, disabled }: { draft: Draft; setDraft: (d: Draft) => void; statuses: TimelineStatus[]; bodyMax: number; disabled?: boolean }) {
+function ItemForm({ draft, setDraft, statuses, bodyMax, disabled, bodyRows = 6 }: { draft: Draft; setDraft: (d: Draft) => void; statuses: TimelineStatus[]; bodyMax: number; disabled?: boolean; bodyRows?: number }) {
   const t = useTranslations("pages.timeline");
   const f = (k: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
   return (
@@ -62,7 +62,7 @@ function ItemForm({ draft, setDraft, statuses, bodyMax, disabled }: { draft: Dra
           {t("form.body")}
           <span className="font-normal text-slate-400">{t("form.bodyCount", { n: draft.body.length, max: bodyMax })}</span>
         </span>
-        <textarea value={draft.body} onChange={f("body")} maxLength={bodyMax} rows={6} placeholder={t("form.bodyPlaceholder")} disabled={disabled} className={`mt-1 resize-y ${input}`} />
+        <textarea value={draft.body} onChange={f("body")} maxLength={bodyMax} rows={bodyRows} placeholder={t("form.bodyPlaceholder")} disabled={disabled} className={`mt-1 resize-y ${input}`} />
       </label>
     </div>
   );
@@ -369,7 +369,7 @@ export default function TimelinePage() {
                 saveOpen();
               }}
             >
-              <ItemForm draft={open.draft} setDraft={(d) => setOpen({ ...open, draft: d, error: null })} statuses={data.statuses} bodyMax={data.body_max} />
+              <ItemForm draft={open.draft} setDraft={(d) => setOpen({ ...open, draft: d, error: null })} statuses={data.statuses} bodyMax={data.body_max} bodyRows={9} />
               {open.item.author && <p className="mt-2 text-xs text-slate-500">{t("form.author", { name: open.item.author })}</p>}
               <ItemFiles base={base} itemId={open.item.id} files={open.item.files} canEdit limits={limits(data)} onChanged={refreshOpen} />
               {open.error && <p role="alert" className="mt-3 text-sm text-red-700">{open.error}</p>}
