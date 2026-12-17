@@ -27,19 +27,22 @@ def zip_of(entries: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-def test_html_and_zip_are_attachments_downloaded_only_through_file_flow(w):
+def test_html_refused_and_files_downloaded_only_through_file_flow(w):
     client, _, _ = w
     pid = new_page(client, "문서")
-    html = b"<html><script>alert(1)</script></html>"
-    r = upload(client, pid, html, "page.html")
+    # html 은 받지 않는다 (업로드 파일 형식, 2026-12-17) — 내려받기 흐름은 글자 파일로 본다
+    r = upload(client, pid, b"<html><script>alert(1)</script></html>", "page.html")
+    assert r.status_code == 415 and r.json()["code"] == "UNSUPPORTED_FILE"
+    html = b"<html><script>alert(1)</script></html> as text"
+    r = upload(client, pid, html, "page.txt")
     assert r.status_code == 200
     body = r.json()
-    assert body["kind"] == "file" and body["name"] == "page.html" and body["size"] == len(html)
+    assert body["kind"] == "file" and body["name"] == "page.txt" and body["size"] == len(html)
     assert client.get(body["url"]).status_code == 404  # 그림 주소로는 열지 않는다
     # 본문에 첨부 칸으로 넣을 수 있다
     cleaned, _, text = clean_body({"type": "doc", "content": [
-        {"type": "fileAttachment", "attrs": {"src": body["url"], "name": "page.html", "size": len(html)}}]})
-    assert cleaned["content"][0]["attrs"]["src"] == body["url"] and "page.html" in text
+        {"type": "fileAttachment", "attrs": {"src": body["url"], "name": "page.txt", "size": len(html)}}]})
+    assert cleaned["content"][0]["attrs"]["src"] == body["url"] and "page.txt" in text
     # 내려받기는 파일 관리(FR-167) 흐름으로 — 사유 → 표 → 내용, 언제나 attachment
     files = client.get(f"/api/pages/{pid}/files").json()["files"]
     fid = next(f["id"] for f in files if f["url"] == body["url"])
