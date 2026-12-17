@@ -111,6 +111,11 @@ export function normalize(node: JSONContent, pageId: number, rows: TreeRow[], or
     const image = typeof node.attrs?.image === "string" ? node.attrs.image : null;
     return image ? [{ type: "image", attrs: { src: image, alt: t("map", { q }) } }, link] : [link];
   }
+  if (node.type === "fileAttachment") {
+    // 첨부 파일 칸 → '[첨부 파일] 이름' 한 줄 (파일 자체는 내보낸 파일에 담지 않는다 — 위키의 내려받기로만 준다)
+    const { t } = exportText();
+    return [{ type: "paragraph", content: [{ type: "text", text: t("attachment", { name: String(node.attrs?.name ?? "") }) }] }];
+  }
   if (node.type === "linkCard") {
     // 미리보기 카드 → 주소 링크 한 줄 (내보낸 파일은 서버 캐시를 볼 수 없다)
     const href = String(node.attrs?.href ?? "");

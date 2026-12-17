@@ -1,6 +1,8 @@
-"""이미지 업로드 · 내려주기 (FR-23 · NFR-06 · NFR-10).
+"""이미지 · 첨부 파일 업로드 · 내려주기 (FR-23 · NFR-06 · NFR-10).
 
-- 형식은 확장자가 아니라 내용으로 판정한다 — pillow 로 열어 보고 PNG · JPEG · GIF · WebP 만 받는다 (SVG 불가)
+- 형식은 확장자가 아니라 내용으로 판정한다 — pillow 로 열어 PNG · JPEG · GIF · WebP 면 이미지(본문에 그림으로 보인다)
+- 그 밖의 파일은 첨부 파일로 받는다 (2026-12-17). 실행 파일만 막는다 (attachments.py). 저장 이름 .bin · 형식 octet-stream,
+  이 주소(GET /api/images/…)로는 내주지 않고 파일 관리의 내려받기(files_api — 사유 · 감사 로그 · 무결성 확인)로만 준다
 - 디스크 이름은 보안 난수. 올린 파일 이름은 표시용으로만 DB 에 둔다
 - 내려줄 때도 로그인을 확인한다. 휴지통 페이지의 이미지는 관리자만
 """
@@ -19,7 +21,7 @@ from fastapi.responses import Response
 from PIL import Image
 from starlette.datastructures import UploadFile
 
-from . import audit, file_store, image_store, locks, privacy, upload_quota
+from . import attachments, audit, file_store, image_store, locks, privacy, upload_quota
 from .secret_store import FileSealError
 from .db import iso, tx
 from .deps import client_ip, get_conn, now
@@ -28,7 +30,7 @@ from .access import can_edit
 from .pages_api import load_page
 
 log = logging.getLogger("wiki.images")
-from .policy import UPLOAD_FORMATS, UPLOAD_MAX_BYTES, UPLOAD_MAX_PIXELS
+from .policy import ATTACHMENT_EXT, ATTACHMENT_MIME, UPLOAD_FORMATS, UPLOAD_MAX_BYTES, UPLOAD_MAX_PIXELS
 from .sessions import CurrentUser, current_user
 
 router = APIRouter(prefix="/api")
@@ -62,6 +64,18 @@ def _detect(data: bytes) -> tuple[str, str]:
     return UPLOAD_FORMATS[fmt]
 
 
+def detect_upload(data: bytes, filename: str | None) -> tuple[str, str]:
+    """(mime, 확장자). 허용 이미지면 이미지로, 아니면 첨부 파일(ATTACHMENT_MIME, ATTACHMENT_EXT)로 — 실행 파일이면 415.
+    해상도가 너무 큰 이미지는 첨부로 돌리지 않고 거절한다 (413 — 이미지로 올리려던 것이다)"""
+    try:
+        return _detect(data)
+    except ApiError as e:
+        if e.code != "UNSUPPORTED_IMAGE":
+            raise
+    attachments.check(data, filename)
+    return ATTACHMENT_MIME, ATTACHMENT_EXT
+
+
 @router.post("/pages/{page_id}/images")
 async def upload_image(
     page_id: int, request: Request, user: CurrentUser = Depends(current_user),
@@ -71,7 +85,7 @@ async def upload_image(
     # 그래서 본문은 로그인 · 권한 · 크기를 확인한 뒤에 직접 읽는다.
     page = load_page(conn, page_id, viewer=user)
     if not can_edit(conn, user, page):
-        raise ApiError(403, "FORBIDDEN", "이 페이지에 이미지를 올릴 권한이 없습니다.")
+        raise ApiError(403, "FORBIDDEN", "이 페이지에 파일을 올릴 권한이 없습니다.")
     try:
         declared = int(request.headers["content-length"])
     except (KeyError, ValueError):
@@ -84,12 +98,12 @@ async def upload_image(
             raise ApiError(400, "INVALID_INPUT", "입력값이 올바르지 않습니다.", {"fields": ["file"]})
         data = await _read_limited(file)
         filename = file.filename
-    mime, ext = _detect(data)
+    mime, ext = detect_upload(data, filename)
     name = f"{secrets.token_urlsafe(24)}.{ext}"
     uploads = request.app.state.settings.uploads_dir
     upload_quota.check(conn, uploads, user.id, len(data))  # 사람별 용량 · 남은 디스크 (보안 점검 2차 F6)
     path = image_store.write(image_store.path_for(uploads, page["project_id"], page_id, name), data)
-    original = (filename or "image")[-200:]
+    original = (filename or ("file" if ext == ATTACHMENT_EXT else "image"))[-200:]
     try:
         with tx(conn):
             cur = conn.execute(
@@ -107,7 +121,8 @@ async def upload_image(
         path.unlink(missing_ok=True)  # DB 에 못 넣었으면 파일도 남기지 않는다
         image_store.prune(uploads, path.parent)
         raise
-    return {"image_id": cur.lastrowid, "url": f"/api/images/{name}"}
+    return {"image_id": cur.lastrowid, "url": f"/api/images/{name}", "kind": "file" if ext == ATTACHMENT_EXT else "image",
+            "name": original, "size": len(data)}
 
 
 @router.get("/images/{name}")
@@ -122,6 +137,9 @@ def get_image(name: str, request: Request, user: CurrentUser = Depends(current_u
     ).fetchone()
     if row is None or (row["deleted_at"] and not user.is_admin) or not privacy.can_view(user, row["personal_of"]):
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지를 찾을 수 없습니다.")  # 남의 개인 스페이스 이미지도 없는 것으로 (FR-145)
+    if row["mime_type"] == ATTACHMENT_MIME:
+        # 첨부 파일은 이 주소로 열지 않는다 — 브라우저가 html 등을 위키 주소에서 열면 스크립트가 돈다. 파일 관리의 내려받기로만
+        raise ApiError(404, "IMAGE_NOT_FOUND", "이미지를 찾을 수 없습니다.")
     if row["file_deleted_at"]:  # 지운 파일 (FR-167) — 본문 · 지난 버전에는 '볼 수 없음' 자리표시가 보인다
         raise ApiError(410, "FILE_DELETED", "삭제된 파일입니다.")
     locks.ensure_open(row)  # 잠긴 프로젝트의 이미지 (FR-127)

@@ -236,7 +236,8 @@
       "colFiles": "Documents",
       "days": "{n} d",
       "empty": "No items."
-    }
+    },
+    "attachment": "[Attachment] {name}"
   },
   "view": {
     "edit": "Edit",
@@ -331,7 +332,8 @@
       "passwordHint": "Wrong attempts count toward login failures, and repeated failures may lock your account.",
       "busy": "Deleting…",
       "failed": "Could not delete the file."
-    }
+    },
+    "fileBadge": "File"
   },
   "timeline": {
     "title": "Timeline",

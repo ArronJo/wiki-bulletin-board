@@ -22,10 +22,12 @@ from .policy import (
 EMPTY_DOC: dict = {"type": "doc", "content": [{"type": "paragraph"}]}
 
 _IMAGE_SRC = re.compile(r"^/api/images/[A-Za-z0-9_-]{16,64}\.(png|jpg|gif|webp)$")
+# 첨부 파일 (2026-12-17) — 이미지가 아닌 올린 파일. 저장 이름은 언제나 .bin (policy.ATTACHMENT_EXT, images_api.detect_upload)
+_FILE_SRC = re.compile(r"^/api/images/[A-Za-z0-9_-]{16,64}\.bin$")
 _LANG = re.compile(r"^[A-Za-z0-9#+._-]{1,32}$")
 # 메모 블록 안에 넣을 수 있는 것 (FR-151). 메모 안의 메모는 받지 않는다. 화면 짝: frontend/src/lib/callout.ts
 CALLOUT_CHILDREN = {"paragraph", "heading", "bulletList", "orderedList", "blockquote", "codeBlock", "table", "image", "imageRow",
-                    "horizontalRule"}
+                    "horizontalRule", "fileAttachment"}
 _INTERNAL_TLDS = {"localhost", "local", "internal", "intranet", "lan", "corp", "home", "test", "invalid", "example"}
 
 
@@ -132,6 +134,10 @@ def _external_image(v: Any) -> str | None:
     return v
 
 
+def _file_src(v: Any):
+    return v if isinstance(v, str) and _FILE_SRC.fullmatch(v) else None
+
+
 def _any_image_src(v: Any):
     """본문 이미지 — 올린 파일(/api/images/…) 또는 외부 이미지 주소."""
     return _image_src(v) or _external_image(v)
@@ -186,6 +192,8 @@ NODES: dict[str, dict] = {
     # image: 구글 지도가 안 보이는 망에서 올린 캡처 이미지 (/api/images/… 만). 있으면 지도 대신 이 이미지를 같은 카드에 보인다
     # address: 카드에 보이는 주소 (선택, 평문 — 검색어와 같은 규칙). 검색 대상에 들어간다
     "googleMap": {"q": _map_query, "zoom": _int_in(1, 21), "image": _image_src, "address": _map_query},
+    # 첨부 파일 (2026-12-17). 이름 · 크기는 표시용 — 내려받을 때는 서버의 파일 기록(images 표)을 쓴다
+    "fileAttachment": {"src": _file_src, "name": _str_max(200), "size": _int_in(0, 10 ** 12)},
     # 이미지 나란히 — 안에는 이미지만 (1 ~ IMAGE_ROW_MAX 장). 폭이 모자라면 화면이 다음 줄로 넘긴다
     "imageRow": {},
     # 메모 블록 (FR-151). 종류만 저장한다 — 이름표 · 색은 화면이 고정된 표에서 정한다
@@ -202,7 +210,7 @@ MARKS: dict[str, dict] = {
     "textStyle": {"color": _one_of(TEXT_COLORS), "fontSize": _one_of(FONT_SIZES)},
     "highlight": {"color": _one_of(HIGHLIGHT_COLORS)},
 }
-REQUIRED = {"heading": "level", "image": "src", "link": "href", "linkCard": "href", "linkInline": "href", "googleMap": "q", "callout": "kind"}
+REQUIRED = {"heading": "level", "image": "src", "fileAttachment": "src", "link": "href", "linkCard": "href", "linkInline": "href", "googleMap": "q", "callout": "kind"}
 
 
 def _reject(text: str, /, **params) -> ApiError:
@@ -294,6 +302,8 @@ def _clean(node: Any, depth: int, texts: list[str]) -> dict:
         texts.append(attrs["q"])
     if kind == "googleMap" and attrs and attrs.get("address"):
         texts.append(attrs["address"])
+    if kind == "fileAttachment" and attrs and attrs.get("name"):
+        texts.append(attrs["name"])
     return out
 
 
@@ -356,6 +366,8 @@ def image_names(body: dict) -> set[str]:
                 found.add(src.rsplit("/", 1)[-1])
         if n.get("type") == "googleMap" and (n.get("attrs") or {}).get("image"):
             found.add(n["attrs"]["image"].rsplit("/", 1)[-1])  # 지도 캡처 이미지도 본문 이미지다
+        if n.get("type") == "fileAttachment" and _FILE_SRC.fullmatch((n.get("attrs") or {}).get("src", "")):
+            found.add(n["attrs"]["src"].rsplit("/", 1)[-1])  # 첨부 파일도 같은 표(images)의 파일이다
         for c in n.get("content", []) or []:
             walk(c)
 

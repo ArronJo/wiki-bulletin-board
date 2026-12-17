@@ -60,7 +60,7 @@ export function PageFilesDialog({ pageId, onClose }: { pageId: number; onClose: 
             <tbody>
               {data.files.map((f) => (
                 <tr key={f.id} className="border-b border-slate-100 align-middle">
-                  <td className="py-2 pr-2"><FileThumb src={f.url} alt={f.name} /></td>
+                  <td className="py-2 pr-2"><FileThumb src={f.url} alt={f.name} mime={f.mime_type} /></td>
                   <td className="max-w-[12rem] break-all py-2 pr-2 text-slate-800">{f.name}</td>
                   <td className="whitespace-nowrap py-2 pr-2 text-slate-600">{formatBytes(f.size, locale)}</td>
                   <td className="py-2 pr-2 text-slate-600">{f.uploaded_by_name ?? "—"}</td>

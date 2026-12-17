@@ -121,6 +121,23 @@ IMPORT_ROWS_MAX = 300_000  # 가져오기 한 번에 읽는 JSONL 줄(페이지 
 UPLOAD_MAX_PIXELS = 50_000_000    # 가로×세로. 파일은 작아도 화면이 풀 때 픽셀당 4바이트를 쓴다 (5천만 → 약 200MB)
 UPLOAD_FORMATS = {"PNG": ("image/png", "png"), "JPEG": ("image/jpeg", "jpg"),
                   "GIF": ("image/gif", "gif"), "WEBP": ("image/webp", "webp")}
+# 첨부 파일 (2026-12-17 요청자 지시 — 이미지가 아닌 파일도 페이지에 올린다). 실행 파일만 막는다 — 확장자와 내용 둘 다 본다
+# (app/attachments.py). 저장 이름은 언제나 .bin, 형식은 application/octet-stream — 내려받기(파일 관리 FR-167)로만 준다
+ATTACHMENT_EXT = "bin"
+ATTACHMENT_MIME = "application/octet-stream"
+ATTACHMENT_BLOCKED_EXTS = frozenset({
+    # Windows 실행 · 설치 · 라이브러리 · 바로가기
+    "exe", "com", "scr", "pif", "cpl", "msi", "msp", "mst", "msix", "msixbundle", "appx", "appxbundle", "dll", "sys", "drv",
+    "ocx", "lnk", "reg", "inf", "scf", "msc", "gadget", "application",
+    # Windows 스크립트 (두 번 누르면 실행된다)
+    "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
+    # macOS · Linux 실행 · 설치
+    "app", "command", "pkg", "dmg", "sh", "bash", "zsh", "csh", "ksh", "run", "deb", "rpm", "so", "dylib", "elf",
+    # Java · Android
+    "jar", "class", "dex", "apk",
+    # 열면 실행 파일이 붙는 디스크 이미지
+    "iso", "img", "vhd", "vhdx",
+})
 TRASH_RETENTION = timedelta(days=30)        # 휴지통 · 삭제한 파일 보관 기간의 기본값. 시스템 설정 trash_retention_days 로 바꾼다 (FR-168)
 TRASH_RETENTION_MIN_DAYS = 7                 # 시스템 설정에서 고를 수 있는 범위 (2026-11-30 요청자 지시)
 TRASH_RETENTION_MAX_DAYS = 365

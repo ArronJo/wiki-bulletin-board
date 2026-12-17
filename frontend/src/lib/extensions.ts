@@ -8,6 +8,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { ChildPages } from "@/components/ChildPagesBlock";
+import { FileAttachment } from "@/components/FileAttachmentBlock";
 import { LinkCard, LinkInline } from "@/components/LinkCardBlock";
 import { GoogleMap } from "@/components/MapBlock";
 import { ImageRow } from "@/lib/imageRow";
@@ -59,6 +60,7 @@ export function wikiExtensions({ pageId = null, collab }: { pageId?: number | nu
     TableKit.configure({ table: { resizable: false, cellMinWidth: TABLE_MIN_COL, ...(collab ? { View: TableFrameView } : {}) } }),
     ...(collab ? [TableResize] : []),
     ChildPages.configure({ pageId }),
+    FileAttachment.configure({ pageId }), // 첨부 파일 칸 — 내려받을 때 이 페이지의 파일 목록에서 찾는다
     LinkCard,
     LinkInline,
     GoogleMap,

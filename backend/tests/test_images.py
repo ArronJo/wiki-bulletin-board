@@ -40,15 +40,16 @@ def test_upload_and_download(w):
 
 
 def test_content_type_decided_by_content_not_extension(w):
+    """이미지 이름이어도 내용이 허용 이미지가 아니면 이미지가 아니다 — 첨부 파일로 받고 그림 주소로는 내주지 않는다 (2026-12-17)"""
     client, _, _ = w
     pid = new_page(client, "문서")
-    r = upload(client, pid, b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "x.png")
-    assert r.status_code == 415
-    r = upload(client, pid, b"GIF89a not really", "x.gif")
-    assert r.status_code == 415
     buf = io.BytesIO()
     Image.new("RGB", (2, 2)).save(buf, "BMP")
-    assert upload(client, pid, buf.getvalue(), "x.png").status_code == 415
+    for data, name in ((b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "x.png"),
+                       (b"GIF89a not really", "x.gif"), (buf.getvalue(), "x.png")):
+        r = upload(client, pid, data, name)
+        assert r.status_code == 200 and r.json()["kind"] == "file" and r.json()["url"].endswith(".bin")
+        assert client.get(r.json()["url"]).status_code == 404  # 위키 주소에서 열지 않는다
 
 
 def test_size_limit(w, monkeypatch):

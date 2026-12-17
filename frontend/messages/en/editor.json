@@ -69,7 +69,7 @@
     "inlineCode": "Inline code",
     "codeBlock": "Code block",
     "link": "Link",
-    "image": "Image (added next to the selected image · Enter for a new row)",
+    "image": "Upload image or file (images go next to the selected image · Enter for a new row)",
     "externalImage": "External image (link by address)",
     "table": "Insert table",
     "horizontalRule": "Divider",
@@ -278,5 +278,10 @@
   },
   "chunkRead": {
     "cancelled": "Cancelled."
+  },
+  "fileAttachment": {
+    "download": "Download",
+    "missing": "The file could not be found. It may have been deleted.",
+    "unnamed": "Unnamed file"
   }
 }

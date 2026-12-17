@@ -179,6 +179,7 @@ const SEED_ATTRS = {
   tableHeader: ["colspan", "rowspan", "colwidth"], tableCell: ["colspan", "rowspan", "colwidth"],
   image: ["src", "alt", "title", "width", "caption", "borderColor", "borderWidth", "imageAlign"],
   linkCard: ["href"], linkInline: ["href"], googleMap: ["q", "zoom", "image", "address"], callout: ["kind"],
+  fileAttachment: ["src", "name", "size"],
   // 서식(mark)
   link: ["href", "target"], textStyle: ["color", "fontSize"], highlight: ["color"],
 };

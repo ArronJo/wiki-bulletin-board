@@ -40,10 +40,10 @@ from .content import clean_body
 from .db import iso, parse_iso, tx
 from .errors import ApiError
 from .i18n import Msg, MsgError
-from .images_api import _detect
+from .images_api import _detect, detect_upload
 from . import doc_types, timeline_api
 from .pages_api import clean_title, load_project
-from .policy import (IMPORT_MAX_BYTES, IMPORT_ROWS_MAX, PAGE_WIDTH_MODES, PROJECT_NAME_MAX_LENGTH, SOURCE_AUTHOR_MAX, TIMELINE_DEPTH_MAX,
+from .policy import (ATTACHMENT_EXT, IMPORT_MAX_BYTES, IMPORT_ROWS_MAX, PAGE_WIDTH_MODES, PROJECT_NAME_MAX_LENGTH, SOURCE_AUTHOR_MAX, TIMELINE_DEPTH_MAX,
                      TIMELINE_FILES_PER_ITEM, TIMELINE_ITEMS_MAX, TIMELINES_PER_SPACE, UPLOAD_MAX_BYTES)
 
 FORMAT = "wiki-project"
@@ -58,7 +58,7 @@ _CHUNK = 1024 * 1024
 _MANIFEST_MAX = 16 * 1024 * 1024
 _LINE_MAX_BYTES = 16 * 1024 * 1024  # JSONL 한 줄 (본문 JSON 상한 2MB 가 글자 이스케이프로 늘어나도 들어간다)
 _PAGE_LINK = re.compile(r"^/pages/(\d+)(/.*)?$")
-_IMAGE_SRC = re.compile(r"^/api/images/([A-Za-z0-9_-]{16,64}\.(?:png|jpg|gif|webp))$")
+_IMAGE_SRC = re.compile(r"^/api/images/([A-Za-z0-9_-]{16,64}\.(?:png|jpg|gif|webp|bin))$")  # bin = 첨부 파일 (2026-12-17)
 # 운영체제가 몰래 만드는 파일 — 폴더 · zip 어느 쪽이든 건너뛴다 (macOS Finder 의 .DS_Store 가 흔하다)
 _OS_JUNK = re.compile(r"(^|/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)$|(^|/)__MACOSX(/|$)")
 # JSON 은 이 글자들을 그대로 둘 수 있지만 여러 도구(파이썬 splitlines · 일부 편집기)가 줄바꿈으로 본다
@@ -471,7 +471,7 @@ def _rewrite(node, page_map: dict[int, int], image_map: dict[str, str]):
         return node
     out = dict(node)
     # 이미지 · 지도 캡처 이미지(googleMap.image) — 본문 이미지 목록(content.image_names)과 같은 범위
-    key = {"image": "src", "googleMap": "image"}.get(node.get("type"))
+    key = {"image": "src", "googleMap": "image", "fileAttachment": "src"}.get(node.get("type"))
     if key and isinstance(node.get("attrs"), dict):
         m = _IMAGE_SRC.fullmatch(str(node["attrs"].get(key, "")))
         if m and m.group(1) in image_map:
@@ -655,7 +655,14 @@ def check_group(src: Source, folder: str, progress: Progress) -> Group:
         if len(data) > UPLOAD_MAX_BYTES:
             raise ImportRejected("이미지 {name} 이 너무 큽니다.", name=name)
         try:
-            mime, ext = _detect(data)  # 직접 올릴 때와 같은 형식 · 크기 검사
+            # 직접 올릴 때와 같은 검사. 이미지 이름(.png 등)은 내용도 그 이미지여야 하고 — 본문이 그림으로 가리킨다 —
+            # 첨부 파일 이름(.bin)만 첨부 규칙(실행 파일 거절)으로 본다
+            if name.endswith(f".{ATTACHMENT_EXT}"):
+                mime, ext = detect_upload(data, str(im.get("original_name") or ""))
+                if ext != ATTACHMENT_EXT:
+                    raise ImportRejected("이미지 목록 형식이 맞지 않습니다.")
+            else:
+                mime, ext = _detect(data)
         except ApiError as e:
             raise ImportRejected("이미지 {name}: {detail}", name=name, detail=e.msg) from None
         # 행 전체가 아니라 넣을 때 쓰는 칸만 들고 있는다 (F33)

@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { IMAGE_SRC_RE, isExternalImageUrl } from "@/lib/imageRow";
+import { FILE_SRC_RE, IMAGE_SRC_RE, isExternalImageUrl } from "@/lib/imageRow";
 
 // 공동 편집 초안의 이미지 주소 거르기 (2026-12-07 보안 점검 F31).
 // 저장한 본문은 서버(backend/app/content.py)가 이미지 주소를 거르지만, 공동 편집 초안은 동기화 서버가 그대로 나른다.
@@ -54,6 +54,8 @@ export const DraftImageGuard = Extension.create({
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, language: null });
             } else if (node.type.name === "image" && node.attrs.src && !okImage(node.attrs.src)) {
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: "" });
+            } else if (node.type.name === "fileAttachment" && node.attrs.src && !FILE_SRC_RE.test(String(node.attrs.src))) {
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: "" }); // 첨부 파일은 올린 파일만 (서버 규칙 _file_src)
             } else if (node.type.name === "googleMap" && node.attrs.image && !IMAGE_SRC_RE.test(String(node.attrs.image))) {
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, image: null }); // 지도 그림은 올린 파일만 (서버 규칙 _image_src)
             }

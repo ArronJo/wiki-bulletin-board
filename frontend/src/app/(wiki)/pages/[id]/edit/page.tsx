@@ -51,14 +51,21 @@ function isUntitled(title: string): boolean {
   return UNTITLED.includes(base);
 }
 
-async function uploadImage(pageId: number, file: File): Promise<string> {
+type Uploaded = { url: string; kind: "image" | "file"; name: string; size: number };
+
+/** 파일을 올린다. 서버가 내용을 보고 이미지(kind "image")인지 첨부 파일(kind "file")인지 정한다 — 실행 파일은 거절 */
+async function uploadFile(pageId: number, file: File): Promise<Uploaded> {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(`/api/pages/${pageId}/images`, { method: "POST", body: form, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, String(data.code ?? res.status), String(data.message ?? clientMessages().editor.edit.uploadFailed));
   noteApiActivity();
-  return data.url as string;
+  return { url: String(data.url), kind: data.kind === "file" ? "file" : "image", name: String(data.name ?? file.name), size: Number(data.size ?? file.size) };
+}
+
+async function uploadImage(pageId: number, file: File): Promise<string> {
+  return (await uploadFile(pageId, file)).url;
 }
 
 type Status = "connecting" | "connected" | "disconnected" | "denied";
@@ -158,26 +165,30 @@ export default function PageEdit() {
   const user = useMemo(() => ({ name: me.display_name, color: COLORS[me.id % COLORS.length] }), [me]);
 
   /**
-   * 이미지 넣기 — 툴바 · 붙여넣기 · 끌어놓기 공통. 모두 올린 뒤 한 번에 넣는다 (같은 줄 폭을 장 수로 나눠야 해서).
-   * 기본은 가로: 이미지를 고른 채 넣으면 그 옆에, Enter 로 아래 줄 (lib/imageRow.ts)
+   * 파일 넣기 — 툴바 · 붙여넣기 · 끌어놓기 공통. 모두 올린 뒤 한 번에 넣는다 (같은 줄 폭을 장 수로 나눠야 해서).
+   * 이미지는 가로 기본: 이미지를 고른 채 넣으면 그 옆에, Enter 로 아래 줄 (lib/imageRow.ts).
+   * 이미지가 아닌 파일은 첨부 파일 칸으로 그 아래에 (2026-12-17 — 실행 파일은 서버가 거절한다)
    */
   const insertFiles = useCallback(
     async (editor: Editor, files: File[], pos?: number) => {
-      const picked = files.filter((f) => IMAGE_TYPES.includes(f.type));
-      if (picked.length !== files.length) setError(t("edit.imageTypesOnly"));
       const done: NewImage[] = [];
-      for (const f of picked) {
+      const attached: { url: string; name: string; size: number }[] = [];
+      for (const f of files) {
         setUploading((n) => n + 1);
         try {
           let naturalWidth = 0;
-          try {
-            const bmp = await createImageBitmap(f);
-            naturalWidth = bmp.width;
-            bmp.close();
-          } catch {
-            // 크기를 못 읽으면 나눈 폭을 그대로 쓴다
+          if (IMAGE_TYPES.includes(f.type)) {
+            try {
+              const bmp = await createImageBitmap(f);
+              naturalWidth = bmp.width;
+              bmp.close();
+            } catch {
+              // 크기를 못 읽으면 나눈 폭을 그대로 쓴다
+            }
           }
-          done.push({ src: await uploadImage(pageId, f), alt: f.name, naturalWidth });
+          const up = await uploadFile(pageId, f);
+          if (up.kind === "image") done.push({ src: up.url, alt: f.name, naturalWidth });
+          else attached.push(up);
         } catch (err) {
           setError(err instanceof ApiError ? err.message : t("edit.uploadFailed"));
         } finally {
@@ -188,6 +199,11 @@ export default function PageEdit() {
       const at = pos !== undefined && pos <= editor.state.doc.content.size ? pos : undefined;
       const why = insertImages(editor, done, at);
       if (why) setError(why);
+      if (attached.length) {
+        const nodes = attached.map((a) => ({ type: "fileAttachment", attrs: { src: a.url, name: a.name, size: a.size } }));
+        const chain = editor.chain().focus();
+        (done.length || at === undefined ? chain.insertContent(nodes) : chain.insertContentAt(at, nodes)).run();
+      }
     },
     [pageId, t],
   );
@@ -587,7 +603,6 @@ export default function PageEdit() {
       <input
         ref={fileInput}
         type="file"
-        accept={IMAGE_TYPES.join(",")}
         hidden
         multiple
         onChange={(e) => {

@@ -155,7 +155,9 @@ EN: dict[str, str] = {
     # images_api.py
     "PNG · JPEG · GIF · WebP 이미지만 올릴 수 있습니다.": "Only PNG, JPEG, GIF and WebP images can be uploaded.",
     "이미지 해상도가 너무 큽니다.": "The image resolution is too large.",
-    "이 페이지에 이미지를 올릴 권한이 없습니다.": "You do not have permission to upload images to this page.",
+    "이 페이지에 파일을 올릴 권한이 없습니다.": "You do not have permission to upload files to this page.",
+    "실행 파일은 올릴 수 없습니다.": "Executable files cannot be uploaded.",
+    "압축 파일 안의 항목이 너무 많습니다.": "The archive has too many entries.",
     "파일이 너무 큽니다.": "The file is too large.",
     "이미지를 찾을 수 없습니다.": "Image not found.",
 

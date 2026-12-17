@@ -85,6 +85,8 @@ export type NewImage = { src: string; alt: string; naturalWidth: number };
 
 /** 저장할 수 있는 이미지인가 — 서버 규칙(backend/app/content.py _IMAGE_SRC)과 같다 */
 export const IMAGE_SRC_RE = /^\/api\/images\/[A-Za-z0-9_-]{16,64}\.(png|jpg|gif|webp)$/;
+/** 첨부 파일 주소 — 서버 짝 backend/app/content.py _FILE_SRC */
+export const FILE_SRC_RE = /^\/api\/images\/[A-Za-z0-9_-]{16,64}\.bin$/;
 const INTERNAL_TLDS = new Set(["localhost", "local", "internal", "intranet", "lan", "corp", "home", "test", "invalid", "example"]);
 
 /** 외부 이미지 주소인가 (FR-150) — 서버 규칙(backend/app/content.py _external_image)의 안내용 사본. 판정은 서버가 한다 */
@@ -111,6 +113,10 @@ export function dropUnsavableImages(doc: JSONContent): { doc: JSONContent; dropp
   const walk = (n: JSONContent): JSONContent | null => {
     if (n.type === "image" && !(typeof n.attrs?.src === "string" && (IMAGE_SRC_RE.test(n.attrs.src) || isExternalImageUrl(n.attrs.src)))) {
       dropped += 1;
+      return null;
+    }
+    if (n.type === "fileAttachment" && !(typeof n.attrs?.src === "string" && FILE_SRC_RE.test(n.attrs.src))) {
+      dropped += 1; // 주소가 없거나 틀린 첨부 파일 칸 — 서버가 받지 않는다
       return null;
     }
     if (!n.content) return n;

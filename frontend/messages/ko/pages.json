@@ -236,7 +236,8 @@
       "colFiles": "문서",
       "days": "{n}일",
       "empty": "일정이 없습니다."
-    }
+    },
+    "attachment": "[첨부 파일] {name}"
   },
   "view": {
     "edit": "편집",
@@ -331,7 +332,8 @@
       "passwordHint": "틀린 횟수는 로그인 실패와 합산되며, 계속 틀리면 계정이 잠길 수 있습니다.",
       "busy": "삭제 중…",
       "failed": "삭제하지 못했습니다."
-    }
+    },
+    "fileBadge": "파일"
   },
   "timeline": {
     "title": "타임라인",

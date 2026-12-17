@@ -123,7 +123,7 @@ def _copy_title(conn: sqlite3.Connection, title: str, project_id: int) -> str:
 
 def _rewrite_images(node: dict, mapping: dict[str, str]) -> None:
     # 이미지 · 지도 캡처 이미지(googleMap.image) — 본문 이미지 목록(content.image_names)과 같은 범위
-    key = {"image": "src", "googleMap": "image"}.get(node.get("type"))
+    key = {"image": "src", "googleMap": "image", "fileAttachment": "src"}.get(node.get("type"))
     if key and (node.get("attrs") or {}).get(key):
         name = node["attrs"][key].rsplit("/", 1)[-1]
         if name in mapping:

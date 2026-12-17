@@ -39,9 +39,14 @@ export function ReasonField({ label, value, onChange, max, autoFocus }: { label:
 }
 
 /** 미리보기 그림. 못 불러오면(삭제된 파일 410 등) 자리표시 */
-export function FileThumb({ src, alt }: { src: string; alt: string }) {
+export function FileThumb({ src, alt, mime }: { src: string; alt: string; mime?: string }) {
   const t = useTranslations("pages.files");
   const [broken, setBroken] = useState(false);
+  if (mime === "application/octet-stream") {
+    // 첨부 파일 (2026-12-17) — 미리보기를 그리지 않는다. 확장자(4자까지)나 '파일' 표시만
+    const ext = /\.([A-Za-z0-9]{1,4})$/.exec(alt)?.[1]?.toUpperCase();
+    return <span className="flex h-10 w-14 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-500">{ext ?? t("fileBadge")}</span>;
+  }
   if (broken) {
     return <span className="flex h-10 w-14 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-[10px] leading-tight text-slate-400">{t("thumbMissing")}</span>;
   }

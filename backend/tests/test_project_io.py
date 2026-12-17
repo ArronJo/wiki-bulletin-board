@@ -379,3 +379,25 @@ def test_import_row_count_is_capped(w, src, monkeypatch):
     monkeypatch.setattr(project_io, "IMPORT_ROWS_MAX", 3)
     r = do_import(client, files, mode="new", name="줄 많음")
     assert r.status_code == 400 and "줄이 너무 많습니다" in r.json()["message"]
+
+
+def test_attachment_round_trip_and_executable_rejected_on_import(w):
+    """첨부 파일(2026-12-17)도 내보내고 들여온다. 들여올 때도 실행 파일 검사를 한다 — 파일 안을 바꿔 끼워도 막는다"""
+    client, _ = w
+    pid = project(client, "첨부")
+    top = client.post("/api/pages", json={"title": "문서", "project_id": pid}).json()["id"]
+    up = client.post(f"/api/pages/{top}/images", files={"file": ("a.html", b"<p>hi</p>", "text/html")}).json()
+    save(client, top, {"type": "doc", "content": [
+        {"type": "fileAttachment", "attrs": {"src": up["url"], "name": "a.html", "size": up["size"]}}]})
+    files = export_files(client, pid)
+    r = do_import(client, files, mode="new", name="첨부 사본")
+    assert r.status_code == 200, r.text
+    new_pid = r.json()["projects"][0]["project_id"]
+    new_top = next(t for t in client.get("/api/pages/tree").json() if t["project_id"] == new_pid)
+    node = client.get(f"/api/pages/{new_top['id']}").json()["body"]["content"][0]
+    assert node["type"] == "fileAttachment" and node["attrs"]["src"].endswith(".bin") and node["attrs"]["src"] != up["url"]
+    listed = client.get(f"/api/pages/{new_top['id']}/files").json()["files"]
+    assert [f["url"] for f in listed] == [node["attrs"]["src"]]  # 새 파일로 들어왔다
+    bad = reseal({n: (b"MZ\x90\x00" + b"\0" * 60 if n.startswith("images/") else b) for n, b in files.items()})
+    r = do_import(client, bad, mode="new", name="첨부 사본 2")
+    assert r.status_code == 400 and "실행 파일" in r.text
