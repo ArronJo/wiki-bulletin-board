@@ -91,7 +91,8 @@
       "done": "finished",
       "fail": "failed"
     },
-    "partial": "{ok, plural, one {# file was} other {# files were}} uploaded and {failed, plural, one {# was} other {# were}} refused."
+    "partial": "{ok, plural, one {# file was} other {# files were}} uploaded and {failed, plural, one {# was} other {# were}} refused.",
+    "checkingNoClose": "You can close this once the server check finishes"
   },
   "editorsDialog": {
     "title": "Edit permissions",

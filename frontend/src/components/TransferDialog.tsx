@@ -27,12 +27,14 @@ export function TransferDialog({
   fileName,
   state,
   steps,
+  closable = true,
   onClose,
 }: {
   kind: "upload" | "download";
   fileName: string;
   state: TransferState;
   steps?: TransferStep[];
+  closable?: boolean;
   onClose: (done: boolean) => void;
 }) {
   const t = useTranslations("pages.transfer");
@@ -55,7 +57,7 @@ export function TransferDialog({
   const bar = state.status === "error" ? "bg-red-500" : done ? "bg-emerald-500" : "bg-blue-600";
 
   return (
-    <Modal title={t(`${kind}${state.status === "running" ? "Running" : state.status === "done" ? "Done" : "Error"}`)} onClose={() => onClose(done)}>
+    <Modal title={t(`${kind}${state.status === "running" ? "Running" : state.status === "done" ? "Done" : "Error"}`)} onClose={() => onClose(done)} closable={closable} closeHint={t("checkingNoClose")}>
       <div className="space-y-3">
         <p className="flex min-w-0 items-center gap-2 text-sm text-slate-700">
           <Icon size={16} strokeWidth={2.25} aria-hidden className="shrink-0 text-slate-500" />

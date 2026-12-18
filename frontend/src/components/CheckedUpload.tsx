@@ -42,7 +42,7 @@ function sendOne(url: string, file: File, xhrRef: { current: XMLHttpRequest | nu
 /** upload(파일들, 파일마다 주소) — 하나씩 올리며 팝업에 진행을 보인다. dialog 를 화면에 그려 둔다 */
 export function useCheckedUpload() {
   const t = useTranslations("pages.transfer");
-  const [view, setView] = useState<{ fileName: string; state: TransferState; steps: TransferStep[] } | null>(null);
+  const [view, setView] = useState<{ fileName: string; state: TransferState; steps: TransferStep[]; checking?: boolean } | null>(null);
   const xhr = useRef<XMLHttpRequest | null>(null);
   const cancelled = useRef(false);
 
@@ -59,7 +59,7 @@ export function useCheckedUpload() {
       try {
         const r = await sendOne(urlOf(f), f, xhr,
           (loaded, total) => setView((v) => v && { ...v, state: { status: "running", phase: t("phaseSend"), loaded, total } }),
-          () => setView((v) => v && { ...v, state: { status: "running", phase: t("phaseCheck"), loaded: f.size, total: f.size }, steps: steps("done", "doing", "todo") }));
+          () => setView((v) => v && { ...v, state: { status: "running", phase: t("phaseCheck"), loaded: f.size, total: f.size }, steps: steps("done", "doing", "todo"), checking: true }));
         if (r.status >= 200 && r.status < 300) {
           noteApiActivity();
           out.ok.push({ file: f, data: r.data as T });
@@ -91,7 +91,10 @@ export function useCheckedUpload() {
   }, [t]);
 
   const dialog = view && (
-    <TransferDialog kind="upload" fileName={view.fileName} state={view.state} steps={view.steps} onClose={(done) => {
+    // 서버 검사 중에는 닫지 못한다 — 닫아도 서버는 검사를 마치고 통과한 파일을 저장해, 취소한 파일이 남았다 (2026-12-18 요청자 결정).
+    // 브라우저 창을 닫는 것은 막지 않는다 (요청자 결정 — 그때 남는 파일은 받아들인다)
+    <TransferDialog kind="upload" fileName={view.fileName} state={view.state} steps={view.steps}
+      closable={!(view.checking && view.state.status === "running")} onClose={(done) => {
       if (!done && view.state.status === "running") {
         cancelled.current = true; // 진행 중에 닫으면 취소 — 보내던 것을 멈추고 남은 파일은 올리지 않는다
         xhr.current?.abort();

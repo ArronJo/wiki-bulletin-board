@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 // - 배경(딤)을 눌러도 닫히지 않는다 — 입력 중이던 내용이 실수 한 번에 사라지지 않게
 // - 열려 있는 동안 뒤 배경이 스크롤되지 않는다 (html.pop-open). 어떤 길로 닫혀도 사라질 때 풀린다
 // - 배경은 딤 처리
+// - closable=false 동안은 닫히지 않는다 (X 비활성 · Esc 무시) — 끝나기를 기다려야 하는 진행 팝업용. closeHint 가 X 의 설명
 
 const stack: symbol[] = []; // 겹쳐 뜬 팝업 — Esc 는 맨 위 것만 닫는다
 
@@ -17,20 +18,26 @@ export function Modal({
   onClose,
   children,
   size = "md",
+  closable = true,
+  closeHint,
 }: {
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   size?: "md" | "lg";
+  closable?: boolean;
+  closeHint?: string;
 }) {
   const tc = useTranslations("common");
   const t = useTranslations("shell");
   const titleId = useId();
   const me = useRef(Symbol("modal"));
   const closeRef = useRef(onClose);
+  const closableRef = useRef(closable);
   useEffect(() => {
     closeRef.current = onClose;
-  }, [onClose]);
+    closableRef.current = closable;
+  }, [onClose, closable]);
 
   useEffect(() => {
     const id = me.current;
@@ -38,8 +45,8 @@ export function Modal({
     document.documentElement.classList.add("pop-open");
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && stack[stack.length - 1] === id) {
-        e.preventDefault();
-        closeRef.current();
+        e.preventDefault(); // 닫을 수 없는 동안에도 아래 팝업에 넘기지 않는다
+        if (closableRef.current) closeRef.current();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -61,9 +68,10 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
+            disabled={!closable}
             aria-label={tc("close")}
-            title={t("modal.closeEsc")}
-            className="-mr-2 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-lg leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            title={closable ? t("modal.closeEsc") : closeHint}
+            className="-mr-2 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-lg leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
           >
             ✕
           </button>
