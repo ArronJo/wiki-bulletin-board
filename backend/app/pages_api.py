@@ -340,7 +340,8 @@ _EXTERNAL_DNS_BUDGET = 5.0  # 저장 한 번에 외부 이미지 이름을 조�
 def ensure_external_images_public(cleaned: dict) -> None:
     """외부 이미지 주소의 이름을 조회해 사내(공인 아닌) 주소로 풀리면 받지 않는다. 이름의 글자만 보면 gitlab.회사.com 같은 사내
     주소를 넣어, 보는 사람의 브라우저가 사내 서버에 요청하게 할 수 있었다 (6차 F39). 조회하지 못하면(망분리 · 시간 초과) 받는다 —
-    판정할 수 없는 것으로 저장을 막지 않는다. 저장한 뒤 이름이 가리키는 주소가 바뀌는 것은 막지 못한다"""
+    판정할 수 없는 것으로 저장을 막지 않는다. 저장한 뒤 이름이 가리키는 주소가 바뀌는 것은 막지 못한다 — 남는 위험은 응답을 볼 수
+    없는 이미지 GET 뿐이고 기능도 기본 꺼짐이라 그대로 둔다 (2026-12-18 요청자 결정)"""
     from . import link_preview  # 함수 안 — 외부 이미지가 없으면 부르지 않는다
     deadline = time.monotonic() + _EXTERNAL_DNS_BUDGET
     for host in sorted({urlsplit(s).hostname or "" for s in external_image_srcs(cleaned)} - {""}):
