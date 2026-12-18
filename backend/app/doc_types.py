@@ -10,7 +10,7 @@
 | | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). oletools(olevba)가 VBA · XLM 매크로를 찾으면 거부 — ppt 는 VBA 를 본문 스트림 안에 압축해 넣는다 (2026-12-17) |
 | | 오피스 공통 | 문서 안에 넣은 개체(OLE Package)를 oletools(oleobj)로 꺼내 실행 파일 판정 — 실행 파일 · 바로가기(.lnk)를 넣은 문서는 거부 (2026-12-18). 암호 건 doc · xls · ppt 는 안을 볼 수 없어도 받는다 (2026-12-18 요청자 결정) |
 | | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
-| | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
+| | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부. 안에 넣은 개체(BinData)는 한글 고유 방식으로 압축돼 있어 보지 않는다 (2026-12-18 요청자 결정 — 지금 상태 유지) |
 | 텍스트 | .txt · .log · .sql · .md · .csv · .tsv · .json · .xml · .yaml · .yml | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
 | 이미지 | .png · .jpg · .jpeg · .gif · .bmp · .webp · .tif · .tiff | pillow — 열어서 그 형식인지 |
 | | .svg | 텍스트이고 앞부분에 `<svg` 가 있다 |
