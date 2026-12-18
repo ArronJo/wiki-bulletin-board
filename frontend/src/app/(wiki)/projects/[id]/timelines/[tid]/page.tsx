@@ -393,7 +393,8 @@ export default function TimelinePage() {
               <p className={`mt-1 ${STATUS_STYLE[open.item.status].text}`}>
                 {t(`status.${open.item.status}`)} · {open.item.start_date} ~ {open.item.end_date} · {t("days", { n: spanDays(open.item) })}
               </p>
-              {open.item.body && <p className="mt-3 whitespace-pre-line">{open.item.body}</p>}
+              {/* 내용 위 — 제목 · 상태 줄과 연한 회색 선으로 나눈다 (2026-12-18 요청자 지시) */}
+              {open.item.body && <p className="mt-3 whitespace-pre-line border-t border-slate-200 pt-3">{open.item.body}</p>}
               {open.item.author && <p className="mt-3 text-xs text-slate-500">{t("form.author", { name: open.item.author })}</p>}
               <ItemFiles base={base} itemId={open.item.id} files={open.item.files} canEdit={false} limits={limits(data)} onChanged={refreshOpen} />
             </div>
