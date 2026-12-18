@@ -159,6 +159,31 @@ const STATELESS_MSG_MAX = 1024;
 const MSG_AWARENESS = 1; //        Hocuspocus MessageType (4.8.0 dist: Awareness = 1, Stateless = 5)
 const MSG_STATELESS = 5;
 const MSG_SYNC = 0;
+const MSG_SYNC_REPLY = 4; //  SyncReply — Hocuspocus 가 Sync 와 똑같이 문서에 반영한다. 상한 계산에서 빠지면 상한을 피해 갔다 (6차 F2)
+// 사용자 한 명이 동시에 열 수 있는 문서 연결 수 · 이 서버가 메모리에 둘 수 있는 문서 수. 문서마다 · 소켓마다의 상한만 있으면
+// 한 사람이 큰 문서를 수십 개 열어 서버 메모리를 다 쓰게 할 수 있었다 (6차 F13). 화면은 편집 탭마다 연결 하나를 쓴다
+const CONNECTIONS_PER_USER = 6;
+const DOCUMENTS_MAX = 300;
+// 사용자 id → 로그인 확인을 마쳤지만 아직 연결되지 않은 수. 연결된 수는 열린 연결을 세어 얻는다 — 따로 센 값은 연결 준비가
+// 실패해 onDisconnect 가 불리지 않으면 줄지 않아 그 사람을 계속 막는다. 이 값도 같은 까닭으로 10초 뒤에는 저절로 푼다
+const pendingConns = new Map();
+function userConnections(uid) {
+  let n = pendingConns.get(uid) ?? 0;
+  server.hocuspocus.documents.forEach((d) => d.getConnections().forEach((c) => { if (c.context?.user?.id === uid) n += 1; }));
+  return n;
+}
+function holdPending(uid) {
+  pendingConns.set(uid, (pendingConns.get(uid) ?? 0) + 1);
+  let done = false;
+  const free = () => {
+    if (done) return;
+    done = true;
+    const n = (pendingConns.get(uid) ?? 1) - 1;
+    if (n > 0) pendingConns.set(uid, n); else pendingConns.delete(uid);
+  };
+  setTimeout(free, 10_000).unref();
+  return free;
+}
 const discard = new Set(); //      버려진 초안 — 메모리에서 내릴 때 저장하지 않는다
 // 문서 → 마지막으로 맡긴 뒤 받은 동기화 바이트 합. 맡기기(최대 10초 간격) 전에 큰 변경을 몰아 보내 메모리를 다 쓰게 할 수
 // 있었다 (보안 점검 5차 F7). 넘으면 그 문서를 버리고 연결을 끊는다 — 초안 상한(16MiB)의 두 배는 정상 편집으로 닿지 않는다
@@ -414,7 +439,40 @@ const server = new Server({
     }
     // session: 이 연결의 로그인 세션 — 다른 기기 로그인에 밀리면 API 가 /kick 으로 이 값을 보내 그 연결만 끊는다 (FR-158)
     // session · ip 는 열린 연결을 주기적으로 다시 확인받는 데도 쓴다 (recheck)
-    return { user: { id: r.data.user_id, name: r.data.display_name }, session: r.data.session, ip, slot };
+    const uid = r.data.user_id;
+    const loaded = server.hocuspocus.documents;
+    if (userConnections(uid) >= CONNECTIONS_PER_USER || (!loaded.has(documentName) && loaded.size >= DOCUMENTS_MAX)) {
+      release();
+      throw new Error("연결이 너무 많다");
+    }
+    return { user: { id: uid, name: r.data.display_name }, session: r.data.session, ip, slot, freePending: holdPending(uid) };
+  },
+
+  async connected({ context }) {
+    context?.freePending?.(); // 이제 열린 연결로 센다
+  },
+
+  // WebSocket 으로 바꾸기 전에 로그인 · 출처 · 접속 차단을 확인한다. 확인 전 연결도 메시지 하나(최대 17MiB)를 다 받을 때까지
+  // 메모리에 두어, 로그인 없이 연결을 많이 열어 메모리를 붙잡을 수 있었다 (6차 F8). 페이지 권한은 문서를 열 때 onAuthenticate 가 본다
+  async onUpgrade({ request, socket }) {
+    const h = request.headers;
+    let ok = false;
+    try {
+      const r = await api("POST", "/internal/collab/auth", {
+        page_id: null,
+        cookie: header(h, "cookie") ?? "",
+        origin: header(h, "origin"),
+        host: header(h, "x-forwarded-host") ?? header(h, "host"),
+        client_ip: header(h, "x-forwarded-for"),
+        proxy: header(h, "x-wiki-proxy"),
+      });
+      ok = r.status === 200;
+    } catch {
+      ok = false;
+    }
+    if (ok) return;
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    throw null; // Hocuspocus 가 WebSocket 으로 바꾸지 않게 여기서 끝낸다
   },
 
   async onLoadDocument({ documentName }) {
@@ -531,7 +589,7 @@ const server = new Server({
     if (type < 0) throw new Error("메시지 종류를 읽지 못했다");
     if (type === MSG_AWARENESS && update.length > AWARENESS_MSG_MAX) throw new Error("접속자 표시 메시지가 너무 크다");
     if (type === MSG_STATELESS && update.length > STATELESS_MSG_MAX) throw new Error("알림 메시지가 너무 크다");
-    if (type === MSG_SYNC) {
+    if (type === MSG_SYNC || type === MSG_SYNC_REPLY) {
       const n = (sinceStore.get(documentName) ?? 0) + update.length;
       sinceStore.set(documentName, n);
       if (n > SINCE_STORE_MAX) {

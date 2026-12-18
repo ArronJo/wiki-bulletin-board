@@ -77,6 +77,11 @@ def test_auth_checks_session_origin_and_edit_right(w):
     client.post(f"/api/pages/{pid}/editors", json={"user_id": lee})
     login(client, "lee")
     assert internal(client, secret, "POST", "/auth", json=body | {"cookie": cookie_header(client)}).status_code == 200
+    # WebSocket 으로 바꾸기 전 확인(page_id 없음) — 로그인 · 출처만 본다 (6차 F8)
+    up = body | {"page_id": None, "cookie": cookie_header(client)}
+    assert internal(client, secret, "POST", "/auth", json=up).json() == {"user_id": lee}
+    assert internal(client, secret, "POST", "/auth", json=up | {"cookie": ""}).status_code == 401
+    assert internal(client, secret, "POST", "/auth", json=up | {"origin": "https://evil.example"}).status_code == 403
 
 
 def test_store_load_and_contributors_go_to_audit_on_save(w):

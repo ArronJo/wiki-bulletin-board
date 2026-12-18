@@ -482,20 +482,24 @@ def _fresh(row: sqlite3.Row, at: datetime) -> bool:
     return parse_iso(row["fetched_at"]) + ttl > at
 
 
-def _in_page(conn: sqlite3.Connection, page_id: int, *urls: str) -> bool:
-    """그 페이지의 어느 판 본문에 이 주소가 들어 있는가 (예전 판을 보는 화면도 있다)"""
-    needles = {u for url in urls for u in (url, json.dumps(url)[1:-1])}
-    return any(conn.execute("SELECT 1 FROM page_versions WHERE page_id = ? AND instr(body_json, ?) > 0 LIMIT 1",
-                            (page_id, n)).fetchone() for n in needles)
+def _in_page(conn: sqlite3.Connection, page_id: int, version_no: int | None, *urls: str) -> bool:
+    """화면이 보는 판(version_no — 예전 판 보기 화면, 없으면 지금 판)의 본문에 이 주소가 들어 있는가.
+    판 하나만 본다 — 모든 판을 훑으면 큰 판을 많이 쌓은 페이지 하나로 요청마다 수 GB 를 읽게 할 수 있었다 (6차 점검 F9)"""
+    row = conn.execute(
+        "SELECT body_json FROM page_versions WHERE page_id = ? AND version_no = ?" if version_no is not None
+        else "SELECT v.body_json FROM pages p JOIN page_versions v ON v.id = p.current_version_id WHERE p.id = ?",
+        (page_id, version_no) if version_no is not None else (page_id,)).fetchone()
+    return row is not None and any(n in row[0] for url in urls for n in (url, json.dumps(url)[1:-1]))
 
 
 @router.get("/link-preview")
-def get_preview(url: str, request: Request, page_id: int | None = None, mode: str = "", user: CurrentUser = Depends(current_user),
+def get_preview(url: str, request: Request, page_id: int | None = None, mode: str = "", version_no: int | None = None, user: CurrentUser = Depends(current_user),
                 conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
-    """page_id — 화면이 지금 보는 페이지 번호. mode=edit — 편집 화면.
+    """page_id — 화면이 지금 보는 페이지 번호. version_no — 예전 판 보기 화면의 판 번호. mode=edit — 편집 화면.
 
-    - 저장된 미리보기는 그 페이지를 볼 수 있고 그 페이지(어느 판이든)에 이 주소가 있을 때만 준다 (보안 점검 2차 F16).
+    - 저장된 미리보기는 그 페이지를 볼 수 있고 그 페이지(화면이 보는 판)에 이 주소가 있을 때만 준다 (보안 점검 2차 F16).
       예전에는 주소만 알면 누구나 받아, 남(개인 스페이스 포함)이 그 주소를 미리 봤는지 알 수 있었다.
+      판은 화면이 보는 판 하나만 본다 (6차 F9).
     - 밖에 나가 새로 가져오는 것은 편집 화면에서 그 페이지를 편집할 수 있을 때만 — 보기만 하는 사람의 이름 · 횟수로
       가져오지 않게 (2026-12-08 요청자 결정, 보안 점검 F36). 편집 중에는 아직 저장하지 않은 주소도 가져온다."""
     if get_setting(conn, "link_preview") != "on":
@@ -513,7 +517,7 @@ def get_preview(url: str, request: Request, page_id: int | None = None, mode: st
     editing = mode == "edit" and can_edit(conn, user, page)
     row = conn.execute("SELECT * FROM link_previews WHERE url = ?", (target,)).fetchone()
     if not editing:  # 보기 화면 — 그 페이지에 있는 주소의 저장된 것(오래됐어도)만
-        return _out(row) if row is not None and _in_page(conn, page_id, url, target) else bare
+        return _out(row) if row is not None and _in_page(conn, page_id, version_no, url, target) else bare
     if row is not None and _fresh(row, at):
         return _out(row)
 

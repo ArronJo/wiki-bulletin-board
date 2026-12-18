@@ -128,6 +128,7 @@ def test_compact_and_locate_bounded(w):  # 보안 점검 F9 · F10
         assert _compact("¬" * 1_000_000) == ""            # 예전에는 한 번에 0.16초
         assert _compact("가∀" * 500_000) == "가" * 500_000
     assert time.perf_counter() - start < 4  # 예전 구현이면 약 8초
+    assert _locate("a" * 10_000 + "z q x", "zqx", scan_max=2048) is None  # 검색 한 번의 훑기 한도 (6차 F14)
 
 
 def test_compact_index_follows_save_trash_restore_and_rebuilds(w):

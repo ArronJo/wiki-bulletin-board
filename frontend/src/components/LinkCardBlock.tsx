@@ -35,10 +35,11 @@ function hostOf(href: string): string {
 /** 지금 화면의 페이지 번호(/pages/{id} · /pages/{id}/edit)와 편집 화면인지. 서버는 페이지 번호가 있어야 저장된 미리보기를 주고
  *  (그 페이지를 볼 수 있고 본문에 그 주소가 있을 때만, 보안 점검 2차 F16), 편집 화면이면서 편집 권한이 있을 때만 밖에 나가
  *  새로 가져온다 — 보기만 하는 사람의 이름 · 횟수로 가져오지 않게 (보안 점검 F36) */
-function pageContext(editable: boolean): { pageId: string; edit: boolean } | null {
+function pageContext(editable: boolean): { pageId: string; edit: boolean; version: string | null } | null {
   if (typeof window === "undefined") return null;
-  const m = /^\/pages\/(\d+)(\/edit)?(?:\/|$)/.exec(window.location.pathname);
-  return m ? { pageId: m[1], edit: editable && !!m[2] } : null;
+  const m = /^\/pages\/(\d+)(\/edit)?(?:\/history\/(\d+))?(?:\/|$)/.exec(window.location.pathname);
+  // 예전 판 보기 화면이면 판 번호도 보낸다 — 서버는 그 판 하나에서만 주소를 찾는다 (6차 F9)
+  return m ? { pageId: m[1], edit: editable && !!m[2], version: m[3] ?? null } : null;
 }
 
 /** 링크 미리보기 한 건. 카드 · 인라인이 같이 쓴다. 꺼짐 · 실패면 p=null (주소만 보인다) */
@@ -48,7 +49,7 @@ function useLinkPreview(href: string, editable: boolean): { loading: boolean; p:
   useEffect(() => {
     let alive = true;
     const ctx = pageContext(editable);
-    const q = `url=${encodeURIComponent(href)}${ctx ? `&page_id=${ctx.pageId}${ctx.edit ? "&mode=edit" : ""}` : ""}`;
+    const q = `url=${encodeURIComponent(href)}${ctx ? `&page_id=${ctx.pageId}${ctx.edit ? "&mode=edit" : ""}${ctx.version ? `&version_no=${ctx.version}` : ""}` : ""}`;
     api<Preview>(`/api/link-preview?${q}`, { redirectOnAuth: false })
       .then((v) => alive && setGot({ href, p: v }))
       .catch(() => alive && setGot({ href, p: null }));

@@ -56,8 +56,17 @@ export const DraftImageGuard = Extension.create({
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: "" });
             } else if (node.type.name === "fileAttachment" && node.attrs.src && !FILE_SRC_RE.test(String(node.attrs.src))) {
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: "" }); // 첨부 파일은 올린 파일만 (서버 규칙 _file_src)
-            } else if (node.type.name === "googleMap" && node.attrs.image && !IMAGE_SRC_RE.test(String(node.attrs.image))) {
-              tr.setNodeMarkup(pos, undefined, { ...node.attrs, image: null }); // 지도 그림은 올린 파일만 (서버 규칙 _image_src)
+            } else if (node.type.name === "googleMap") {
+              // 지도 그림은 올린 파일만 (서버 규칙 _image_src). 주소 · 검색어는 글자만 — 객체를 넣어 편집 화면을 깨뜨렸다 (6차 F12)
+              const { image, address, q } = node.attrs;
+              const clean = {
+                image: image && !IMAGE_SRC_RE.test(String(image)) ? null : image,
+                address: address != null && typeof address !== "string" ? null : address,
+                q: typeof q === "string" ? q : String(q ?? ""),
+              };
+              if (clean.image !== image || clean.address !== address || clean.q !== q) {
+                tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...clean });
+              }
             }
             return true;
           });

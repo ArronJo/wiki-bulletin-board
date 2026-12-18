@@ -213,6 +213,24 @@ def test_move_cycle_rejected(w):
     assert r.status_code == 400
 
 
+def test_page_depth_is_limited_on_create_and_move(w, monkeypatch):
+    """페이지 깊이 상한 (6차 F10 · F11) — 만들기 · 옮기기 모두"""
+    from app import pages_api
+    monkeypatch.setattr(pages_api, "PAGE_DEPTH_MAX", 3)
+    client, _, _ = w
+    a = new_page(client, "A")
+    b = new_page(client, "B", a)
+    c = new_page(client, "C", b)  # 3단계
+    r = client.post("/api/pages", json={"title": "D", "parent_id": c})
+    assert r.status_code == 409 and r.json()["code"] == "TOO_DEEP"
+    x = new_page(client, "X")
+    y = new_page(client, "Y", x)  # X 아래 2단계짜리 묶음
+    r = client.post(f"/api/pages/{x}/move", json={"new_parent_id": b, "new_position": 0})
+    assert r.status_code == 409 and r.json()["code"] == "TOO_DEEP"
+    assert client.post(f"/api/pages/{x}/move", json={"new_parent_id": a, "new_position": 0}).status_code == 200
+    assert y
+
+
 def test_member_cannot_move_others_page(w):
     client, _, _ = w
     a = new_page(client, "관리자 글")

@@ -19,6 +19,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from PIL import Image
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from . import attachments, audit, doc_types, file_store, image_store, locks, privacy, upload_quota
@@ -104,7 +105,8 @@ async def upload_image(
             raise ApiError(400, "INVALID_INPUT", "입력값이 올바르지 않습니다.", {"fields": ["file"]})
         data = await _read_limited(file)
         filename = file.filename
-    mime, ext = detect_upload(data, filename, doc_types.enabled_groups(conn))  # 관리자가 켠 형식만
+    # 내용 검사는 오래 걸릴 수 있다 — 다른 요청이 기다리지 않게 스레드에서 기다린다 (6차 F7)
+    mime, ext = await run_in_threadpool(detect_upload, data, filename, doc_types.enabled_groups(conn))  # 관리자가 켠 형식만
     name = f"{secrets.token_urlsafe(24)}.{ext}"
     uploads = request.app.state.settings.uploads_dir
     upload_quota.check(conn, uploads, user.id, len(data))  # 사람별 용량 · 남은 디스크 (보안 점검 2차 F6)

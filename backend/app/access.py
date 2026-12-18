@@ -110,6 +110,7 @@ def editable_ids(conn: sqlite3.Connection, user: CurrentUser, rows: list[Mapping
     rows = rest
     if user.role == "primary-owner":
         return out | {r["id"] for r in rows}
+    memo: dict[int, bool] = {}
     my_projects = {r[0] for r in conn.execute("SELECT project_id FROM project_editors WHERE user_id = ?", (user.id,))}
     project_of = {r[0]: r[1] for r in conn.execute("SELECT id, project_id FROM pages")} if my_projects else {}
     for r in rows:
@@ -118,11 +119,29 @@ def editable_ids(conn: sqlite3.Connection, user: CurrentUser, rows: list[Mapping
         if r["author_id"] == user.id or project_of.get(r["id"]) in my_projects:
             out.add(r["id"])
             continue
-        cur, seen = r["id"], set()
-        while cur is not None and cur not in seen:
-            if cur in granted:
-                out.add(r["id"])
-                break
-            seen.add(cur)
-            cur = parent.get(cur)
+        if _granted_up(r["id"], parent, granted, memo):
+            out.add(r["id"])
     return out
+
+
+def _granted_up(page_id: int, parent: dict, granted: set[int], memo: dict[int, bool]) -> bool:
+    """그 페이지나 위 페이지 중 하나에 편집자로 지정됐는가. 지나간 페이지의 답을 memo 에 남긴다 — 페이지마다 맨 위까지 따로 걸으면
+    깊이의 제곱만큼 돌아, 깊게 쌓은 페이지 하나로 모두의 트리 열기가 느려졌다 (6차 F11)"""
+    path: list[int] = []
+    on_path: set[int] = set()
+    cur, ans = page_id, False
+    while cur is not None:
+        if cur in memo:
+            ans = memo[cur]
+            break
+        if cur in granted:
+            ans = True
+            break
+        if cur in on_path:  # 고리 — 지정된 위 페이지가 없다
+            break
+        path.append(cur)
+        on_path.add(cur)
+        cur = parent.get(cur)
+    for p in path:
+        memo[p] = ans
+    return ans

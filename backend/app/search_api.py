@@ -23,6 +23,9 @@ router = APIRouter(prefix="/api")
 
 
 _LOCATE_CHUNK = 2048  # _locate 가 원문을 자르는 단위. 파이썬으로 글자마다 도는 것은 찾은 자리가 든 조각 하나뿐이다
+# 검색 한 번이 미리보기를 만들려고 공백을 건너뛰며 훑는 글자 수의 합 — 결과 50개마다 본문 전체(최대 약 2백만 자)를 조각마다
+# 바꿔 훑어, 요청 하나가 수 초씩 API 를 붙잡았다 (6차 F14). 다 쓰면 남은 결과의 미리보기는 본문 앞부분이다 (검색 결과는 그대로)
+_SNIPPET_SCAN_BUDGET = 2_000_000
 
 
 def _origin(text: str, starts: list[int], k: int) -> int:
@@ -39,7 +42,7 @@ def _origin(text: str, starts: list[int], k: int) -> int:
     raise AssertionError("unreachable")
 
 
-def _locate(text: str, q: str) -> tuple[int, int] | None:
+def _locate(text: str, q: str, scan_max: int | None = None) -> tuple[int, int] | None:
     """원문에서 찾은 범위. 그대로 없으면 공백을 건너뛰고 찾는다.
 
     조각마다 _compact(C 수준)로 바꿔 이어 찾고, 찾으면 바로 멈춘다. 예전에는 본문 전체(최대 약 2백만 자)를
@@ -53,7 +56,7 @@ def _locate(text: str, q: str) -> tuple[int, int] | None:
     keep = len(needle) - 1  # 조각 경계에 걸친 일치를 찾으려고 앞 조각 끝을 이만큼 남긴다
     starts: list[int] = []
     tail, base = "", 0  # tail 은 비교용 위치 base 부터 이어진 글자
-    for s in range(0, len(text), _LOCATE_CHUNK):
+    for s in range(0, len(text) if scan_max is None else min(len(text), scan_max), _LOCATE_CHUNK):
         part = _compact(text[s:s + _LOCATE_CHUNK])
         starts.append(base + len(tail))
         win = tail + part
@@ -67,8 +70,8 @@ def _locate(text: str, q: str) -> tuple[int, int] | None:
     return None
 
 
-def _snippet(raw: str, q: str, width: int = 60) -> str:
-    found = _locate(raw, q)
+def _snippet(raw: str, q: str, width: int = 60, scan_max: int | None = None) -> str:
+    found = _locate(raw, q, scan_max)
     text = raw.replace("\n", " ")
     if found is None:
         return text[: width * 2]
@@ -165,6 +168,8 @@ def search(q: str, user: CurrentUser = Depends(current_user), conn: sqlite3.Conn
         rows = _find_slow(conn, q, user.id)
 
     results = []
+    seen: dict = {}  # 결과들이 같은 위 페이지를 다시 읽지 않게 (6차 F10)
+    budget = _SNIPPET_SCAN_BUDGET
     for r in rows:
         parent = conn.execute(
             "SELECT p.parent_id, p.project_id, pr.name FROM pages p JOIN projects pr ON pr.id = p.project_id WHERE p.id = ?",
@@ -173,7 +178,8 @@ def search(q: str, user: CurrentUser = Depends(current_user), conn: sqlite3.Conn
             "id": r["id"],
             "title": r["title"],
             "project": {"id": parent["project_id"], "name": parent["name"]} if parent else None,
-            "path": [a["title"] for a in ancestors(conn, parent["parent_id"] if parent else None)],
-            "snippet": _snippet(r["body_text"], q),
+            "path": [a["title"] for a in ancestors(conn, parent["parent_id"] if parent else None, seen)],
+            "snippet": _snippet(r["body_text"], q, scan_max=budget),
         })
+        budget = max(0, budget - len(r["body_text"]))
     return {"query": q, "results": results}

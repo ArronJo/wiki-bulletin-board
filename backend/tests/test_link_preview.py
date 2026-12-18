@@ -15,7 +15,7 @@ from app.db import connect
 from app.errors import ApiError
 from app.link_preview import Preview, PreviewError
 from app.policy import LINK_PREVIEW_IMAGE_BOX, LINK_PREVIEW_USER_FETCHES
-from tests.helpers import login, new_page, setup_with_member
+from tests.helpers import doc, login, new_page, setup_with_member
 
 
 def _turn(client, value):
@@ -290,3 +290,10 @@ def test_viewers_only_read_cache_and_fetch_needs_edit_right(env, monkeypatch):
     login(client, "lee")
     assert client.get("/api/link-preview", params={"url": url, "page_id": pid}).json()["title"] == "제목"  # 페이지에 있는 주소
     assert len(calls) == 1
+    # 화면이 보는 판 하나에서만 찾는다 (6차 F9) — 주소를 뺀 새 판이 지금 판이면 지금 판에는 없고, 예전 판 보기에는 있다
+    login(client, "chief")
+    assert client.put(f"/api/pages/{pid}", json={"base_version_no": v + 1, "title": "링크 글", "body": doc("없음")}).status_code == 200
+    login(client, "lee")
+    assert client.get("/api/link-preview", params={"url": url, "page_id": pid}).json()["ok"] is False
+    assert client.get("/api/link-preview", params={"url": url, "page_id": pid, "version_no": v + 1}).json()["title"] == "제목"
+    assert client.get("/api/link-preview", params={"url": url, "page_id": pid, "version_no": v}).json()["ok"] is False

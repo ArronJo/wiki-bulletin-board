@@ -415,7 +415,8 @@ test("4차 F10: 소켓 하나에 문서 연결은 4개까지만 실린다", { ti
 
 test("4차 F11: 로그인 전 메시지의 문서 이름은 줄바꿈 없이 잘려 로그에 남는다", { timeout: 15000 }, async () => {
   const from = output.length;
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`, { headers: { origin: "http://127.0.0.1" } });
+  // 로그인한 쿠키는 있어야 WebSocket 으로 바뀐다 (6차 F8). 문서 로그인 확인(Auth 메시지)은 보내지 않는다
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`, { headers: { origin: "http://127.0.0.1", cookie: "wiki_session=a" } });
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   const name = Buffer.from("page-1\nFORGED LOG LINE " + "y".repeat(10000));
   const len = []; for (let n = name.length; ; n = Math.floor(n / 128)) { if (n < 128) { len.push(n); break; } len.push(0x80 | (n & 0x7f)); }
@@ -508,4 +509,13 @@ test("3차 F9: 대조가 끝난 뒤 남은 예외 시간에 고친 것도 '고�
   provider.destroy();
   await until(() => (contributors[page] ?? []).length > 0, 4000);
   assert.deepEqual(contributors[page] ?? [], [1]);
+});
+
+test("6차 F13: 사용자 한 명이 동시에 열 수 있는 문서 연결은 6개까지다", { timeout: 20000 }, async () => {
+  const cs = Array.from({ length: 7 }, (_, i) => client("b", 900 + i));
+  await until(() => cs.filter((c) => c.provider.isSynced).length >= 6, 8000);
+  await sleep(1000);
+  const synced = cs.filter((c) => c.provider.isSynced).length;
+  cs.forEach((c) => c.provider.destroy());
+  assert.equal(synced, 6, `동기화된 연결이 ${synced}개다`);
 });

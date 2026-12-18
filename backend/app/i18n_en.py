@@ -443,6 +443,7 @@ EN: dict[str, str] = {
     "타임라인은 스페이스 하나에 {max}개까지 만들 수 있습니다.": "A space can have up to {max} timelines.",
     "권한 목록이 너무 깁니다 ({max}줄까지).": "The permission list is too long (up to {max} lines).",
     "타임라인은 {max}단계까지 내려 만들 수 있습니다.": "Timelines can be nested up to {max} levels.",
+    "페이지는 {max}단계까지 내려 만들 수 있습니다.": "Pages can be nested up to {max} levels.",
     "타임라인은 1~{max}개를 내보낼 수 있습니다.": "You can export 1 to {max} timelines.",
     "넣을 내용(페이지 · 타임라인)을 하나 이상 고르세요.": "Choose at least one of pages and timelines.",
     "가져올 페이지 · 타임라인이 없습니다.": "There are no pages or timelines to import.",

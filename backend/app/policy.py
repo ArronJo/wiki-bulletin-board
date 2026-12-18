@@ -46,6 +46,7 @@ REQUEST_GUARD_BODY_MAX = 1024 * 1024
 DATA_JOB_KEEP = timedelta(hours=24)    # 내보낸 zip 을 서버에 두는 기간 (data/jobs/). 지나면 다시 내보내야 한다   # 이보다 큰 본문은 해시하지 않고 길이로 가른다 (파일 올리기)
 BODY_MAX_BYTES = 2 * 1024 * 1024  # 본문 JSON 2MB (이미지는 파일로 따로 저장되므로 글자만)
 BODY_MAX_DEPTH = 64               # 목록 · 인용을 겹쳐 쌓는 깊이 상한
+PAGE_DEPTH_MAX = 50               # 페이지를 겹쳐 내리는 단계 수 (맨 위 = 1). 상한이 없으면 수만 단계로 쌓아 검색 · 트리가 깊이에 비례해 느려졌다 (6차 F10 · F11)
 MAP_QUERY_MAX_CHARS = 200      # 지도 블록 검색어 글자 수
 IMAGE_ROW_MAX = 12             # 이미지 나란히 블록 한 개에 넣는 이미지 수
 IMAGE_CAPTION_MAX_CHARS = 300   # 이미지 아래 설명글 글자 수 (FR-143)

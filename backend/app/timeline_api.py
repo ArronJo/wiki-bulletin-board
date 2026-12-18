@@ -30,6 +30,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from . import audit, doc_types, file_store, image_store, privacy, upload_quota
@@ -422,7 +423,8 @@ async def upload_file(project_id: int, timeline_id: int, item_id: int, request: 
     data = bytes(buf)
     if not data:
         raise ApiError(400, "INVALID_INPUT", "빈 파일은 올릴 수 없습니다.")
-    ext, mime = doc_types.detect(data, filename, doc_types.enabled_groups(conn))  # 관리자가 끈 묶음은 받지 않는다
+    # 내용 검사는 오래 걸릴 수 있다 — 다른 요청이 기다리지 않게 스레드에서 기다린다 (6차 F7)
+    ext, mime = await run_in_threadpool(doc_types.detect, data, filename, doc_types.enabled_groups(conn))  # 관리자가 끈 묶음은 받지 않는다
     name = f"{secrets.token_urlsafe(24)}.{ext}"
     uploads = request.app.state.settings.uploads_dir
     upload_quota.check(conn, uploads, user.id, len(data))  # 사람별 용량 · 남은 디스크 (보안 점검 2차 F6)

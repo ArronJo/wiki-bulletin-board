@@ -71,7 +71,8 @@ function MapView({ node, editor, selected }: ReactNodeViewProps) {
   const q = String(node.attrs.q ?? "");
   const zoom = Number(node.attrs.zoom ?? MAP_ZOOM_DEFAULT);
   const image = (node.attrs.image as string | null) ?? null;
-  const address = (node.attrs.address as string | null) ?? null;
+  // 글자일 때만 — 공동 초안에 객체를 넣으면 React 가 그리다 던져 편집 화면 전체가 내려갔다 (6차 F12)
+  const address = typeof node.attrs.address === "string" ? node.attrs.address : null;
   const editable = editor.isEditable;
   const t = useTranslations("editor.map");
   const [broken, setBroken] = useState<string | null>(null); // 못 불러온 캡처 주소 (삭제된 파일은 410, FR-167)

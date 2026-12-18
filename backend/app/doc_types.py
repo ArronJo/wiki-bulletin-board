@@ -37,11 +37,18 @@ import email
 import email.policy
 import gzip
 import io
+import json
 import re
+import subprocess
+import sys
 import tarfile
+import threading
+import time
 import zipfile
+from pathlib import Path
 
 import olefile
+import psutil
 import py7zr
 import rarfile
 from oletools import olevba
@@ -55,6 +62,16 @@ from .errors import ApiError
 
 ZIP_MAX_ENTRIES = 5000
 ZIP_MAX_UNPACKED = 500 * 1024 * 1024
+# 내용 검사는 따로 띄운 프로세스에서 한다 (detect). 조작한 파일(끝없이 풀리는 압축 · 고리진 OLE · 거대한 메일 머리글 등)이
+# 검사 라이브러리를 오래 붙잡거나 메모리를 다 쓰게 해, API 서버 하나가 통째로 멈췄다 (6차 점검 F1 · F3 ~ F7).
+# 시간 · 메모리를 넘으면 그 프로세스만 끝내고 받지 않는다. 메모리는 psutil 로 지켜본다 — setrlimit 은 macOS · Windows 에서
+# 걸리지 않아 OS 마다 동작이 달라진다 (CLAUDE.md §2)
+CHECK_SECONDS = 30.0
+CHECK_MEMORY = 1024 * 1024 * 1024
+CHECK_PARALLEL = 2  # 동시에 띄우는 검사 프로세스 수 — 많이 올려도 서버 메모리는 이만큼까지만 쓴다
+_CHECK_SLOTS = threading.BoundedSemaphore(CHECK_PARALLEL)
+_CHILD = [sys.executable, "-m", "app.doc_check"]
+_BACKEND = Path(__file__).resolve().parent.parent
 
 # 묶음 → 확장자 → (종류, mime). 묶음 이름은 시스템 설정 키 doc_type_<묶음> 이 된다 (system_api.SETTINGS)
 GROUPS: dict[str, dict[str, tuple[str, str]]] = {
@@ -402,7 +419,55 @@ def _check_rar(data: bytes) -> bool:
 
 
 def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[str, str]:
-    """(확장자, mime). 받지 않는 종류 · 확장자와 내용이 다르면 415."""
+    """(확장자, mime). 받지 않는 종류 · 확장자와 내용이 다르면 415. 검사는 따로 띄운 프로세스에서 한다 (CHECK_SECONDS · CHECK_MEMORY).
+    오래 걸릴 수 있으니 async 처리기에서는 run_in_threadpool 로 부른다."""
+    head = json.dumps({"filename": filename, "groups": None if groups is None else sorted(groups)}).encode() + b"\n"
+    with _CHECK_SLOTS:
+        proc = subprocess.Popen(_CHILD, cwd=_BACKEND, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+        try:
+            watch = psutil.Process(proc.pid)
+            feed = threading.Thread(target=_feed, args=(proc, head + data), daemon=True)
+            feed.start()
+            deadline = time.monotonic() + CHECK_SECONDS
+            while proc.poll() is None:
+                if time.monotonic() > deadline or _rss(watch) > CHECK_MEMORY:
+                    raise _reject()
+                time.sleep(0.05)
+            out = proc.stdout.read() if proc.returncode == 0 else b""
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdout.close()
+    try:
+        r = json.loads(out)
+    except ValueError:
+        raise _reject() from None
+    if r.get("code") == "EXECUTABLE_NOT_ALLOWED":
+        raise attachments._refuse()
+    if "ext" not in r:
+        raise _reject()
+    return r["ext"], r["mime"]
+
+
+def _feed(proc: subprocess.Popen, payload: bytes) -> None:
+    try:
+        proc.stdin.write(payload)
+        proc.stdin.close()
+    except OSError:
+        pass  # 검사 프로세스가 먼저 끝났다 (끝낸 까닭은 detect 가 본다)
+
+
+def _rss(p: psutil.Process) -> int:
+    try:
+        return p.memory_info().rss
+    except psutil.Error:
+        return 0
+
+
+def detect_inline(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[str, str]:
+    """detect 의 실제 판정 — 이 프로세스에서 한다. 검사 프로세스(doc_check)와 시험만 부른다."""
     # 모든 종류에 먼저 실행 파일 판정 — 확장자를 바꾼 실행 파일 · 스크립트(#! 로 시작하는 .txt), zip 바탕 문서(docx 등) 안의 실행 파일 (2026-12-17)
     attachments.check(data, filename)
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""

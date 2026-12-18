@@ -4,7 +4,8 @@
 // - F1: 깨진 요청 줄(//collab:x 등)을 보내도 프로세스가 살아 있고 /healthz 가 계속 답한다
 // - F8: 로그인 확인 전 연결에서 상한(WS_MAX_PAYLOAD)을 넘는 메시지는 1009 로 끊긴다
 //
-// 진짜 FastAPI 는 띄우지 않는다. 시험은 로그인 확인 전 단계만 보므로 API 포트는 비어 있는 번호를 준다.
+// 진짜 FastAPI 는 띄우지 않는다. 시험은 문서 로그인 확인 전 단계만 보므로, API 대신 WebSocket 전환 확인(page_id 없음)에만
+// 답하는 작은 서버를 둔다 (6차 F8 — 쿠키 없는 연결은 전환 단계에서 거절한다).
 // 포트는 OS 에게 빈 번호를 받아 쓴다 (고정 번호를 쓰지 않아 운영 3300 · 8310 과 겹치지 않는다).
 
 import { test, before, after } from "node:test";
@@ -12,6 +13,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { createServer, connect } from "node:net";
+import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +29,24 @@ let child;
 let port;
 let keyDir;
 let output = "";
+let api;
+// 가짜 API: WebSocket 전환 확인에 쿠키 wiki_session=ok 가 있으면 통과, 그 밖의 확인은 모두 거절
+function startApi(apiPort) {
+  return new Promise((resolve) => {
+    api = createHttpServer((rq, rs) => {
+      let body = "";
+      rq.on("data", (d) => (body += d));
+      rq.on("end", () => {
+        let b = {};
+        try { b = JSON.parse(body); } catch { /* 빈 본문 */ }
+        const ok = rq.url.endsWith("/auth") && b.page_id === null && /wiki_session=ok/.test(b.cookie ?? "");
+        rs.statusCode = ok ? 200 : 401;
+        rs.setHeader("content-type", "application/json");
+        rs.end(ok ? '{"user_id":1}' : "{}");
+      });
+    }).listen(apiPort, "127.0.0.1", resolve);
+  });
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -69,7 +89,8 @@ const statusOf = (resp) => Number(/^HTTP\/1\.1 (\d{3})/.exec(resp)?.[1] ?? 0);
 
 before(async () => {
   port = await freePort();
-  const apiPort = await freePort(); // 아무도 듣지 않는 번호
+  const apiPort = await freePort();
+  await startApi(apiPort);
   keyDir = mkdtempSync(join(tmpdir(), "collab-test-"));
   writeFileSync(join(keyDir, "collab.key"), randomBytes(32).toString("hex"), { mode: 0o600 });
   child = spawn(process.execPath, [SERVER], {
@@ -93,6 +114,7 @@ after(async () => {
     await new Promise((r) => child.once("exit", r));
   }
   rmSync(keyDir, { recursive: true, force: true });
+  api?.close();
 });
 
 test("F1: 깨진 요청 줄로 프로세스가 죽지 않는다", async () => {
@@ -123,9 +145,9 @@ test("F1: 깨진 주소의 WebSocket 업그레이드로도 죽지 않는다", as
   }
 });
 
-function wsClose(send) {
+function wsClose(send, cookie = "wiki_session=ok") {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`, { headers: { cookie } });
     ws.binaryType = "arraybuffer";
     const timer = setTimeout(() => reject(new Error("10초 안에 끊기지 않았다")), 10_000);
     ws.onopen = () => ws.send(send);
@@ -136,6 +158,12 @@ function wsClose(send) {
     ws.onerror = () => {};
   });
 }
+
+test("6차 F8: 로그인 쿠키가 없으면 WebSocket 으로 바꾸지 않는다 (메시지를 받기 전에 거절)", async () => {
+  const code = await wsClose(new Uint8Array(10), "");
+  assert.equal(code, 1006); // 전환 전에 403 으로 닫혀 열리지 않았다
+  assert.equal(child.exitCode, null);
+});
 
 test("F8: 로그인 확인 전, 상한을 넘는 메시지는 1009 로 끊긴다", async () => {
   const code = await wsClose(new Uint8Array(MAX_PAYLOAD + 1));

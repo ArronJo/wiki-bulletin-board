@@ -129,7 +129,7 @@ def notify_kick(settings: Settings, secret: str, page_ids: list[int]) -> None:
 # ---------- 내부 API (동기화 서버 전용) ----------
 
 class AuthBody(BaseModel):
-    page_id: int
+    page_id: int | None = None  # None: WebSocket 으로 바꾸기 전 확인 — 로그인 · 출처 · 접속 차단만 본다 (6차 F8)
     cookie: str = ""
     origin: str | None = None
     host: str | None = None
@@ -152,6 +152,8 @@ def auth(body: AuthBody, request: Request, conn: sqlite3.Connection = Depends(ge
     user = load_sid(conn, sid, at)  # 연결도 사용으로 본다 (미사용 시간 갱신)
     if user.must_change_password:
         raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "비밀번호를 먼저 변경해야 합니다.")
+    if body.page_id is None:
+        return {"user_id": user.id}
     page = pages_api.load_page(conn, body.page_id, viewer=user)  # 남의 개인 스페이스면 404 (FR-145)
     if not can_edit(conn, user, page):
         raise ApiError(403, "FORBIDDEN", "이 페이지를 편집할 권한이 없습니다.")

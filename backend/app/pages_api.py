@@ -16,7 +16,7 @@ from .content import EMPTY_DOC, clean_body, external_image_srcs, image_names
 from .db import iso, parse_iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
-from .policy import ADMIN_RESET_WATCH, EXPORT_PAGES_MAX, PAGE_WIDTH_MODES, TITLE_MAX_LENGTH
+from .policy import ADMIN_RESET_WATCH, EXPORT_PAGES_MAX, PAGE_DEPTH_MAX, PAGE_WIDTH_MODES, TITLE_MAX_LENGTH
 from .sessions import CurrentUser, current_user
 from .system_api import get_setting
 
@@ -81,12 +81,18 @@ def load_page(conn: sqlite3.Connection, page_id: int, include_deleted: bool = Fa
     return row
 
 
-def ancestors(conn: sqlite3.Connection, parent_id: int | None) -> list[dict]:
+def ancestors(conn: sqlite3.Connection, parent_id: int | None, cache: dict | None = None) -> list[dict]:
+    """위 페이지들 (맨 위부터). cache — 여러 번 부를 때 같은 페이지를 다시 읽지 않게 함께 쓰는 dict (검색 결과 50개, 6차 F10)"""
     chain: list[dict] = []
     seen: set[int] = set()
     while parent_id is not None and parent_id not in seen:
         seen.add(parent_id)
-        r = conn.execute("SELECT id, title, parent_id FROM pages WHERE id = ?", (parent_id,)).fetchone()
+        if cache is not None and parent_id in cache:
+            r = cache[parent_id]
+        else:
+            r = conn.execute("SELECT id, title, parent_id FROM pages WHERE id = ?", (parent_id,)).fetchone()
+            if cache is not None:
+                cache[parent_id] = r
         if r is None:
             break
         chain.append({"id": r["id"], "title": r["title"]})
@@ -115,6 +121,14 @@ def live_children(conn: sqlite3.Connection, parent_id: int | None, project_id: i
     return [r[0] for r in conn.execute(
         "SELECT id FROM pages WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, id", (parent_id,)
     )]
+
+
+def _height(conn: sqlite3.Connection, page_id: int) -> int:
+    """그 페이지부터 가장 깊은 살아 있는 하위까지의 단계 수 (그 페이지만 있으면 1)"""
+    return conn.execute(
+        """WITH RECURSIVE sub(id, d) AS (SELECT ?, 1 UNION ALL SELECT p.id, sub.d + 1 FROM pages p JOIN sub ON p.parent_id = sub.id
+                                         WHERE p.deleted_at IS NULL AND sub.d <= ?)
+           SELECT MAX(d) FROM sub""", (page_id, PAGE_DEPTH_MAX)).fetchone()[0]
 
 
 def subtree_ids(conn: sqlite3.Connection, page_id: int) -> list[int]:
@@ -255,6 +269,8 @@ def create_page(body: CreateBody, request: Request, user: CurrentUser = Depends(
         if body.parent_id is not None:
             parent = load_page(conn, body.parent_id, viewer=user)  # 부모가 살아 있어야 한다
             project_id, personal_of = parent["project_id"], parent["personal_of"]
+            if len(ancestors(conn, body.parent_id)) + 1 > PAGE_DEPTH_MAX:  # 부모까지의 단계 + 새 페이지
+                raise ApiError(409, "TOO_DEEP", "페이지는 {max}단계까지 내려 만들 수 있습니다.", params={"max": PAGE_DEPTH_MAX})
         elif body.project_id is not None:
             project = load_project(conn, body.project_id, viewer=user)
             project_id, personal_of = project["id"], project["personal_of"]
@@ -414,6 +430,8 @@ def move_page(page_id: int, body: MoveBody, request: Request, user: CurrentUser 
             chain = {a["id"] for a in ancestors(conn, body.new_parent_id)} | {body.new_parent_id}
             if page_id in chain:
                 raise ApiError(400, "MOVE_CYCLE", "자기 자신이나 하위 페이지 아래로는 옮길 수 없습니다.")
+            if len(chain) + _height(conn, page_id) > PAGE_DEPTH_MAX:
+                raise ApiError(409, "TOO_DEEP", "페이지는 {max}단계까지 내려 만들 수 있습니다.", params={"max": PAGE_DEPTH_MAX})
         elif body.new_project_id is not None:
             target = load_project(conn, body.new_project_id, viewer=user)
             to_project, to_personal = target["id"], target["personal_of"]

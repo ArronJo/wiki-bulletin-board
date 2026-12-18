@@ -87,12 +87,12 @@ def _eml(attach: tuple[str, bytes] | None = None) -> bytes:
 
 
 def _ok(data: bytes, name: str) -> str:
-    return doc_types.detect(data, name)[0]
+    return doc_types.detect_inline(data, name)[0]
 
 
 def _refused(data: bytes, name: str) -> str:
     with pytest.raises(ApiError) as e:
-        doc_types.detect(data, name)
+        doc_types.detect_inline(data, name)
     return e.value.code
 
 
@@ -204,7 +204,32 @@ def test_msg_attachments_checked(monkeypatch):
 def test_groups_limit_types():
     assert _ok(_eml(), "a.eml") == "eml"
     with pytest.raises(ApiError):
-        doc_types.detect(_eml(), "a.eml", {"office", "text"})  # 메일 묶음을 껐다
-    assert doc_types.detect(b"hello", "a.txt", {"text"})[0] == "txt"
+        doc_types.detect_inline(_eml(), "a.eml", {"office", "text"})  # 메일 묶음을 껐다
+    assert doc_types.detect_inline(b"hello", "a.txt", {"text"})[0] == "txt"
     assert doc_types.accept({"mail"}) == ".eml,.msg"
     assert set(doc_types.accept().split(",")) == {f".{e}" for e in doc_types.TYPES}
+
+
+def test_detect_runs_in_a_separate_process_with_limits(monkeypatch):
+    """detect 는 따로 띄운 프로세스에서 판정한다 — 시간 · 메모리를 넘으면 그 프로세스만 끝내고 받지 않는다 (6차 F1 · F3 ~ F7)"""
+    assert doc_types.detect(b"hello", "a.txt") == ("txt", "text/plain; charset=utf-8")
+    with pytest.raises(ApiError) as e:
+        doc_types.detect(b"MZ\x90\x00", "a.txt")
+    assert e.value.code == "EXECUTABLE_NOT_ALLOWED"
+    with pytest.raises(ApiError) as e:
+        doc_types.detect(b"hello", "a.html")
+    assert e.value.code == "UNSUPPORTED_FILE"
+    sys_exe = doc_types.sys.executable
+    monkeypatch.setattr(doc_types, "CHECK_SECONDS", 0.5)
+    monkeypatch.setattr(doc_types, "_CHILD", [sys_exe, "-c", "import time; time.sleep(30)"])
+    started = doc_types.time.monotonic()
+    with pytest.raises(ApiError) as e:
+        doc_types.detect(b"hello", "a.txt")
+    assert e.value.code == "UNSUPPORTED_FILE" and doc_types.time.monotonic() - started < 5
+    monkeypatch.setattr(doc_types, "CHECK_SECONDS", 30)
+    monkeypatch.setattr(doc_types, "CHECK_MEMORY", 64 * 1024 * 1024)
+    monkeypatch.setattr(doc_types, "_CHILD", [sys_exe, "-c", "import time; b = bytearray(512 << 20); b[::4096] = b'x' * len(b[::4096]); time.sleep(30)"])
+    started = doc_types.time.monotonic()
+    with pytest.raises(ApiError):
+        doc_types.detect(b"hello", "a.txt")
+    assert doc_types.time.monotonic() - started < 10
