@@ -75,7 +75,23 @@
     "uploadProgress": "업로드 진행",
     "downloadProgress": "다운로드 진행",
     "done": "완료",
-    "autoClose": " — 1초 뒤 닫힙니다"
+    "autoClose": " — 1초 뒤 닫힙니다",
+    "phaseSend": "파일을 보내는 중입니다",
+    "phaseCheck": "서버가 파일을 검사하고 있습니다 — 형식 · 매크로 · 압축 파일 안쪽을 확인합니다. 큰 파일은 잠시 걸릴 수 있습니다",
+    "checked": "검사를 통과해 올렸습니다",
+    "network": "서버에 연결하지 못했습니다",
+    "files": "파일 {count}개",
+    "steps": "업로드 단계",
+    "stepSend": "보내기",
+    "stepCheck": "서버 검사",
+    "stepDone": "완료",
+    "stepState": {
+      "todo": "기다리는 중",
+      "doing": "진행 중",
+      "done": "끝남",
+      "fail": "실패"
+    },
+    "partial": "{ok}개는 올렸고 {failed}개는 받지 않았습니다."
   },
   "editorsDialog": {
     "title": "편집 권한",

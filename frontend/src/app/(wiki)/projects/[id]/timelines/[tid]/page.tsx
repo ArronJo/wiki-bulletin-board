@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { api, ApiError } from "@/lib/api";
+import { useCheckedUpload } from "@/components/CheckedUpload";
 import { useShell } from "@/components/WikiShell";
 import { Modal } from "@/components/Modal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -85,6 +86,7 @@ export default function TimelinePage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [newFiles, setNewFiles] = useState<File[]>([]); // 넣을 일정에 붙일 문서 — 일정이 만들어진 뒤 올린다
   const [uploading, setUploading] = useState<string | null>(null);
+  const { upload, dialog: uploadDialog } = useCheckedUpload();
   const [removingTimeline, setRemovingTimeline] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   // 편집 중인 타임라인의 주소 — 다른 타임라인으로 옮기면 저절로 보기로 돌아간다
@@ -131,9 +133,10 @@ export default function TimelinePage() {
     setBusy(true);
     try {
       const { id: itemId } = await api<{ id: number }>(`${base}/items`, { method: "POST", body: draft });
+      if (newFiles.length) setUploading(newFiles.map((f) => f.name).join(", "));
       const errs = await uploadFiles(base, itemId, newFiles, limits(data),
         { tooLarge: t("files.tooLarge", { max: Math.round(data.file_max_bytes / 1024 / 1024) }), failed: (name, reason) => t("files.uploadFailed", { name, reason }) },
-        setUploading);
+        upload);
       setUploading(null);
       setDraft({ ...emptyDraft(data.today), start_date: draft.start_date, end_date: draft.end_date }); // 이어서 넣기 쉽게 날짜는 둔다
       setNewFiles([]);
@@ -156,6 +159,7 @@ export default function TimelinePage() {
       await api(`${base}/items/${open.item.id}`, { method: "PUT", body: open.draft });
       setOpen(null);
       await reload();
+      reloadTimelines().catch(() => {}); // 왼쪽 메뉴의 진행 · 곧 시작 수 — 상태 · 날짜를 바꾸면 달라진다 (2026-12-18)
     } catch (e) {
       setOpen({ ...open, error: e instanceof ApiError ? e.message : t("form.saveFailed") });
     } finally {
@@ -235,6 +239,7 @@ export default function TimelinePage() {
 
   return (
     <div className="mx-auto max-w-full px-8 py-8">
+      {uploadDialog}
       {editing && (
         <p role="status" className="mb-4 rounded bg-blue-50 px-3 py-2 text-sm text-blue-900">{t("edit.banner")}</p>
       )}

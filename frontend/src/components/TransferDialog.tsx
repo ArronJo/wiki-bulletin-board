@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CircleAlert, CircleCheck, Download, Upload } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Download, LoaderCircle, Upload, X } from "lucide-react";
 import { Modal } from "@/components/Modal";
 
 // 업로드 · 다운로드 진행 팝업 (FR-162-1) — 공통 팝업 틀(Modal)을 쓴다.
@@ -17,17 +17,22 @@ export type TransferState =
   | { status: "done"; loaded: number; total: number; message?: string }
   | { status: "error"; message: string; loaded?: number; total?: number };
 
+/** 단계 표시 (업로드 → 서버 검사 → 완료, CheckedUpload) */
+export type TransferStep = { label: string; state: "todo" | "doing" | "done" | "fail" };
+
 const kb = (n: number, locale: string) => `${Math.ceil(n / 1024).toLocaleString(locale)}KB`;
 
 export function TransferDialog({
   kind,
   fileName,
   state,
+  steps,
   onClose,
 }: {
   kind: "upload" | "download";
   fileName: string;
   state: TransferState;
+  steps?: TransferStep[];
   onClose: (done: boolean) => void;
 }) {
   const t = useTranslations("pages.transfer");
@@ -56,6 +61,23 @@ export function TransferDialog({
           <Icon size={16} strokeWidth={2.25} aria-hidden className="shrink-0 text-slate-500" />
           <span className="truncate" title={fileName}>{fileName}</span>
         </p>
+        {steps && (
+          <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" aria-label={t("steps")}>
+            {steps.map((s, i) => (
+              <li key={s.label} className="flex items-center gap-1" aria-current={s.state === "doing" ? "step" : undefined}>
+                {i > 0 && <span aria-hidden className="text-slate-300">›</span>}
+                {s.state === "done" && <Check size={13} strokeWidth={2.75} aria-hidden className="text-emerald-600" />}
+                {s.state === "doing" && <LoaderCircle size={13} strokeWidth={2.5} aria-hidden className="animate-spin text-blue-600" />}
+                {s.state === "fail" && <X size={13} strokeWidth={2.75} aria-hidden className="text-red-600" />}
+                <span className={s.state === "doing" ? "font-semibold text-blue-700" : s.state === "done" ? "text-emerald-700"
+                  : s.state === "fail" ? "font-semibold text-red-700" : "text-slate-400"}>
+                  {s.label}
+                  <span className="sr-only"> — {t(`stepState.${s.state}`)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
         <div
           role="progressbar"
           aria-label={t(`${kind}Progress`)}

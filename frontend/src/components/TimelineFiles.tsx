@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Download, FileText, Paperclip, X } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
+import { useCheckedUpload } from "@/components/CheckedUpload";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { TimelineFile } from "@/components/TimelineChart";
 
@@ -21,30 +22,15 @@ export function formatSize(n: number, locale: string): string {
 /** base — 타임라인 하나의 API 주소 (`/api/projects/{스페이스}/timelines/{타임라인}`) */
 export const fileUrl = (base: string, itemId: number, fileId: number) => `${base}/items/${itemId}/files/${fileId}`;
 
-/** 한 개씩 올린다. 실패한 것은 그 까닭을 모아 돌려준다 */
+/** 한 개씩 올린다 — 진행 팝업에 '보내기 → 서버 검사 → 완료' 를 보인다 (useCheckedUpload). 실패한 것은 그 까닭을 모아 돌려준다 */
 export async function uploadFiles(base: string, itemId: number, files: File[], limits: FileLimits,
-  msg: { tooLarge: string; failed: (name: string, reason: string) => string }, onProgress?: (name: string) => void): Promise<string[]> {
-  const errors: string[] = [];
-  for (const f of files) {
-    if (f.size > limits.maxBytes) {
-      errors.push(msg.failed(f.name, msg.tooLarge));
-      continue;
-    }
-    onProgress?.(f.name);
-    const form = new FormData();
-    form.append("file", f);
-    try {
-      const res = await fetch(`${base}/items/${itemId}/files`, { method: "POST", body: form, credentials: "same-origin" });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        errors.push(msg.failed(f.name, String(body.message ?? res.status)));
-      }
-    } catch (e) {
-      errors.push(msg.failed(f.name, e instanceof Error ? e.message : ""));
-    }
-  }
-  return errors;
+  msg: { tooLarge: string; failed: (name: string, reason: string) => string }, upload: CheckedUploader): Promise<string[]> {
+  const big = files.filter((f) => f.size > limits.maxBytes);
+  const r = await upload(files.filter((f) => f.size <= limits.maxBytes), () => `${base}/items/${itemId}/files`, (f, reason) => msg.failed(f.name, reason));
+  return [...big.map((f) => msg.failed(f.name, msg.tooLarge)), ...r.failed.map((x) => x.message)];
 }
+
+export type CheckedUploader = ReturnType<typeof useCheckedUpload>["upload"];
 
 /** 고르기만 하는 칸 — 새 일정을 넣을 때 (일정이 만들어진 뒤 올린다) */
 export function FilePicker({ files, setFiles, limits, disabled }: { files: File[]; setFiles: (f: File[]) => void; limits: FileLimits; disabled?: boolean }) {
@@ -95,15 +81,17 @@ export function ItemFiles({ base, itemId, files, canEdit, limits, onChanged }: {
   const locale = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const { upload, dialog } = useCheckedUpload();
   const [errors, setErrors] = useState<string[]>([]);
   const [removing, setRemoving] = useState<TimelineFile | null>(null);
 
   async function add(picked: File[]) {
     if (!picked.length) return;
     if (files.length + picked.length > limits.maxCount) return setErrors([t("tooMany", { count: limits.maxCount })]);
+    setBusy(picked.map((f) => f.name).join(", "));
     const errs = await uploadFiles(base, itemId, picked, limits,
       { tooLarge: t("tooLarge", { max: Math.round(limits.maxBytes / 1024 / 1024) }), failed: (name, reason) => t("uploadFailed", { name, reason }) },
-      (name) => setBusy(name));
+      upload);
     setBusy(null);
     setErrors(errs);
     await onChanged();
@@ -122,6 +110,7 @@ export function ItemFiles({ base, itemId, files, canEdit, limits, onChanged }: {
 
   return (
     <section className="mt-4 border-t border-slate-100 pt-3" aria-label={t("title")}>
+      {dialog}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-slate-800">
           {t("title")} <span className="font-normal text-slate-500">{files.length ? t("count", { n: files.length }) : ""}</span>

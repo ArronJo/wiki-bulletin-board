@@ -75,7 +75,23 @@
     "uploadProgress": "Upload progress",
     "downloadProgress": "Download progress",
     "done": "Done",
-    "autoClose": " — closing in 1 second"
+    "autoClose": " — closing in 1 second",
+    "phaseSend": "Sending the file",
+    "phaseCheck": "The server is checking the file — type, macros and the inside of archives. Large files can take a moment",
+    "checked": "Passed the check and uploaded",
+    "network": "Could not reach the server",
+    "files": "{count, plural, one {# file} other {# files}}",
+    "steps": "Upload steps",
+    "stepSend": "Send",
+    "stepCheck": "Server check",
+    "stepDone": "Done",
+    "stepState": {
+      "todo": "waiting",
+      "doing": "in progress",
+      "done": "finished",
+      "fail": "failed"
+    },
+    "partial": "{ok, plural, one {# file was} other {# files were}} uploaded and {failed, plural, one {# was} other {# were}} refused."
   },
   "editorsDialog": {
     "title": "Edit permissions",

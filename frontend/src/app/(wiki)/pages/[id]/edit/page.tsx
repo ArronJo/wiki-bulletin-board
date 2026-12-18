@@ -12,6 +12,7 @@ import { takeMdImport } from "@/lib/mdImport";
 import { wikiExtensions } from "@/lib/extensions";
 import { dropUnsavableImages, insertImages, type NewImage } from "@/lib/imageRow";
 import { CircleAlert, Info, X } from "lucide-react";
+import { useCheckedUpload } from "@/components/CheckedUpload";
 import { useShell } from "@/components/WikiShell";
 import { EditorToolbar } from "@/components/EditorToolbar";
 import { PAGE_WIDTH_CLASS, PageWidthToggle } from "@/components/PageWidthToggle";
@@ -89,6 +90,7 @@ export default function PageEdit() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(0);
+  const { upload, dialog: uploadDialog } = useCheckedUpload();
   const [linkOpen, setLinkOpen] = useState(false);
   const [externalImageOpen, setExternalImageOpen] = useState(false);
   // 지도 팝업. pos 가 있으면 그 자리의 지도 블록을 바꾼다, 없으면 커서 자리에 새로 넣는다
@@ -173,27 +175,29 @@ export default function PageEdit() {
     async (editor: Editor, files: File[], pos?: number) => {
       const done: NewImage[] = [];
       const attached: { url: string; name: string; size: number }[] = [];
+      const widths = new Map<File, number>();
       for (const f of files) {
-        setUploading((n) => n + 1);
+        if (!IMAGE_TYPES.includes(f.type)) continue;
         try {
-          let naturalWidth = 0;
-          if (IMAGE_TYPES.includes(f.type)) {
-            try {
-              const bmp = await createImageBitmap(f);
-              naturalWidth = bmp.width;
-              bmp.close();
-            } catch {
-              // 크기를 못 읽으면 나눈 폭을 그대로 쓴다
-            }
-          }
-          const up = await uploadFile(pageId, f);
-          if (up.kind === "image") done.push({ src: up.url, alt: f.name, naturalWidth });
-          else attached.push(up);
-        } catch (err) {
-          setError(err instanceof ApiError ? err.message : t("edit.uploadFailed"));
-        } finally {
-          setUploading((n) => n - 1);
+          const bmp = await createImageBitmap(f);
+          widths.set(f, bmp.width);
+          bmp.close();
+        } catch {
+          // 크기를 못 읽으면 나눈 폭을 그대로 쓴다
         }
+      }
+      // 진행 팝업에 '보내기 → 서버 검사 → 완료' 를 보인다 (2026-12-18). 실행 파일 · 받지 않는 형식은 서버가 거절한다
+      setUploading((n) => n + files.length);
+      try {
+        const r = await upload<{ url: string; kind: string; name?: string; size?: number }>(files, () => `/api/pages/${pageId}/images`,
+          (f, reason) => t("edit.uploadFailedNamed", { name: f.name, reason }));
+        for (const { file: f, data } of r.ok) {
+          if (data.kind === "file") attached.push({ url: String(data.url), name: String(data.name ?? f.name), size: Number(data.size ?? f.size) });
+          else done.push({ src: String(data.url), alt: f.name, naturalWidth: widths.get(f) ?? 0 });
+        }
+        if (r.failed.length) setError(r.failed.map((x) => x.message).join(" "));
+      } finally {
+        setUploading((n) => n - files.length);
       }
       // 올리는 사이 다른 편집자가 고쳤으면 끌어놓은 자리가 문서 밖일 수 있다 — 그때는 커서 자리에
       const at = pos !== undefined && pos <= editor.state.doc.content.size ? pos : undefined;
@@ -205,7 +209,7 @@ export default function PageEdit() {
         (done.length || at === undefined ? chain.insertContent(nodes) : chain.insertContentAt(at, nodes)).run();
       }
     },
-    [pageId, t],
+    [pageId, t, upload],
   );
 
   const editor = useEditor(
@@ -500,6 +504,7 @@ export default function PageEdit() {
     // min-h-full: 본문이 길면 이 틀도 함께 늘어나야 sticky 툴바(위) · 저장 바(아래)가 스크롤 끝까지 붙어 있다.
     // h-full 이면 틀이 화면 높이에서 멈춰, 그 아래로 스크롤하면 툴바가 틀과 함께 밀려 올라갔다
     <div className="flex min-h-full flex-col">
+      {uploadDialog}
       <div className="border-b border-slate-200 pb-3 pt-6">
         {/* 제목 · 본문은 보기 화면과 같은 폭의 틀에 넣는다 (FR-153) */}
         <div className={`mx-auto ${PAGE_WIDTH_CLASS[page.width_mode]} px-10`}>

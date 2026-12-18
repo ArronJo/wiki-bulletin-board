@@ -29,7 +29,8 @@
     "discardDraft": "초안 버리기",
     "leave": "나가기",
     "discardTitle": "저장하지 않은 공동 초안을 버릴까요?",
-    "discardBody": "함께 편집 중인 모든 사람의 저장하지 않은 변경이 사라지고, 마지막 저장 버전으로 돌아갑니다."
+    "discardBody": "함께 편집 중인 모든 사람의 저장하지 않은 변경이 사라지고, 마지막 저장 버전으로 돌아갑니다.",
+    "uploadFailedNamed": "“{name}” 을(를) 올리지 못했습니다: {reason}"
   },
   "saveNotice": {
     "titleSaving": "다른 편집자가 저장하고 있습니다",

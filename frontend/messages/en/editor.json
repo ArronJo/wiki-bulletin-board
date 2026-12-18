@@ -29,7 +29,8 @@
     "discardDraft": "Discard draft",
     "leave": "Leave",
     "discardTitle": "Discard the unsaved shared draft?",
-    "discardBody": "Unsaved changes from everyone editing together will be lost, and the page will return to the last saved version."
+    "discardBody": "Unsaved changes from everyone editing together will be lost, and the page will return to the last saved version.",
+    "uploadFailedNamed": "Could not upload “{name}”: {reason}"
   },
   "saveNotice": {
     "titleSaving": "Another editor is saving",
