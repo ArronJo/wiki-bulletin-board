@@ -65,11 +65,17 @@ BODY_MAX="11m"   # lib/nginx.conf.template 의 client_max_body_size 설명 참�
 IMPORT_BODY_MAX="520m"   # DB 가져오기 — backend/app/policy.py IMPORT_MAX_BYTES(512MB) + multipart 여유분
 IP_UPLOAD_MAX="1030m"    # IP 위치 데이터 업로드 — backend/app/policy.py IP_LOCATION_UPLOAD_MAX_BYTES(1GB) + 여유분
 TLS="${WIKI_TLS:-5}"   # HTTPS 키 교환 보안 수준 — 0(끔, 시험 전용 — 로그인 쿠키가 평문으로 다닌다) · 3 · 5. 수준마다 scripts/lib/nginx-tls-level<수준>.conf
-if [ "$TLS" != "0" ] && { ! printf '%s' "$TLS" | grep -qE '^[0-9]$' || [ ! -f "$ROOT/scripts/lib/nginx-tls-level$TLS.conf" ]; }; then
-  echo "[board-ctl] 오류: WIKI_TLS=$TLS — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다 (예전 1 은 없어졌습니다)" >&2
-  echo "[board-ctl] 대안: conf/server.env 의 WIKI_TLS 를 5 로 고치세요 (수준 5 를 지원하지 않는 브라우저는 수준 3 으로 붙습니다)" >&2
-  exit 1
-fi
+# 0 · 3 · 5 가 아닌 값 (2026-12-18 요청자 결정): 1 은 예전 '켜기' 라 5 로, 2 · 4 는 한 단계 아래(0 · 3)로 보고 경고한다.
+# 1 을 아래로 내리면 HTTPS 가 오류 없이 꺼져, 업데이트한 예전 설치본이 평문으로 떴다. 그 밖의 값은 기동하지 않는다
+case "$TLS" in
+  0|3|5) ;;
+  1) echo "[board-ctl] 경고: WIKI_TLS=1 은 예전 값(HTTPS 켜기)입니다 — 보안 수준 5 로 봅니다. conf/server.env 의 WIKI_TLS 를 5 로 고치세요" >&2; TLS=5 ;;
+  2) echo "[board-ctl] 경고: WIKI_TLS=2 — 보안 수준은 0 · 3 · 5 입니다. 한 단계 아래인 0(HTTPS 끔, 시험 전용)으로 봅니다. HTTPS 를 쓰려면 3 이나 5 로 고치세요" >&2; TLS=0 ;;
+  4) echo "[board-ctl] 경고: WIKI_TLS=4 — 보안 수준은 0 · 3 · 5 입니다. 한 단계 아래인 3 으로 봅니다. conf/server.env 의 WIKI_TLS 를 3 이나 5 로 고치세요" >&2; TLS=3 ;;
+  *) echo "[board-ctl] 오류: WIKI_TLS=$TLS — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다" >&2
+     echo "[board-ctl] 대안: conf/server.env 의 WIKI_TLS 를 5 로 고치세요 (수준 5 를 지원하지 않는 브라우저는 수준 3 으로 붙습니다)" >&2
+     exit 1 ;;
+esac
 # 키 폴더 — 위치는 backend/app/config.py 하나가 정한다 (conf/keys.env 의 WIKI_KEY_DIR, 기본 ~/.config/wiki-bulletin-board/).
 # 인증서도 여기 tls.crt · tls.key. 가상환경이 없어도 사용법은 나오게 비워 둘 수 있고, start 가 다시 확인한다
 key_dir() { (cd "$ROOT/backend" && .venv/bin/python -m app.keygen keydir); }

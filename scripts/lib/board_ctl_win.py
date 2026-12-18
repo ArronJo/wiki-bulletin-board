@@ -78,8 +78,17 @@ BODY_MAX = "11m"          # lib/nginx.conf.template 의 client_max_body_size 설
 IMPORT_BODY_MAX = "520m"  # backend/app/policy.py IMPORT_MAX_BYTES(512MB) + multipart 여유분
 IP_UPLOAD_MAX = "1030m"   # backend/app/policy.py IP_LOCATION_UPLOAD_MAX_BYTES(1GB) + 여유분
 TLS_LEVEL = (ENV.get("WIKI_TLS") or "5").strip()   # HTTPS 키 교환 보안 수준 — 0(끔, 시험 전용) · 3 · 5. 수준마다 scripts/lib/nginx-tls-level<수준>.conf (board-ctl.sh 와 같다)
-if TLS_LEVEL != "0" and not (len(TLS_LEVEL) == 1 and TLS_LEVEL.isdigit() and (ROOT / "scripts" / "lib" / f"nginx-tls-level{TLS_LEVEL}.conf").is_file()):
-    print(f"[board-ctl] 오류: WIKI_TLS={TLS_LEVEL} — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다 (예전 1 은 없어졌습니다)", file=sys.stderr)
+# 0 · 3 · 5 가 아닌 값 — board-ctl.sh 와 같다 (2026-12-18 요청자 결정): 1 은 예전 '켜기' 라 5, 2 · 4 는 한 단계 아래, 그 밖은 기동하지 않는다
+_TLS_FIX = {
+    "1": ("5", "WIKI_TLS=1 은 예전 값(HTTPS 켜기)입니다 — 보안 수준 5 로 봅니다. conf\\server.env 의 WIKI_TLS 를 5 로 고치세요"),
+    "2": ("0", "WIKI_TLS=2 — 보안 수준은 0 · 3 · 5 입니다. 한 단계 아래인 0(HTTPS 끔, 시험 전용)으로 봅니다. HTTPS 를 쓰려면 3 이나 5 로 고치세요"),
+    "4": ("3", "WIKI_TLS=4 — 보안 수준은 0 · 3 · 5 입니다. 한 단계 아래인 3 으로 봅니다. conf\\server.env 의 WIKI_TLS 를 3 이나 5 로 고치세요"),
+}
+if TLS_LEVEL in _TLS_FIX:
+    TLS_LEVEL, _why = _TLS_FIX[TLS_LEVEL]
+    print(f"[board-ctl] 경고: {_why}", file=sys.stderr)
+elif TLS_LEVEL not in ("0", "3", "5"):
+    print(f"[board-ctl] 오류: WIKI_TLS={TLS_LEVEL} — HTTPS 보안 수준은 0(끔) · 3 · 5 중 하나입니다", file=sys.stderr)
     print("[board-ctl] 대안: conf\\server.env 의 WIKI_TLS 를 5 로 고치세요 (수준 5 를 지원하지 않는 브라우저는 수준 3 으로 붙습니다)", file=sys.stderr)
     sys.exit(1)
 TLS = TLS_LEVEL != "0"
