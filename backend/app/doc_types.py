@@ -67,7 +67,7 @@ ZIP_MAX_UNPACKED = 500 * 1024 * 1024
 # 시간 · 메모리를 넘으면 그 프로세스만 끝내고 받지 않는다. 메모리는 psutil 로 지켜본다 — setrlimit 은 macOS · Windows 에서
 # 걸리지 않아 OS 마다 동작이 달라진다 (CLAUDE.md §2)
 CHECK_SECONDS = 30.0
-CHECK_MEMORY = 1024 * 1024 * 1024
+CHECK_MEMORY = 256 * 1024 * 1024  # 정상 문서 검사는 60~80MB. 7z 는 풀면서 메모리를 더 써(0 으로 채운 것은 푼 크기의 약 3배), 풀었을 때 약 60MB(0 채움) ~ 120MB 이상(글자)을 넘는 7z 는 거절된다 (2026-12-18 요청자 결정 — 올리는 파일은 10MB 까지라, 그보다 크게 풀리는 것은 아주 잘 압축되는 내용뿐이다)
 CHECK_PARALLEL = 2  # 동시에 띄우는 검사 프로세스 수 — 많이 올려도 서버 메모리는 이만큼까지만 쓴다
 _CHECK_SLOTS = threading.BoundedSemaphore(CHECK_PARALLEL)
 _CHILD = [sys.executable, "-m", "app.doc_check"]
