@@ -250,3 +250,10 @@ def test_executables_embedded_in_documents_refused(name, file):
 def test_documents_with_harmless_embedded_objects_pass():
     assert _ok((DATA / "embedded-simple-2007.docx").read_bytes(), "a.docx") == "docx"  # 글자 파일을 넣은 문서
     assert _ok((DATA / "embedded-simple-2007.ppt").read_bytes(), "a.ppt") == "ppt"
+
+
+def test_encrypted_ooxml_is_accepted_but_default_password_is_opened():
+    """암호 건 docx · xlsx · pptx 는 받는다 (2026-12-18 요청자 결정). 누구나 아는 기본 암호로 잠근 것은 풀어서 검사한다 —
+    매크로 든 xlsm 을 기본 암호로 잠그고 이름만 .xlsx 로 바꾸면 통과했다. 시험 파일: oletools 0.60.2"""
+    assert _ok((DATA / "encrypted.docx").read_bytes(), "a.docx") == "docx"
+    assert _refused((DATA / "macro-default-password.xlsm").read_bytes(), "renamed.xlsx") == "UNSUPPORTED_FILE"

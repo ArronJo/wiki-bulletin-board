@@ -8,7 +8,7 @@
 | | .docx · .xlsx · .pptx | zipfile — `[Content_Types].xml` + 본문 부품(word/document.xml 등). 매크로(vbaProject.bin · macroEnabled)는 거부 |
 | | .odt · .ods · .odp | zipfile — `mimetype` 이 OpenDocument 종류. 매크로 폴더 `Basic/` · `Scripts/` 가 있으면 거부 |
 | | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). oletools(olevba)가 VBA · XLM 매크로를 찾으면 거부 — ppt 는 VBA 를 본문 스트림 안에 압축해 넣는다 (2026-12-17) |
-| | 오피스 공통 | 문서 안에 넣은 개체(OLE Package)를 oletools(oleobj)로 꺼내 실행 파일 판정 — 실행 파일 · 바로가기(.lnk)를 넣은 문서는 거부 (2026-12-18). 암호 건 doc · xls · ppt 는 안을 볼 수 없어도 받는다 (2026-12-18 요청자 결정) |
+| | 오피스 공통 | 문서 안에 넣은 개체(OLE Package)를 oletools(oleobj)로 꺼내 실행 파일 판정 — 실행 파일 · 바로가기(.lnk)를 넣은 문서는 거부 (2026-12-18). 암호 건 doc · xls · ppt · docx · xlsx · pptx 는 안을 볼 수 없어도 받는다 (2026-12-18 요청자 결정) |
 | | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
 | | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부. 안에 넣은 개체(BinData)는 한글 고유 방식으로 압축돼 있어 보지 않는다 (2026-12-18 요청자 결정 — 지금 상태 유지) |
 | 텍스트 | .txt · .log · .sql · .md · .csv · .tsv · .json · .xml · .yaml · .yml | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
@@ -50,7 +50,8 @@ from pathlib import Path
 import olefile
 import psutil
 import py7zr
-from oletools import oleobj, olevba
+import msoffcrypto
+from oletools import crypto, oleobj, olevba
 from py7zr.io import Py7zBytesIO, WriterFactory
 from PIL import Image
 
@@ -312,6 +313,35 @@ def _is_ole_office(data: bytes, kind: str) -> bool:
     return True
 
 
+def _is_encrypted_ooxml(data: bytes, want: str) -> bool:
+    """암호 건 docx · xlsx · pptx — 암호를 걸면 zip 이 OLE 상자(EncryptionInfo · EncryptedPackage)로 바뀐다.
+    누구나 아는 기본 암호(Excel 'VelvetSweatshop' 등, oletools crypto.DEFAULT_PASSWORDS)로 잠근 것은 풀어서 안을 일반 문서처럼
+    검사한다 — 매크로 든 xlsm 을 기본 암호로 잠그고 이름만 .xlsx 로 바꾸면 통과했다 (2026-12-18 확인).
+    진짜 암호로 잠근 것은 안을 볼 수 없어도 받는다 (2026-12-18 요청자 결정 — 암호 건 doc · xls · ppt 와 같게)"""
+    if len(data) < 512 or not olefile.isOleFile(data=data):
+        return False
+    try:
+        with olefile.OleFileIO(io.BytesIO(data)) as ole:
+            if not (ole.exists("EncryptionInfo") and ole.exists("EncryptedPackage")):
+                return False
+    except OSError:
+        return False
+    for pw in crypto.DEFAULT_PASSWORDS:
+        try:
+            office = msoffcrypto.OfficeFile(io.BytesIO(data))
+            office.load_key(password=pw)
+            out = io.BytesIO()
+            office.decrypt(out)
+        except Exception:  # noqa: BLE001 — 이 암호가 아니다 (또는 읽을 수 없는 상자)
+            continue
+        plain = out.getvalue()
+        if _zip_kind(plain) != want:  # 매크로 문서 · 다른 형식이면 받지 않는다
+            return False
+        _check_embedded(plain)
+        return True
+    return not _has_macro(data)
+
+
 def _check_embedded(data: bytes) -> None:
     """문서 안에 넣은 개체(OLE 'Package' — Ole10Native 스트림)를 꺼내 실행 파일 판정(attachments.check)을 한다.
     받은 사람이 문서 안의 개체를 두 번 누르면 그 파일이 실행된다 — 실행 파일 · 바로가기(.lnk)를 넣은 문서가 통과했다
@@ -538,7 +568,7 @@ def detect_inline(data: bytes, filename: str, groups: set[str] | None = None) ->
     if want == "pdf":
         ok = data.startswith(b"%PDF-")
     elif want in ("docx", "xlsx", "pptx", "hwpx", "odt", "ods", "odp"):
-        ok = _zip_kind(data) == want
+        ok = _zip_kind(data) == want or (want in ("docx", "xlsx", "pptx") and _is_encrypted_ooxml(data, want))
         if ok:
             _check_embedded(data)  # 문서 안에 넣은 개체의 실행 파일 (2026-12-18)
     elif want in _OLE_BODY:
