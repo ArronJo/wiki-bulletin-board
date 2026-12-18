@@ -372,13 +372,29 @@ def _strip_single_top(names: list[str]) -> list[str]:
     return names
 
 
+_ZIP_ENTRIES_MAX = 100_000
+
+
+def _zip_entries_declared(path: Path) -> int:
+    """zip 끝머리(EOCD · zip64)가 적은 항목 수. ZipFile 은 열 때 목록 전체를 메모리에 만들어, 상한을 보기 전에 512MB 짜리
+    목록(수백만 항목)으로 서버 메모리를 다 쓰게 할 수 있었다 (6차 F38). 표준 zipfile 의 끝머리 읽기(_EndRecData)를 쓴다 —
+    파이썬 2 부터 같은 이름 · 모양이다"""
+    with open(path, "rb") as f:
+        end = zipfile._EndRecData(f)
+    if not end:
+        return 0  # zip 이 아니다 — ZipFile 이 BadZipFile 로 거절한다
+    return max(end[zipfile._ECD_ENTRIES_TOTAL], end[zipfile._ECD_SIZE] // 46)  # 목록 한 줄은 46바이트 이상
+
+
 def zip_source(path: Path) -> Source:
+    if _zip_entries_declared(path) > _ZIP_ENTRIES_MAX:
+        raise ImportRejected("zip 안의 파일이 너무 많습니다.")
     try:
         z = zipfile.ZipFile(path)
     except zipfile.BadZipFile:
         raise ImportRejected("zip 파일을 열 수 없습니다.") from None
     real = [i.filename for i in z.infolist() if not i.is_dir() and not _OS_JUNK.search(i.filename.replace("\\", "/"))]
-    if len(real) > 100_000:
+    if len(real) > _ZIP_ENTRIES_MAX:
         raise ImportRejected("zip 안의 파일이 너무 많습니다.")
     names = _strip_single_top([n.replace("\\", "/") for n in real])
     by_name = dict(zip(names, real))

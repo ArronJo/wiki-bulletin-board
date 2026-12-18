@@ -33,7 +33,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from . import audit, doc_types, file_store, image_store, privacy, upload_quota
+from . import audit, doc_types, file_store, image_store, pages_api, privacy, upload_quota
 from .secret_store import FileSealError
 from .access import is_project_editor
 from .db import iso, tx
@@ -316,6 +316,7 @@ def list_items(project_id: int, timeline_id: int, user: CurrentUser = Depends(cu
         with tx(conn):
             audit.append(conn, at=at, action="timeline.view_private", actor_user_id=user.id, actor_login_id=user.login_id,
                          target_type="timeline", target_id=timeline_id, detail={"owner_user_id": p["personal_of"], "items": len(rows)})
+    pages_api.audit_after_reset(conn, user, p["personal_of"], "timeline", timeline_id, at)  # 6차 F31
     names = {r[0]: r[1] for r in conn.execute(
         "SELECT id, display_name FROM users WHERE id IN (SELECT author_id FROM timeline_items WHERE timeline_id = ?)", (timeline_id,))}
     files = _files_of(conn, timeline_id)
@@ -464,6 +465,7 @@ def download_file(project_id: int, timeline_id: int, item_id: int, file_id: int,
     p = _project(conn, user, project_id)
     _item(conn, project_id, timeline_id, item_id)
     f = _file(conn, project_id, item_id, file_id)
+    pages_api.audit_after_reset(conn, user, p["personal_of"], "timeline_file", file_id, at)  # 6차 F31
     path = image_store.timeline_path(request.app.state.settings.uploads_dir, project_id, f["stored_name"])
     try:
         data = file_store.read(path)  # 디스크에는 암호문 (file_store)

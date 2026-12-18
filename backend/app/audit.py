@@ -42,6 +42,8 @@ FAILURE_ACTIONS = frozenset({
     "backup.fail",
     "audit.anchor_mismatch",
     "user.password_reset_all_fail",  # 비밀번호 일괄 초기화 — 본인 재확인 비밀번호 틀림 (2026-12-09)      # 감사 로그 끝부분이 잘림 — 닻이 가리키는 행이 없거나 다르다 (보안 점검 L3)
+    "system.secret_view_fail",    # 비밀값 보기 — 본인 재확인 비밀번호 틀림 (6차 F17)
+    "trash.empty_fail",           # 휴지통 비우기 — 본인 재확인 비밀번호 틀림 (6차 F17)
     "ip.block",                   # IP 차단으로 접속을 막음 — 차단 목록 · 해외 · 위치 미확인 (FR-165)
     "file.delete_fail",           # 파일 삭제 — 비밀번호 틀림 (FR-167)
     "file.integrity_fail",        # 파일 내용이 올릴 때의 해시와 다름 — 다운로드를 막음 (FR-167)
@@ -52,7 +54,8 @@ FAILURE_ACTIONS = frozenset({
     "db.import_rejected",         # 없앤 기능(DB 전체 가져오기, D-32 → D-41)의 옛 기록
 })
 # 지금 코드는 남기지 않지만 옛 기록에 있는 행위 (화면 이름 · 결과 판정을 위해 둔다)
-RETIRED_ACTIONS = frozenset({"db.export", "db.import", "db.import_rejected"})
+RETIRED_ACTIONS = frozenset({"db.export", "db.import", "db.import_rejected",
+                             "breach_notice.block"})  # 안내 목록은 2026-12-18 부터 막지 않는다 (6차 F35) — 예전 기록은 실패로 보인다
 
 
 def outcome(action: str) -> str:

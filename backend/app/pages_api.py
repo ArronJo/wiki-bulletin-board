@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import unicodedata
+from urllib.parse import urlsplit
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
@@ -163,19 +165,28 @@ def _title_detail(title: str, personal_of: int | None) -> dict:
     return {"title": title} if personal_of is None else {"personal": True}
 
 
+def audit_after_reset(conn: sqlite3.Connection, user: CurrentUser, personal_of: int | None, target_type: str,
+                      target_id, at: datetime) -> None:
+    """자기 개인 스페이스의 내용을 읽었고, 관리자가 임시 비밀번호를 발급한 뒤(ADMIN_RESET_WATCH 안)라면 남긴다 (auth_api.reset_views 가
+    본인에게 알린다). 페이지 보기만 남기면 편집 연결 · 타임라인 · 파일로 읽을 때 알림이 빠졌다 (6차 F24 · F31)"""
+    if personal_of is None or personal_of != user.id:
+        return
+    row = conn.execute("SELECT admin_reset_at FROM users WHERE id = ?", (user.id,)).fetchone()
+    if row and row["admin_reset_at"] and parse_iso(row["admin_reset_at"]) + ADMIN_RESET_WATCH > at:
+        s = conn.execute("SELECT client_ip FROM sessions WHERE id_hash = ?", (user.session_hash,)).fetchone()
+        with tx(conn):
+            audit.append(conn, at=at, action="page.view_after_reset", actor_user_id=user.id, actor_login_id=user.login_id,
+                         target_type=target_type, target_id=target_id, detail={"reset_at": row["admin_reset_at"]},
+                         client_ip=s["client_ip"] if s else None)
+
+
 def _audit_private_view(conn: sqlite3.Connection, user: CurrentUser, p: sqlite3.Row, at: datetime,
                         version_no: int | None = None) -> None:
     """primary-owner 가 남의 개인 스페이스 페이지를 열면 남긴다 (FR-145).
     자기 개인 스페이스라도 관리자가 임시 비밀번호를 발급한 뒤(ADMIN_RESET_WATCH 안)라면 남긴다 — 그 임시 비밀번호를 받은
     관리자가 본인인 척 로그인해 열었을 수 있다. 본인이 로그인하면 이 기록을 알린다 (보안 점검 2차 F17, auth_api.reset_views)"""
     if p["personal_of"] is not None and p["personal_of"] == user.id:
-        row = conn.execute("SELECT admin_reset_at FROM users WHERE id = ?", (user.id,)).fetchone()
-        if row and row["admin_reset_at"] and parse_iso(row["admin_reset_at"]) + ADMIN_RESET_WATCH > at:
-            s = conn.execute("SELECT client_ip FROM sessions WHERE id_hash = ?", (user.session_hash,)).fetchone()
-            with tx(conn):
-                audit.append(conn, at=at, action="page.view_after_reset", actor_user_id=user.id, actor_login_id=user.login_id,
-                             target_type="page", target_id=p["id"], detail={"reset_at": row["admin_reset_at"]},
-                             client_ip=s["client_ip"] if s else None)
+        audit_after_reset(conn, user, p["personal_of"], "page", p["id"], at)
         return
     if not privacy.is_others_personal(user, p["personal_of"]):
         return
@@ -323,16 +334,40 @@ def ensure_external_images_allowed(conn: sqlite3.Connection, cleaned: dict, curr
         raise ApiError(409, "EXTERNAL_IMAGE_OFF", "외부 이미지가 꺼져 있어 새로 넣을 수 없습니다. 관리자에게 문의하세요.")
 
 
+_EXTERNAL_DNS_BUDGET = 5.0  # 저장 한 번에 외부 이미지 이름을 조회하는 시간 합 (초)
+
+
+def ensure_external_images_public(cleaned: dict) -> None:
+    """외부 이미지 주소의 이름을 조회해 사내(공인 아닌) 주소로 풀리면 받지 않는다. 이름의 글자만 보면 gitlab.회사.com 같은 사내
+    주소를 넣어, 보는 사람의 브라우저가 사내 서버에 요청하게 할 수 있었다 (6차 F39). 조회하지 못하면(망분리 · 시간 초과) 받는다 —
+    판정할 수 없는 것으로 저장을 막지 않는다. 저장한 뒤 이름이 가리키는 주소가 바뀌는 것은 막지 못한다"""
+    from . import link_preview  # 함수 안 — 외부 이미지가 없으면 부르지 않는다
+    deadline = time.monotonic() + _EXTERNAL_DNS_BUDGET
+    for host in sorted({urlsplit(s).hostname or "" for s in external_image_srcs(cleaned)} - {""}):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        try:
+            link_preview._public_ip(host, 443, min(left, 2.0))
+        except link_preview.PreviewError as e:
+            if str(e) == "private_address":
+                raise ApiError(400, "EXTERNAL_IMAGE_INTERNAL", "사내 주소를 가리키는 외부 이미지는 넣을 수 없습니다.") from None
+
+
 @router.put("/{page_id}")
 def save_page(page_id: int, body: SaveBody, request: Request, user: CurrentUser = Depends(current_user),
               conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
     title = clean_title(body.title)
+    # 본문 검사는 권한을 본 뒤에 한다 — 편집 권한이 없는 사람의 큰 본문으로 서버 시간을 쓰지 않게 (보안 점검 F3).
+    # 검사 · 외부 이미지 이름 조회는 쓰기 트랜잭션 밖에서 한다 — 느린 DNS 가 DB 쓰기를 붙잡지 않게 (6차 F39)
+    if not can_edit(conn, user, load_page(conn, page_id, viewer=user)):
+        raise ApiError(403, "FORBIDDEN", "이 페이지를 편집할 권한이 없습니다.")
+    cleaned, raw, plain = clean_body(body.body)
+    ensure_external_images_public(cleaned)
     with tx(conn):
         p = load_page(conn, page_id, viewer=user)
         if not can_edit(conn, user, p):
             raise ApiError(403, "FORBIDDEN", "이 페이지를 편집할 권한이 없습니다.")
-        # 본문 검사는 권한을 본 뒤에 한다 — 편집 권한이 없는 사람의 큰 본문으로 서버 시간을 쓰지 않게 (보안 점검 F3)
-        cleaned, raw, plain = clean_body(body.body)
         if p["version_no"] != body.base_version_no:
             raise ApiError(409, "VERSION_CONFLICT", "다른 곳에서 먼저 저장되었습니다.",
                            {"current_version_no": p["version_no"]})

@@ -43,3 +43,22 @@ def test_off_blocks_new_but_keeps_existing(env):
     assert _save(client, pid, SRC).status_code == 409  # 뺀 뒤 다시 넣는 것도 새로 넣는 것이다
     client.put(URL, json={"value": "on"})
     assert _save(client, pid, SRC).status_code == 200
+
+
+def test_external_image_resolving_to_internal_address_is_refused(env, monkeypatch):
+    """외부 이미지 이름이 사내(공인 아닌) 주소로 풀리면 받지 않는다. 조회하지 못하면 받는다 (6차 F39)"""
+    from app import link_preview, pages_api
+    monkeypatch.setattr(pages_api, "_EXTERNAL_DNS_BUDGET", 5.0)
+    answers = {"gitlab.corp-example.com": "private_address", "down.example.com": "dns"}
+
+    def fake(host, port, timeout=None):
+        if host in answers:
+            raise link_preview.PreviewError(answers[host])
+        return "93.184.216.34"
+    monkeypatch.setattr(link_preview, "_public_ip", fake)
+    client, _, _ = setup_with_member(env)
+    client.put(URL, json={"value": "on"})
+    pid = new_page(client, "외부")
+    r = _save(client, pid, "https://gitlab.corp-example.com/x.png")
+    assert r.status_code == 400 and r.json()["code"] == "EXTERNAL_IMAGE_INTERNAL"
+    assert _save(client, pid, SRC, "https://down.example.com/a.png").status_code == 200

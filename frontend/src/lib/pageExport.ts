@@ -59,6 +59,27 @@ export function mdInline(s: string): string {
   return s.replace(/[\\`*_[\]<>]/g, (ch) => (ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "\\" + ch));
 }
 
+/** Markdown 주소 칸 — 괄호 · 꺾쇠 · 따옴표 · 공백을 %로 바꾼다. 그대로 두면 `)` 로 링크를 닫고 뒤에 HTML 을 이어 붙여,
+ *  내보낸 .md 를 HTML 을 그리는 보기 도구로 열면 그 HTML 이 살아났다 (6차 F28) */
+function mdUrl(u: unknown): unknown {
+  return typeof u === "string" ? u.replace(/[ ()<>"'\\]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")) : u;
+}
+
+/** Markdown 으로 바꾸기 전에 링크 주소 · 이미지 주소 · 설명 · 제목을 Markdown 에 안전한 글자로 바꾼 사본 (6차 F28).
+ *  편집기의 Markdown 변환은 글자 칸만 피하고 이 칸들은 그대로 쓴다 */
+export function mdSafeBody(node: JSONContent): JSONContent {
+  const out: JSONContent = { ...node };
+  if (node.marks) out.marks = node.marks.map((m) => (m.type === "link" && m.attrs ? { ...m, attrs: { ...m.attrs, href: mdUrl(m.attrs.href) } } : m));
+  if (node.attrs && (node.type === "image" || node.type === "captionedImage")) {
+    const a = node.attrs;
+    out.attrs = { ...a, src: mdUrl(a.src),
+      ...(typeof a.alt === "string" ? { alt: mdInline(a.alt).replace(/"/g, "&quot;") } : {}),
+      ...(typeof a.title === "string" ? { title: mdInline(a.title).replace(/"/g, "&quot;") } : {}) };
+  }
+  if (node.content) out.content = node.content.map(mdSafeBody);
+  return out;
+}
+
 /** 본문 HTML 의 표마다 가로 스크롤 상자를 씌운다.
  *  글자로 바꿔치기하지 않는다 — 속성 값(이미지 설명 등)에 '<table' 이 들어 있으면 그 자리에 따옴표가 끼어들어
  *  속성이 닫히고, 뒤따르는 글자가 태그로 살아난다 (내보낸 파일에는 CSP 가 없다). <template> 은 불러오거나 실행하지 않는다 */
@@ -219,7 +240,7 @@ ${inner}
 function toMarkdown(page: PageDetail, body: JSONContent, images: Map<string, Img>): { blob: Blob; ext: string } {
   // 편집기에는 원래 주소를 그대로 준다 — 상대 주소를 주면 편집기가 만든 <img> 가 엉뚱한 주소를 불러온다(404).
   // 이미지 주소는 만들어진 Markdown 글자에서 바꾼다
-  const ed = headless(body, true);
+  const ed = headless(mdSafeBody(body), true);
   let md = `# ${mdInline(page.title)}\n\n${ed.getMarkdown()}\n`;
   ed.destroy();
   for (const [src, im] of images) md = md.split(`](${src}`).join(`](images/${im.name}`);

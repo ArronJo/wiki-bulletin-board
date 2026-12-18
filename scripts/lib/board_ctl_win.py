@@ -190,8 +190,31 @@ def port_busy(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def busy_ports() -> list[int]:
-    return [p for p in (WEB_PORT, NEXT_PORT, API_PORT, COLLAB_PORT) if port_busy(p)]
+def has_ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+def guard_ipv6_loopback() -> bool:
+    """HTTPS 방식이 [::1] 도 함께 잡아야 하는가 — board-ctl.sh guard_ipv6_loopback 과 같다 (6차 F36)"""
+    return TLS and WEB_HOST in ("127.0.0.1", "0.0.0.0") and has_ipv6_loopback()
+
+
+def port_busy6(port: int) -> bool:
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        return s.connect_ex(("::1", port)) == 0
+
+
+def busy_ports() -> list:
+    out: list = [p for p in (WEB_PORT, NEXT_PORT, API_PORT, COLLAB_PORT) if port_busy(p)]
+    if guard_ipv6_loopback() and port_busy6(WEB_PORT):
+        out.append(f"[::1]:{WEB_PORT}")
+    return out
 
 
 def listen_pids() -> dict[int, list[int]]:
@@ -638,6 +661,8 @@ def prepare_nginx(nginx: str) -> None:
         scheme = "https"
         listen = "\n".join([
             f"listen {WEB_HOST}:{WEB_PORT} ssl;",
+            *([f"listen [::1]:{WEB_PORT} ssl;  # 인증서에 localhost 가 있다 — 다른 계정이 ::1 을 먼저 잡지 못하게 (6차 F36)"]
+              if guard_ipv6_loopback() else []),
             f"include {ngx_path(TLS_CERTS)};  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)",
             f"include {ngx_path(ROOT / 'scripts' / 'lib' / 'nginx-tls.conf')};  # 프로토콜 · 암호 묶음 (CNSA 2.0)",
             f"include {ngx_path(ROOT / 'scripts' / 'lib' / f'nginx-tls-level{TLS_LEVEL}.conf')};  # 키 교환 — 보안 수준 WIKI_TLS",

@@ -47,7 +47,15 @@ def test_paging_does_not_log_view_again(w):
     n = c.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'audit.view'").fetchone()[0]
     client.get("/api/admin/audit", params={"before_id": first["items"][-1]["id"]})
     assert c.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'audit.view'").fetchone()[0] == n
+    # 이어 보기라도 조건을 바꾸면 남긴다 — before_id 를 늘 붙여 보내 기록 없이 거르는 것을 막는다 (6차 F16)
+    client.get("/api/admin/audit", params={"before_id": 2**63 - 1, "actor": "chief"})
+    assert c.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'audit.view'").fetchone()[0] == n + 1
     c.close()
+
+
+def test_failed_reconfirm_for_secret_and_trash_are_failures():
+    from app import audit
+    assert audit.outcome("system.secret_view_fail") == "failure" and audit.outcome("trash.empty_fail") == "failure"  # 6차 F17
 
 
 def test_verify_detects_tampering(w):
@@ -125,9 +133,12 @@ def test_failure_actions_exist_in_code():
     import re
     from app import audit
     src = "".join(p.read_text() for p in pathlib.Path("app").glob("*.py"))
-    used = set(re.findall(r'"((?:auth|audit|user|setup|backup|db|project|ip|file|breach_notice)\.[a-z_]+)"', src))
+    used = set(re.findall(r'"((?:auth|audit|user|setup|backup|db|project|ip|file|breach_notice|system|trash)\.[a-z_]+)"', src))
     missing = audit.FAILURE_ACTIONS - used - audit.RETIRED_ACTIONS
     assert not missing, missing
+    # 본인 재확인(confirm_password)이 남기는 실패 이름은 모두 실패로 보인다 (6차 F17)
+    fails = set(re.findall(r'confirm_password\([^)]*"([a-z_]+\.[a-z_]+)"\)', src))
+    assert fails and fails <= audit.FAILURE_ACTIONS, fails - audit.FAILURE_ACTIONS
 
 
 def test_platform_version_hint_tells_windows_11(w):

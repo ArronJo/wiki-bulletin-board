@@ -50,12 +50,25 @@ def test_failed_login_envelopes_do_not_fill_the_used_table(env):
     assert _login(client, junk).json()["code"] == "PASSWORD_ENVELOPE_INVALID"
     wrong = seal(client, "login", {"login_id": "kim", "password": "Wrong123!"})
     assert _login(client, wrong).json()["code"] == "LOGIN_FAILED"
-    assert _login(client, wrong).json()["code"] == "LOGIN_FAILED"  # 다시 보내도 같은 '틀림' 일 뿐
+    # 거절한 봉투도 다시 쓰지 못한다 (6차 F19) — 거절 표는 로그인 표와 따로라 차도 로그인을 막지 않는다
+    assert _login(client, wrong).json()["code"] == "PASSWORD_KEY_EXPIRED"
     nobody = seal(client, "login", {"login_id": "nobody", "password": GOOD_PW})
     assert _login(client, nobody).json()["code"] == "LOGIN_FAILED"
-    assert len(used) == before
+    t = client.app.state.password_transport
+    assert t._count["login"] == 0 and t._count["login_refused"] == 2
     assert _login(client, seal(client, "login", {"login_id": "kim", "password": GOOD_PW})).status_code == 200
-    assert len(used) == before + 1
+    assert t._count["login"] == 1 and len(used) == before + 3
+
+
+def test_refused_table_full_does_not_block_logins(env, monkeypatch):
+    """거절 표가 차면 기억하지 않고 넘어간다 — 로그인은 막히지 않는다 (6차 F19 · 보안 점검 F1)"""
+    from app import password_transport
+    monkeypatch.setattr(password_transport, "PASSWORD_CHALLENGE_USED_MAX", 1)
+    client, _, _ = setup_with_member(env)
+    client.post("/api/auth/logout")
+    for _ in range(3):
+        assert _login(client, seal(client, "login", {"login_id": "kim", "password": "Wrong123!"})).json()["code"] == "LOGIN_FAILED"
+    assert _login(client, seal(client, "login", {"login_id": "kim", "password": GOOD_PW})).status_code == 200
 
 
 def test_purpose_is_bound(env):

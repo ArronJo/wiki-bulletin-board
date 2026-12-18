@@ -17,7 +17,7 @@ from .config import Settings, load_settings
 from .db import connect, migrate, tx
 from .deps import Clock, utc_now
 from .errors import install_error_handlers
-from .origin_guard import LoopbackHostGuard, OriginGuard
+from .origin_guard import ImageFetchGuard, LoopbackHostGuard, OriginGuard
 from .startup_checks import run_startup_checks
 from .password_transport import PasswordTransport
 from .unknown_logins import UnknownLoginFailures
@@ -136,8 +136,7 @@ def create_app(
     app.state.login_throttle = signup_api.SignupThrottle(LOGIN_IP_REQUESTS, LOGIN_IP_WINDOW)
     app.state.login_id_throttle = signup_api.SignupThrottle(LOGIN_ID_IP_REQUESTS, LOGIN_IP_WINDOW)
     app.state.envelope_user_throttle = signup_api.SignupThrottle(ENVELOPE_USER_REQUESTS, ENVELOPE_USER_WINDOW)  # 사용자별 (F1)
-    app.state.breach_notice_guard = breach_notice_api.PublicReadGuard()  # 인증 없이 받는 유출 안내 조회의 요청 수 제한
-    app.state.breach_lookup_guard = breach_notice_api.PublicReadGuard()  # 개인별 유출 항목 조회 — 같은 규칙, 따로 센다
+    app.state.breach_lookup_guard = breach_notice_api.PublicReadGuard()  # 개인별 유출 항목 조회의 요청 수 제한
     app.state.ip_gate = ip_block.IpGate(settings.db_path)
     app.state.password_transport = PasswordTransport()  # 기동마다 새 키 쌍 (FR-134)
     install_error_handlers(app)
@@ -147,6 +146,7 @@ def create_app(
     # IP 차단 (FR-165) — 다른 검사보다 먼저 막는다. 감사 로그의 브라우저 정보는 남기지 않는다
     app.add_middleware(ip_block.IpBlockMiddleware, gate=app.state.ip_gate, clock=clock)
     app.add_middleware(audit.RequestUserAgent)
+    app.add_middleware(ImageFetchGuard)  # <img> 로 부른 이미지 아닌 API (6차 F21)
     app.add_middleware(LoopbackHostGuard)  # DNS 리바인딩 (5차 F12)
     app.add_middleware(ApiSecurityHeaders)  # 맨 바깥 — 위 검사들이 거절한 응답에도 붙는다 (D-65)
     app.include_router(auth_api.router)

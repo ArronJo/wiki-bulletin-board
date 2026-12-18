@@ -21,7 +21,7 @@ from .errors import ApiError
 from .password_transport import Envelope
 from .passwords import check_password_rule, hasher, version_of
 from .pwned_check import BreachCheckError
-from .policy import ADMIN_RESET_WATCH, LOGIN_FAIL_LOG_SECONDS, LOGIN_PARALLEL_MAX
+from .policy import ADMIN_RESET_WATCH, LOGIN_FAIL_LOG_SECONDS, LOGIN_FAIL_MIN_SECONDS, LOGIN_PARALLEL_MAX
 from .policy import (
     LOGIN_MAX_FAILURES,
     LOGIN_THROTTLE_FIRST,
@@ -416,9 +416,31 @@ def login(
     # 틀린 봉투를 다시 보내면 같은 '틀림' 이 한 번 더 기록될 뿐이다 (비밀번호를 바꿔 넣을 수는 없다)
     transport = request.app.state.password_transport
     data = transport.open(body.password_envelope, "login", consume=False)
-    _login_throttle(request, at, data["login_id"])
-    with _admit():
-        return _login(data, request, response, conn, at, lambda: transport.consume(body.password_envelope, "login"))
+    started = time.monotonic()
+    try:
+        _login_throttle(request, at, data["login_id"])
+        with _admit():
+            return _login(data, request, response, conn, at, lambda: transport.consume(body.password_envelope, "login"))
+    except ApiError as e:
+        transport.refuse(body.password_envelope)  # 거절한 봉투도 다시 쓰지 못하게 (6차 F19)
+        if e.code == "LOGIN_FAILED":
+            _fail_floor(started)
+        raise
+
+
+# 실패 응답 시간을 맞추느라 동시에 기다리는 요청 수. 넘으면 기다리지 않는다 — 기다림이 요청 처리 스레드를 다 붙잡지 않게
+_fail_floor_slots = threading.BoundedSemaphore(16)
+
+
+def _fail_floor(started: float) -> None:
+    """로그인 실패는 LOGIN_FAIL_MIN_SECONDS 보다 일찍 답하지 않는다 — 있는 아이디만 DB 쓰기를 더 해 응답 시간으로 아이디가
+    있는지 알 수 있었다 (6차 F37). 기다리는 동안 로그인 자리(_admit)는 이미 내놓았다"""
+    left = started + LOGIN_FAIL_MIN_SECONDS - time.monotonic()
+    if left > 0 and _fail_floor_slots.acquire(blocking=False):
+        try:
+            time.sleep(left)
+        finally:
+            _fail_floor_slots.release()
 
 
 def _login(data: dict[str, str], request: Request, response: Response, conn: sqlite3.Connection, at: datetime,

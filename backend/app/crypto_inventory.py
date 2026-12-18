@@ -103,7 +103,7 @@ INVENTORY: list[dict] = [
             ("backend/app/images_api.py", "hashlib.sha256(data)"),
             ("backend/app/unknown_logins.py", "hashlib.sha256(login_id"),
             ("backend/app/signup_api.py", 'hashlib.sha256((ip or "unknown")'),  # 회원가입 요청 횟수 제한의 키 (IP 원문을 메모리에 두지 않게)
-            ("backend/app/breach_notice_api.py", 'hashlib.sha256((ip or "unknown")'),  # 유출 안내 · 개인별 조회 요청 수 제한의 키 (같은 까닭)
+            ("backend/app/breach_notice_api.py", 'hashlib.sha256(_count_unit(ip)'),  # 개인별 유출 항목 조회 요청 수 제한의 키 (같은 까닭, IPv6 는 /64)
             ("backend/app/audit.py", "hashlib.sha256((prev_hash + body)"),
             ("backend/app/project_io.py", "h, n = hashlib.sha256(), 0"),
             ("backend/app/files_api.py", "hashlib.sha256(file_store.read(path))"),  # 다운로드 전 파일 해시 확인 (FR-167) — 풀어 낸 내용으로

@@ -149,6 +149,25 @@ def test_executables_inside_refused(name, data):
     assert _refused(data, name) == "EXECUTABLE_NOT_ALLOWED"
 
 
+@pytest.mark.parametrize("name,data", [
+    ("a.zip", _zip({"inner.zip": _zip({"setup.exe": b"MZ\x90\x00"})})),   # zip 안의 zip
+    ("b.zip", _zip({"inner.dat": _zip({"a.txt": b"x"})})),                  # 이름을 바꾼 zip
+    ("a.tar", _tar({"x.7z": b"7z\xbc\xaf\x27\x1c"})),                      # tar 안의 7z
+    ("a.7z", _7z({"in.tgz": gzip.compress(b"x")})),
+    ("a.rar", _rar({"in.rar": b"Rar!\x1a\x07\x01\x00"})),
+    ("data.gz", gzip.compress(_tar({"setup.exe": b"MZ\x90\x00"}))),  # 이름은 .gz, 안은 tar → tar 로 본다
+    ("c.eml", _eml(("tools.zip", _zip({"inner.zip": _zip({"a.txt": b"x"})})))),  # 메일 첨부 zip 안의 zip
+])
+def test_nested_archives_refused(name, data):
+    """압축 안의 압축은 안쪽을 검사할 수 없어 받지 않는다 (6차 F15). 이름만 .gz 인 tar 는 tar 로 본다"""
+    assert _refused(data, name) in ("NESTED_ARCHIVE", "EXECUTABLE_NOT_ALLOWED")
+
+
+def test_office_documents_inside_zip_are_not_nested_archives():
+    assert _ok(_zip({"보고서.docx": _zip({"[Content_Types].xml": b"<x/>"}), "a.txt": b"x"}), "a.zip") == "zip"
+    assert _ok(_eml(("tools.zip", _zip({"a.txt": b"x"}))), "d.eml") == "eml"  # 안쪽이 깨끗한 첨부 zip 은 받는다
+
+
 class _FakeOle:
     """olefile 은 쓰기를 못 해 진짜 OLE 파일을 만들 수 없다 — 판정에 쓰는 메서드만 흉내 낸다"""
 
@@ -219,6 +238,9 @@ def test_detect_runs_in_a_separate_process_with_limits(monkeypatch):
     with pytest.raises(ApiError) as e:
         doc_types.detect(b"hello", "a.html")
     assert e.value.code == "UNSUPPORTED_FILE"
+    with pytest.raises(ApiError) as e:
+        doc_types.detect(_zip({"in.zip": _zip({"a.txt": b"x"})}), "a.zip")
+    assert e.value.code == "NESTED_ARCHIVE"  # 검사 프로세스의 거절 까닭이 그대로 온다
     sys_exe = doc_types.sys.executable
     monkeypatch.setattr(doc_types, "CHECK_SECONDS", 0.5)
     monkeypatch.setattr(doc_types, "_CHILD", [sys_exe, "-c", "import time; time.sleep(30)"])

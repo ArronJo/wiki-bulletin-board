@@ -30,7 +30,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from . import audit, file_store, image_store, locks, privacy
+from . import audit, file_store, image_store, locks, pages_api, privacy
 from .secret_store import FileSealError
 from .access import can_edit
 from .auth_api import confirm_password, open_for_user
@@ -189,6 +189,7 @@ def start_download(file_id: int, body: ReasonBody, request: Request, user: Curre
                    conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
     reason = _reason(body.reason)
     r = _load_file(conn, user, file_id)
+    pages_api.audit_after_reset(conn, user, r["personal_of"], "file", file_id, at)  # 6차 F31
     if r["deleted_at"] and not user.is_admin:
         raise ApiError(410, "FILE_DELETED", "삭제된 파일입니다.")
     path = image_store.locate(request.app.state.settings.uploads_dir, r["project_id"], r["page_id"], r["stored_name"])

@@ -125,7 +125,7 @@ class PasswordTransport:
         # 쓴 challenge → (만료(monotonic), 용도). 쓴 순서대로. 재사용은 용도와 상관없이 이 표 하나로 본다(전과 같다)
         self._used: OrderedDict[bytes, tuple[float, str]] = OrderedDict()
         # 상한은 용도마다 센다 — 회원가입 · 비밀번호 변경 요청을 쏟아부어도 로그인은 503 이 되지 않는다 (보안 점검 F1)
-        self._count: dict[str, int] = {p: 0 for p in FIELDS}
+        self._count: dict[str, int] = {p: 0 for p in FIELDS} | {"login_refused": 0}
         self._lock = threading.Lock()
 
     def _mac(self, body: bytes) -> bytes:
@@ -204,6 +204,15 @@ class PasswordTransport:
             raise _invalid()
         return data
 
+
+    def refuse(self, env: Envelope) -> None:
+        """거절한 로그인 봉투(틀림 · 상한 · 대기 · 혼잡)도 다시 쓰지 못하게 기억한다. 기억하지 않으면 맞는 비밀번호가 든 봉투가
+        거절된 뒤 60초 안에 그대로 다시 보내 로그인할 수 있었다 (6차 F19). 표가 따로라 차도 로그인을 503 으로 만들지 않는다 —
+        차면(쏟아붓는 중) 기억하지 않고 넘어간다 (보안 점검 F1 의 '표 채우기' 를 되살리지 않게)"""
+        try:
+            self._take(_b64d(env.challenge, exact=_NONCE_BYTES + _EXP_BYTES + _MAC_BYTES), "login_refused")
+        except ApiError:
+            pass  # 이미 썼거나 표가 찼다
 
     def consume(self, env: Envelope, purpose: Purpose) -> None:
         """open(consume=False) 로 연 봉투의 challenge 를 쓴 것으로 기록한다. 이미 썼으면(동시 재전송) PASSWORD_KEY_EXPIRED"""

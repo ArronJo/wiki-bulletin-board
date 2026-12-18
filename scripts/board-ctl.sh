@@ -158,12 +158,17 @@ finally:
 
 local_pwa_mode() { [ "${WIKI_LOCAL_PWA:-0}" = "1" ] && [ "$WEB_HOST" = "127.0.0.1" ] && [ "$TLS" = "0" ]; }
 
+# HTTPS 방식이 [::1] 도 함께 잡아야 하는가. 인증서에 localhost 가 들어 있어 https://localhost 도 이 서버 주소인데, 브라우저는
+# localhost 를 ::1 로 먼저 연다 — IPv4 만 들으면 같은 PC 의 다른 계정이 [::1]:포트 를 먼저 잡아 가로챌 수 있었다 (6차 F36).
+# 이 PC 의 모든 주소(0.0.0.0)로 들을 때도 [::1] 은 따로 잡아야 한다 (0.0.0.0 은 IPv6 를 받지 않는다)
+guard_ipv6_loopback() { [ "$TLS" != "0" ] && { [ "$WEB_HOST" = "127.0.0.1" ] || [ "$WEB_HOST" = "0.0.0.0" ]; } && has_ipv6_loopback; }
+
 busy_ports() {
   local p out=""
   for p in "$WEB_PORT" "$NEXT_PORT" "$API_PORT" "$COLLAB_PORT"; do
     if port_busy "$p"; then out="$out $p"; fi
   done
-  if local_pwa_mode && port_busy6 "$WEB_PORT"; then out="$out [::1]:$WEB_PORT"; fi
+  if { local_pwa_mode || guard_ipv6_loopback; } && port_busy6 "$WEB_PORT"; then out="$out [::1]:$WEB_PORT"; fi
   echo "$out"
 }
 
@@ -632,6 +637,7 @@ prepare_nginx() {
     ensure_cert
     scheme="https"
     printf '%s\n' "listen $WEB_HOST:$WEB_PORT ssl;" \
+      "$(if guard_ipv6_loopback; then echo "listen [::1]:$WEB_PORT ssl;  # 인증서에 localhost 가 있다 — 다른 계정이 ::1 을 먼저 잡지 못하게 (6차 F36)"; fi)" \
       "include $TLS_CERTS;  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)" \
       "include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 (CNSA 2.0)" \
       "include $ROOT/scripts/lib/nginx-tls-level$TLS.conf;  # 키 교환 — 보안 수준 WIKI_TLS" \

@@ -283,13 +283,25 @@ def _run_import(settings, job: str, upload: Path | None, plan: list[dict], at: d
         project_io.discard(settings, conn, job, written)
         with tx(conn):
             audit.append(conn, at=at, action="project.import_rejected", actor_user_id=actor.id, actor_login_id=actor.login_id,
-                         target_type="project", detail={"job": job, "plan": plan[:20], "reason": str(reason)[:300]}, client_ip=actor.ip)
+                         target_type="project", detail={"job": job, "plan": _plan_brief(plan), "reason": str(reason)[:300]}, client_ip=actor.ip)
         _finish(conn, job, "failed", datetime.now(timezone.utc), message=reason)
     finally:
         if upload is not None:
             shutil.rmtree(upload, ignore_errors=True)
         progress.close()
         conn.close()
+
+
+def _plan_brief(plan) -> list[dict]:
+    """감사 로그에 남길 가져오기 계획 — 정해진 칸만 짧게. 화면이 보낸 값을 통째로 남기면 실패할 때마다 최대 1MB 가
+    지울 수 없는 감사 로그에 쌓였다 (6차 F23)"""
+    out = []
+    for x in plan[:20] if isinstance(plan, list) else []:
+        if isinstance(x, dict):
+            pid = x.get("project_id")
+            out.append({"folder": str(x.get("folder"))[:100], "mode": str(x.get("mode"))[:20],
+                        "project_id": pid if isinstance(pid, int) else None})
+    return out
 
 
 @router.post("/api/projects/import")
@@ -434,6 +446,10 @@ def download(job_id: str, request: Request, user: CurrentUser = Depends(admin_us
     # 머리글 글자로 '처음이 아님' 을 가리면 기록 없이 전체를 가져갈 수 있었다 (2026-12-07 보안 점검 F22)
     m = re.fullmatch(r"bytes=([0-9]+)-([0-9]*)", request.headers.get("range", ""))
     resumed = m is not None and int(m.group(1)) > 0 and "if-range" not in request.headers
+    # 이어 받기는 이 사람이 이 파일을 받은 기록이 이미 있을 때만 — 'bytes=1-' 하나로 처음부터 기록 없이 거의 전부를 받을 수 있었다 (6차 F22)
+    if resumed and conn.execute("SELECT 1 FROM audit_logs WHERE action = 'project.export_download' AND target_id = ? AND actor_user_id = ? LIMIT 1",
+                                (job_id, user.id)).fetchone() is None:
+        resumed = False
     if not resumed:
         with tx(conn):
             audit.append(conn, at=at, action="project.export_download", actor_user_id=user.id, actor_login_id=user.login_id,

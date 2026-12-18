@@ -442,12 +442,17 @@ def _record_geocode(conn, request, user, at, reason, address) -> None:
 
 # ---------------------------------------------------------------- 링크 미리보기
 
-def _out(row: sqlite3.Row) -> dict:
+def _out(row: sqlite3.Row, page_id: int) -> dict:
     return {
         "url": row["url"], "ok": bool(row["ok"]), "title": row["title"], "description": row["description"],
         "site_name": row["site_name"], "host": urlsplit(row["url"]).hostname,
-        "image": f"/api/link-previews/{row['id']}/image?k={_image_key(row['url'])}" if row["image"] is not None else None,
+        "image": f"/api/link-previews/{row['id']}/image?page_id={page_id}&k={_image_key(row['url'])}" if row["image"] is not None else None,
     }
+
+
+def _linked(conn: sqlite3.Connection, url: str, page_id: int) -> bool:
+    """이 페이지를 위해 가져온(편집 화면에서 받은) 미리보기인가 (6차 F25 · F26)"""
+    return conn.execute("SELECT 1 FROM link_preview_pages WHERE url = ? AND page_id = ?", (url, page_id)).fetchone() is not None
 
 
 def _image_key(url: str) -> str:
@@ -516,10 +521,13 @@ def get_preview(url: str, request: Request, page_id: int | None = None, mode: st
     page = load_page(conn, page_id, viewer=user)  # 볼 수 없으면 404
     editing = mode == "edit" and can_edit(conn, user, page)
     row = conn.execute("SELECT * FROM link_previews WHERE url = ?", (target,)).fetchone()
+    # 저장된 것은 이 페이지를 위해 가져온 것만 준다 — 캐시는 주소마다 하나라, 자기 페이지에 주소를 적으면 남이 그 주소를
+    # 미리 봤는지 알 수 있었다 (6차 F25). 편집 화면에서 묶이지 않은 주소는 새로 가져온다 (밖의 공개된 내용일 뿐이다)
+    linked = row is not None and _linked(conn, target, page_id)
     if not editing:  # 보기 화면 — 그 페이지에 있는 주소의 저장된 것(오래됐어도)만
-        return _out(row) if row is not None and _in_page(conn, page_id, version_no, url, target) else bare
-    if row is not None and _fresh(row, at):
-        return _out(row)
+        return _out(row, page_id) if linked and _in_page(conn, page_id, version_no, url, target) else bare
+    if linked and _fresh(row, at):
+        return _out(row, page_id)
 
     # 한 사람이 서버를 외부 접속 통로로 쓰지 못하게 — 새로 가져오는 수만 센다 (캐시는 세지 않는다)
     since = iso(at - LINK_PREVIEW_USER_WINDOW)
@@ -551,22 +559,28 @@ def get_preview(url: str, request: Request, page_id: int | None = None, mode: st
             (target, 1 if p else 0, p and p.title, p and p.description, p and p.site_name,
              p and p.image, p and p.image_type, iso(at), user.id),
         )
+        conn.execute("INSERT OR IGNORE INTO link_preview_pages (url, page_id) VALUES (?, ?)", (target, page_id))
         # 서버가 외부로 나간 기록 (통제 대상). 주소의 ?뒤(검색어 · 토큰이 들어갈 수 있다)는 남기지 않는다
         audit.append(conn, at=at, action="link_preview.fetch", actor_user_id=user.id, actor_login_id=user.login_id,
                      target_type="url", detail={"host": parts.hostname, "path": parts.path[:200], "ok": p is not None, "page_id": page_id,
                                                 **({"reason": reason} if reason else {})},
                      client_ip=client_ip(request))
     row = conn.execute("SELECT * FROM link_previews WHERE url = ?", (target,)).fetchone()
-    return _out(row)
+    return _out(row, page_id)
 
 
 @router.get("/link-previews/{preview_id}/image")
-def preview_image(preview_id: int, k: str = "", user: CurrentUser = Depends(current_user),
+def preview_image(preview_id: int, page_id: int = 0, k: str = "", user: CurrentUser = Depends(current_user),
                   conn: sqlite3.Connection = Depends(get_conn)):
+    """축소본 — 볼 수 있는 페이지를 위해 가져온 미리보기의 것만. 번호 · 열쇠만 보면 주소를 짐작해 남이 그 주소를 미리 봤는지
+    알 수 있었다 (6차 F26)"""
     if get_setting(conn, "link_preview") != "on":
         raise ApiError(409, "LINK_PREVIEW_OFF", "링크 미리보기가 꺼져 있습니다.")
+    from .pages_api import load_page  # 함수 안 — 순환 import
+    load_page(conn, page_id, viewer=user)  # 볼 수 없으면 404
     row = conn.execute("SELECT url, image, image_type FROM link_previews WHERE id = ?", (preview_id,)).fetchone()
-    if row is None or row["image"] is None or not hmac.compare_digest(k, _image_key(row["url"])):
+    if (row is None or row["image"] is None or not hmac.compare_digest(k, _image_key(row["url"]))
+            or not _linked(conn, row["url"], page_id)):
         raise ApiError(404, "NOT_FOUND", "이미지가 없습니다.")
     return Response(row["image"], media_type=row["image_type"],
                     headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})

@@ -180,3 +180,11 @@ def test_short_search_is_bounded(w, monkeypatch):
     assert r.status_code == 503 and r.json()["code"] == "SEARCH_TIMEOUT"
     monkeypatch.undo()
     assert ids(client, "계정") == [a]  # 상한이 풀리고 연결도 그대로 쓸 수 있다
+    # 한 사람은 짧은 검색 자리를 하나만 쓴다 — 이미 하고 있으면 그 사람만 503 (6차 F33)
+    me = client.get("/api/auth/me").json()["id"]
+    search_api._slow_users.add(me)
+    try:
+        assert client.get("/api/search", params={"q": "계정"}).json()["code"] == "SEARCH_BUSY"
+    finally:
+        search_api._slow_users.discard(me)
+    assert ids(client, "계정") == [a]

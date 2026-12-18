@@ -110,11 +110,34 @@ _TUNNELS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:
             ipaddress.ip_network("2002::/16"), ipaddress.ip_network("2001::/32"))            # 6to4 · Teredo
 
 
-def _public_ip(host: str, port: int) -> str:
+def _resolve(host: str, port: int, timeout: float | None) -> list:
+    """getaddrinfo 에 시간 상한을 건다. getaddrinfo 는 스스로 시간 상한이 없어, 답하지 않는 DNS 가 가져오기 자리를 가져오기
+    마감보다 오래 붙잡았다 (6차 F32). 넘으면 기다리기만 그만둔다 — 조회 스레드는 OS 의 DNS 시간 상한에 끝난다"""
+    if timeout is None:
+        return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["ok"] = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except (socket.gaierror, UnicodeError, OSError) as e:
+            box["err"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    if "ok" in box:
+        return box["ok"]
+    if "err" in box:
+        raise box["err"]
+    raise PreviewError("timeout")
+
+
+def _public_ip(host: str, port: int, timeout: float | None = None) -> str:
     """이름 → IP. 하나라도 공인 주소가 아니면 거절한다 (섞여 있으면 어느 쪽으로 붙을지 모른다)."""
     try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError):
+        infos = _resolve(host, port, timeout)
+    except (socket.gaierror, UnicodeError, OSError):
         raise PreviewError("dns") from None
     ips = []
     for info in infos:
@@ -202,7 +225,10 @@ def _get(url: str, accept: str, max_bytes: int, deadline: float) -> tuple[str, s
         scheme = parts.scheme.lower()
         host = parts.hostname or ""
         port = _PORTS[scheme]
-        ip = _public_ip(host, port)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise PreviewError("timeout")
+        ip = _public_ip(host, port, left)  # DNS 조회도 마감 안에 (6차 F32)
         left = deadline - time.monotonic()
         if left <= 0:
             raise PreviewError("timeout")

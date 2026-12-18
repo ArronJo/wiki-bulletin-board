@@ -221,6 +221,19 @@ def test_personal_views_after_admin_reset_are_recorded_and_shown(env):
     detail = conn.execute("SELECT detail_json FROM audit_logs WHERE action = 'page.view_after_reset'").fetchone()[0]
     conn.close()
     assert "비밀 메모" not in detail  # 제목은 남기지 않는다
+    # 다시 초기화해도 앞의 열람이 알림에서 빠지지 않는다 (6차 F18)
+    first_reset = r["reset_at"]
+    login(client, "chief")
+    temp = client.post(f"/api/admin/users/{kim['id']}/reset-password").json()["temp_password"]
+    client.cookies.clear()
+    assert client.post("/api/auth/login", json={"login_id": "kim", "password": temp}).status_code == 200
+    assert client.post("/api/auth/password", json={"current_password": temp, "new_password": "Newpass3@"}).status_code == 200
+    r = client.get("/api/auth/reset-views").json()
+    assert r["reset_at"] == first_reset and sum(v["count"] for v in r["views"]) == 1
+    # 타임라인으로 읽은 것도 남긴다 (6차 F31)
+    tl = client.post(f"/api/projects/{space}/timelines", json={"name": "일정"}).json()["id"]
+    assert client.get(f"/api/projects/{space}/timelines/{tl}").status_code == 200
+    assert sum(v["count"] for v in client.get("/api/auth/reset-views").json()["views"]) == 2
     clock.advance(days=15)  # 기간이 지나면 남기지 않고 알리지도 않는다
-    client.post("/api/auth/login", json={"login_id": "kim", "password": "Newpass2@"})
+    client.post("/api/auth/login", json={"login_id": "kim", "password": "Newpass3@"})
     assert client.get("/api/auth/reset-views").json()["reset_at"] is None

@@ -53,7 +53,7 @@ def test_link_preview_cuts_trickling_server(monkeypatch):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         monkeypatch.setattr(link_preview, "_PORTS", {"http": srv.server_address[1], "https": 443})
-        monkeypatch.setattr(link_preview, "_public_ip", lambda host, port: "127.0.0.1")
+        monkeypatch.setattr(link_preview, "_public_ip", lambda host, port, timeout=None: "127.0.0.1")
         began = time.monotonic()
         try:
             _, _, body = link_preview._get("http://slow.example/", "text/html", 100000, time.monotonic() + 1.0)

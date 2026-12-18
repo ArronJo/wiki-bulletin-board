@@ -21,7 +21,9 @@ import { TABLE_MIN_COL, TableFrameView, TableResize } from "@/lib/tableResize";
 // 화면 쪽 제한은 안내일 뿐이다 — 서버가 다시 거른다 (NFR-05).
 
 /** http · https · 위키 내부 경로(/로 시작, //는 제외)만 */
-export function isAllowedHref(url: string): boolean {
+export function isAllowedHref(url: unknown): boolean {
+  // 글자만 — 공동 초안에 숫자 · 객체를 넣으면 .trim() 이 던져 다른 편집자의 편집기가 멈췄다 (6차 F20)
+  if (typeof url !== "string") return false;
   const u = url.trim();
   if (/^https?:\/\//i.test(u)) return true;
   return u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\");

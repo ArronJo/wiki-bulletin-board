@@ -40,6 +40,15 @@ class Console:
         return m[-1]
 
 
+@pytest.fixture(autouse=True)
+def _no_login_fail_floor(monkeypatch):
+    """로그인 실패 응답 하한(6차 F37)은 시험마다 0.3초씩 늘린다 — test_auth 의 시험 하나에서만 켠다.
+    외부 이미지 이름 조회도 끈다 — test_external_image_switch 의 시험 하나에서 가짜 조회로 켠다"""
+    from app import auth_api, pages_api
+    monkeypatch.setattr(auth_api, "LOGIN_FAIL_MIN_SECONDS", 0)
+    monkeypatch.setattr(pages_api, "_EXTERNAL_DNS_BUDGET", 0)  # 외부 이미지 이름 조회(6차 F39)는 시험에서 밖으로 나가지 않게 끈다
+
+
 @pytest.fixture
 def env(tmp_path: Path):
     src = tmp_path / "src"

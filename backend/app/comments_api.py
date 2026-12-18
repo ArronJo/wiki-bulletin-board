@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Mapping
 
 from fastapi import APIRouter, Depends, Request
@@ -27,7 +27,7 @@ from .db import iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
 from .pages_api import load_page
-from .policy import COMMENT_MAX_CHARS
+from .policy import COMMENT_LIST_MAX, COMMENT_MAX_CHARS, COMMENT_USER_PER_MINUTE
 from .sessions import CurrentUser, current_user
 
 router = APIRouter(prefix="/api")
@@ -111,7 +111,8 @@ def list_comments(page_id: int, request: Request, user: CurrentUser = Depends(cu
             audit.append(conn, at=at, action="comment.view_private", actor_user_id=user.id, actor_login_id=user.login_id,
                          target_type="page", target_id=page_id, detail={"owner_user_id": p["personal_of"]},
                          client_ip=client_ip(request))
-    rows = conn.execute(_SELECT + " WHERE c.page_id = ? ORDER BY c.id", (page_id,)).fetchall()
+    # 최근 COMMENT_LIST_MAX 개만 (6차 F40) — 넘는 오래된 댓글 · 그 답글은 보내지 않는다
+    rows = conn.execute(_SELECT + " WHERE c.page_id = ? ORDER BY c.id DESC LIMIT ?", (page_id, COMMENT_LIST_MAX)).fetchall()[::-1]
     replies: dict[int, list[dict]] = {}
     for c in rows:
         if c["parent_id"] is not None:
@@ -129,6 +130,10 @@ def create_comment(page_id: int, body: NewCommentBody, request: Request, user: C
         p = load_page(conn, page_id, viewer=user)
         if not _can_write(user, p):
             raise ApiError(403, "FORBIDDEN", "이 페이지에는 댓글을 쓸 수 없습니다.")
+        recent = conn.execute("SELECT COUNT(*) FROM page_comments WHERE author_id = ? AND created_at > ?",
+                              (user.id, iso(at - timedelta(minutes=1)))).fetchone()[0]
+        if recent >= COMMENT_USER_PER_MINUTE:  # 6차 F40
+            raise ApiError(429, "COMMENT_LIMIT", "댓글을 너무 빨리 쓰고 있습니다. 잠시 뒤 다시 시도하세요.")
         if body.parent_id is not None:
             _ensure_parent(conn, body.parent_id, page_id)
         cur = conn.execute("INSERT INTO page_comments (page_id, parent_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)",

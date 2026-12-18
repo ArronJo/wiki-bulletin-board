@@ -608,3 +608,17 @@ def test_unauthenticated_failures_are_merged_in_audit(owner):
     last = conn.execute("SELECT detail_json FROM audit_logs WHERE action = 'auth.login_fail' ORDER BY id DESC").fetchone()[0]
     conn.close()
     assert '"merged": 4' in last
+
+
+def test_failed_login_answers_no_earlier_than_the_floor(env, monkeypatch):
+    """없는 아이디 · 틀린 비밀번호 모두 하한 시간보다 일찍 답하지 않는다 — 응답 시간으로 아이디가 있는지 알 수 없게 (6차 F37)"""
+    import time
+    from app import auth_api
+    from tests.helpers import setup_with_member
+    monkeypatch.setattr(auth_api, "LOGIN_FAIL_MIN_SECONDS", 0.3)
+    client, _, _ = setup_with_member(env)
+    client.post("/api/auth/logout")
+    for login_id in ("kim", "nobody"):
+        t = time.monotonic()
+        r = client.post("/api/auth/login", json={"login_id": login_id, "password": "Wrong123!"})
+        assert r.json()["code"] == "LOGIN_FAILED" and time.monotonic() - t >= 0.3

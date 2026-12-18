@@ -22,7 +22,7 @@ from .deps import client_ip, get_conn, now
 from .errors import ApiError
 from .pages_api import load_page
 from .passwords import generate_temp_password, hasher
-from .policy import TEMP_PASSWORD_TTL
+from .policy import ADMIN_RESET_WATCH, TEMP_PASSWORD_TTL
 from .password_transport import Envelope
 from .sessions import CurrentUser, admin_user
 
@@ -64,8 +64,12 @@ def apply_temp_password(conn: sqlite3.Connection, user_id: int, at: datetime) ->
     conn.execute(
         """UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_expires_at = ?, password_breached_at = NULL,
            failed_login_count = 0, locked_at = NULL, lock_reason = NULL, login_retry_after = NULL,
-           reactivated_at = ?, admin_reset_at = ? WHERE id = ?""",
-        (temp_hash, expires, iso(at), iso(at), user_id),  # admin_reset_at — 발급 뒤 개인 스페이스 열람을 기록한다 (2차 F17)
+           reactivated_at = ?,
+           admin_reset_at = CASE WHEN admin_reset_at IS NOT NULL AND admin_reset_at > ? THEN admin_reset_at ELSE ? END
+           WHERE id = ?""",
+        # admin_reset_at — 발급 뒤 개인 스페이스 열람을 기록한다 (2차 F17). 지켜보는 기간 안에 다시 초기화하면 처음 시각을 둔다 —
+        # 새 시각으로 덮으면 그 사이의 열람이 알림에서 빠져, 두 번 초기화해 흔적을 숨길 수 있었다 (6차 F18)
+        (temp_hash, expires, iso(at), iso(at - ADMIN_RESET_WATCH), iso(at), user_id),
     )
     sessions.delete_all_for_user(conn, user_id)
     return temp, expires

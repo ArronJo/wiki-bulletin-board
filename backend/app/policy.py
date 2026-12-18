@@ -21,6 +21,7 @@ LOGIN_THROTTLE_MAX = timedelta(minutes=15)
 # 아이디별 실패 횟수와 따로 센다 — 아이디를 바꿔 가며 보내면 그쪽에는 걸리지 않는다. 한 사무실이 같은 주소로 나와도 닿지 않을 만큼 넉넉히
 LOGIN_IP_REQUESTS = 60                          # 주소 하나의 로그인 요청 상한 (분당, 초당 1번) — 사무실 · VPN 처럼 여럿이 한 주소를 쓸 때의 받침 (보안 점검 2차 F12). 2026-12-10 요청자 지시로 300 → 60. 실측 근거 없음
 LOGIN_ID_IP_REQUESTS = 10                       # 주소 + 아이디 하나의 로그인 요청 상한 (분당) — 한 계정을 맞혀 보는 속도는 이것이 정한다
+LOGIN_FAIL_MIN_SECONDS = 0.3                  # 로그인 실패 응답을 이보다 일찍 주지 않는다 — 있는 아이디만 DB 쓰기를 더 해, 응답 시간으로 아이디가 있는지 알 수 있었다 (6차 F37)
 LOGIN_FAIL_LOG_SECONDS = 60                     # 없는 아이디 · 잠긴 계정에 대한 로그인 실패 감사 기록은 같은 주소 · 까닭마다 이 시간에 한 줄 (보안 점검 2차 F18)
 LOGIN_IP_WINDOW = timedelta(minutes=1)
 PASSWORD_HASH_PARALLEL = 4                      # 동시에 도는 Argon2 수 — 하나가 메모리를 수십 MB 쓴다. 넘으면 줄을 선다
@@ -63,6 +64,8 @@ IMAGE_BORDER_WIDTHS = (1, 2, 4)  # 이미지 테두리 두께 px (FR-152)
 CALLOUT_KINDS = ("info", "important", "warning", "danger", "tip")  # 메모 블록 종류 (FR-151). 화면 짝: frontend/src/lib/callout.ts
 EXTERNAL_IMAGE_URL_MAX = 2048   # 외부 이미지 주소 길이 (FR-150)
 COMMENT_MAX_CHARS = 2000        # 댓글 하나의 글자 수. 화면은 목록 응답의 max_chars 를 쓴다
+COMMENT_USER_PER_MINUTE = 20    # 한 사람이 1분에 쓸 수 있는 댓글 수 — 수만 개를 쏟아부어 페이지마다 수 MB 응답을 만들 수 있었다 (6차 F40)
+COMMENT_LIST_MAX = 1000         # 목록 응답에 넣는 댓글 수 (최근 것부터). 넘는 오래된 댓글은 보내지 않는다
 
 # 링크 미리보기 (FR-144). 서버가 외부 주소에 접속해 OG 정보를 읽는다 — 시스템 설정으로 켜고 끈다 (기본 켜짐)
 LINK_PREVIEW_TTL = timedelta(hours=24)          # 같은 주소를 다시 가져오기까지

@@ -6,7 +6,7 @@ import json
 from app import audit
 from app.db import connect
 from app.policy import (BREACH_NOTICE_FIELD_MAX, BREACH_NOTICE_MIN_DAYS, BREACH_NOTICE_PUBLIC_BLOCK,
-                        BREACH_NOTICE_PUBLIC_REQUESTS, BREACH_NOTICE_TITLE_MAX, BREACH_SUBJECT_UPLOAD_MAX)
+                        BREACH_NOTICE_TITLE_MAX, BREACH_SUBJECT_UPLOAD_MAX)
 from tests.conftest import do_setup
 from tests.helpers import add_user, login
 
@@ -166,53 +166,15 @@ def _public(client, ip="203.0.113.7"):
     return client.get("/api/breach-notices", headers={"x-forwarded-for": ip})
 
 
-def test_third_request_in_a_minute_blocks_that_ip(env):
+def test_public_list_is_never_blocked(env):
+    """게시 중인 안내 목록은 요청 수로 막지 않는다 — 공인 주소 하나를 함께 쓰는 곳에서 한 사람 때문에 모두에게 법정 게시
+    안내가 사라지지 않게 (6차 F35, 2026-12-18 요청자 결정)"""
     client, clock, settings = _setup(env)
     client.cookies.clear()
-    assert BREACH_NOTICE_PUBLIC_REQUESTS == 3
-    assert _public(client).status_code == 200
-    clock.advance(seconds=20)
-    assert _public(client).status_code == 200
-    clock.advance(seconds=20)
-    r = _public(client)  # 1분 안의 세 번째
-    assert r.status_code == 429 and r.json()["code"] == "BREACH_NOTICE_BLOCKED"
-    assert r.json()["retry_after_seconds"] == int(BREACH_NOTICE_PUBLIC_BLOCK.total_seconds()) and "notices" not in r.json()
-    assert _public(client, "203.0.113.8").status_code == 200  # 다른 주소는 그대로
-    clock.advance(seconds=int(BREACH_NOTICE_PUBLIC_BLOCK.total_seconds()) - 1)
-    assert _public(client).status_code == 429  # 막힌 동안
-    clock.advance(seconds=1)
-    assert _public(client).status_code == 200  # 풀리면 0 부터 다시 센다
-    assert _public(client).status_code == 200
-    # 감사 로그는 막기 시작할 때 한 줄 — 주소와 함께, 결과는 실패
+    assert all(_public(client).status_code == 200 for _ in range(20))
     conn = connect(settings.db_path)
-    rows = conn.execute("SELECT client_ip, detail_json, actor_user_id FROM audit_logs WHERE action = 'breach_notice.block'").fetchall()
+    assert conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action LIKE 'breach_notice.%block'").fetchone()[0] == 0
     conn.close()
-    assert len(rows) == 1 and rows[0]["client_ip"] == "203.0.113.7" and rows[0]["actor_user_id"] is None
-    assert json.loads(rows[0]["detail_json"]) == {"requests": 3, "until": "2026-11-12T00:10:40Z", "window_seconds": 60}
-    assert audit.outcome("breach_notice.block") == "failure"
-
-
-def test_slow_requests_are_not_blocked(env):
-    client, clock, _ = _setup(env)
-    client.cookies.clear()
-    for _ in range(6):  # 31초마다 — 1분 안에 두 번뿐
-        assert _public(client).status_code == 200
-        clock.advance(seconds=31)
-
-
-def test_signed_in_and_loopback_requests_are_not_counted(env):
-    client, _, settings = _setup(env)
-    add_user(settings, "kim")
-    login(client, "kim")
-    for _ in range(5):  # 로그인 뒤 화면 위 띠
-        assert _public(client).status_code == 200
-    client.cookies.clear()
-    for ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):  # 이 PC — 서버끼리 쓰는 주소
-        for _ in range(5):
-            assert _public(client, ip).status_code == 200
-    # 로그인이 풀린 쿠키는 세어진다
-    client.cookies.set("wiki_session", "not-a-session")
-    assert [_public(client).status_code for _ in range(3)] == [200, 200, 429]
 
 
 # ---------- 개인별 유출 항목 조회 ----------
@@ -349,6 +311,18 @@ def test_same_subject_is_refused_across_requests(env):
     dump = "\n".join(conn.iterdump()).lower()
     conn.close()
     assert "kim@example" not in dump  # 겹침 확인 값도 식별값을 그대로 두지 않는다
+
+
+def test_lookup_counts_ipv6_per_64_and_merges_failed_lookups(env):
+    """IPv6 는 /64 대역 하나로 센다 — 대역 안에서 주소를 바꿔 상한을 피하지 못한다. 틀린 조회 기록은 대역마다 묶는다 (6차 F34)"""
+    client, _, settings = _setup(env)
+    nid, _ = _published_with_subjects(client)
+    r = [_lookup(client, nid, "x@example.com", "AAAA-AAAA-AAAA", f"2001:db8:1:2::{i}").status_code for i in range(1, 4)]
+    assert r == [200, 200, 429]
+    assert _lookup(client, nid, "x@example.com", "AAAA-AAAA-AAAA", "2001:db8:1:3::1").status_code == 200  # 다른 /64
+    conn = connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'breach_notice.lookup_fail'").fetchone()[0] == 2  # 대역마다 한 줄
+    conn.close()
 
 
 def test_lookup_rows_saved_with_old_sha256_still_found(env):

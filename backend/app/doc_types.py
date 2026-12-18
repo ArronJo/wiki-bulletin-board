@@ -182,15 +182,69 @@ def _zip_kind(data: bytes) -> str | None:
 
 
 def _is_zip(data: bytes) -> bool:
-    """열리는 zip 이고, 항목 수 · 펼친 크기가 상한 안이다"""
+    """열리는 zip 이고, 항목 수 · 펼친 크기가 상한 안이고, 안에 다른 압축 파일이 없다 (_entry)"""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             infos = z.infolist()
             if len(infos) > ZIP_MAX_ENTRIES or sum(i.file_size for i in infos) > ZIP_MAX_UNPACKED:
                 return False
-    except (zipfile.BadZipFile, OSError, RuntimeError):
+            for i in infos:
+                if i.is_dir():
+                    continue
+                if i.flag_bits & 0x1:  # 암호 건 항목 — 앞부분을 볼 수 없다. 이름만 본다
+                    _entry(b"", i.filename)
+                    continue
+                with z.open(i) as fh:
+                    _entry(fh.read(4), i.filename)
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib_error):
         return False
     return True
+
+
+# 압축 안의 압축 (6차 F15) — 안의 안은 검사하지 않으므로, 그 속에 실행 파일을 넣어 검사를 피할 수 있었다. 받지 않는다.
+# zip 으로 만든 오피스 문서는 압축이 아니라 문서로 본다 (그 안의 매크로는 문서로 올릴 때 따로 본다)
+_ARCHIVE_EXTS = frozenset({"zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "lz", "lzma",
+                           "cab", "iso", "arj", "lzh", "z"})
+_OFFICE_ZIP_EXTS = frozenset({"docx", "xlsx", "pptx", "odt", "ods", "odp", "hwpx"})
+_ARCHIVE_HEADS = (b"7z\xbc\xaf", b"Rar!", b"\x1f\x8b", b"BZh", b"\xfd7zX", b"\x28\xb5\x2f\xfd", b"MSCF")
+
+
+def _nested_error() -> ApiError:
+    return ApiError(415, "NESTED_ARCHIVE", "압축 파일 안에 다른 압축 파일이 있으면 받지 않습니다 (안쪽을 검사할 수 없습니다).")
+
+
+def _is_archive(head: bytes, name: str) -> bool:
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext in _ARCHIVE_EXTS or head.startswith(_ARCHIVE_HEADS):
+        return True
+    return head.startswith(b"PK\x03\x04") and ext not in _OFFICE_ZIP_EXTS
+
+
+def _entry(head: bytes, name: str) -> None:
+    """압축 안 항목 하나 — 실행 파일이거나 다른 압축 파일이면 415"""
+    attachments.check(head, name)
+    if _is_archive(head, name):
+        raise _nested_error()
+
+
+def _check_attachment(payload: bytes, name: str) -> None:
+    """메일 첨부 — 내용 전체가 있다. 실행 파일이면 415, 압축이면 그 안을 압축 파일과 같은 규칙으로 본다"""
+    attachments.check(payload, name)
+    if not _is_archive(payload[:8], name):
+        return
+    head = payload[:8]
+    if head.startswith(b"PK\x03\x04"):
+        ok = _is_zip(payload)
+    elif head.startswith(b"7z\xbc\xaf"):
+        ok = _check_7z(payload)
+    elif head.startswith(b"Rar!"):
+        ok = _check_rar(payload)
+    elif head.startswith(b"\x1f\x8b"):
+        ok = _is_gz(payload, name)
+    else:
+        ok = False  # 열어 볼 수 없는 압축 (bz2 · xz · cab 등)
+    if not ok:
+        raise _nested_error()
 
 
 def _is_hwp(data: bytes) -> bool:
@@ -302,7 +356,7 @@ def _is_eml(data: bytes) -> bool:
         name = part.get_filename()
         if name or part.get_content_disposition() == "attachment":
             payload = part.get_payload(decode=True) or b""
-            attachments.check(payload, name or "")
+            _check_attachment(payload, name or "")
     return True
 
 
@@ -323,7 +377,7 @@ def _is_msg(data: bytes) -> bool:
                         name = ole.openstream(f"{e[0]}/{tag}").read(1024).decode("utf-16-le", "replace").rstrip("\x00")
                         break
                 body = ole.openstream(f"{e[0]}/__substg1.0_37010102").read() if ole.exists(f"{e[0]}/__substg1.0_37010102") else b""
-                attachments.check(body, name)
+                _check_attachment(body, name)
             return True
     except OSError:
         return False
@@ -342,7 +396,7 @@ def _check_tar(data: bytes, mode: str) -> bool:
                 if not m.isfile():
                     continue
                 fh = tf.extractfile(m)
-                attachments.check(fh.read(4) if fh else b"", m.name)
+                _entry(fh.read(4) if fh else b"", m.name)
     except (tarfile.TarError, OSError, EOFError, zlib_error):
         return False
     return count > 0
@@ -357,10 +411,12 @@ def _is_gz(data: bytes, filename: str) -> bool:
         return _check_tar(data, "r:gz")
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
-            head = g.read(4)
+            head = g.read(512)
     except (OSError, EOFError, zlib_error):
         return False
-    attachments.check(head, filename[: -len(".gz")] if lower.endswith(".gz") else filename)
+    if head[257:262] == b"ustar":  # 이름은 .gz 지만 안은 tar — tar 로 본다 (6차 F15)
+        return _check_tar(data, "r:gz")
+    _entry(head[:4], filename[: -len(".gz")] if lower.endswith(".gz") else filename)  # x.zip.gz 도 압축 안의 압축이다
     return True
 
 
@@ -385,7 +441,7 @@ def _check_7z(data: bytes) -> bool:
             if not infos or len(infos) > ZIP_MAX_ENTRIES or sum(i.uncompressed or 0 for i in infos) > ZIP_MAX_UNPACKED:
                 return False
             for i in infos:
-                attachments.check(b"", i.filename)
+                _entry(b"", i.filename)
             if z.needs_password():
                 return True  # 내용에 암호 — 이름만 본다 (암호 건 zip 과 같다)
             factory = _HeadFactory()
@@ -394,7 +450,7 @@ def _check_7z(data: bytes) -> bool:
         return False
     for name, head in factory.heads.items():
         head.seek(0)
-        attachments.check(head.read(4), name)
+        _entry(head.read(4), name)
     return True
 
 
@@ -412,7 +468,7 @@ def _check_rar(data: bytes) -> bool:
                 if not i.is_dir() and i.compress_type == rarfile.RAR_M0 and not i.needs_password():
                     with r.open(i) as f:
                         head = f.read(4)
-                attachments.check(head, i.filename)
+                _entry(head, i.filename)
     except (rarfile.Error, OSError, EOFError, ValueError):
         return False
     return True
@@ -446,6 +502,8 @@ def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[
         raise _reject() from None
     if r.get("code") == "EXECUTABLE_NOT_ALLOWED":
         raise attachments._refuse()
+    if r.get("code") == "NESTED_ARCHIVE":
+        raise _nested_error()
     if "ext" not in r:
         raise _reject()
     return r["ext"], r["mime"]

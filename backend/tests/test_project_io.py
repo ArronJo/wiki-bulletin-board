@@ -150,7 +150,11 @@ def test_add_to_existing_project_and_title_clash(w, src):
     assert again.status_code == 400 and "같은 제목" in again.json()["message"]
     assert len([t for t in client.get("/api/pages/tree").json() if t["project_id"] == target]) == 3
     c = connect(settings.db_path)
-    assert c.execute("SELECT action FROM audit_logs ORDER BY id DESC LIMIT 1").fetchone()[0] == "project.import_rejected"
+    row = c.execute("SELECT action, detail_json FROM audit_logs ORDER BY id DESC LIMIT 1").fetchone()
+    assert row[0] == "project.import_rejected"
+    import json as _json
+    for x in _json.loads(row[1])["plan"]:  # 계획은 정해진 칸만 남긴다 (6차 F23)
+        assert set(x) == {"folder", "mode", "project_id"}
 
 
 def test_unknown_people_become_importer(w, src):
@@ -310,6 +314,19 @@ def test_zip_problems_are_rejected(w):
     with pytest.raises(project_io.ImportRejected, match="상한"):
         with src.open("big.bin") as fh:
             fh.read()
+    # 끝머리가 적은 항목 수가 상한을 넘으면 목록을 만들기 전에 거절한다 (6차 F38)
+    many = settings.data_dir / "many.zip"
+    with zipfile.ZipFile(many, "w") as z:
+        for i in range(4):
+            z.writestr(f"f{i}.txt", b"x")
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(project_io, "_ZIP_ENTRIES_MAX", 3)
+    monkey.setattr(project_io.zipfile, "ZipFile", lambda *a, **k: (_ for _ in ()).throw(AssertionError("목록을 만들었다")))
+    try:
+        with pytest.raises(project_io.ImportRejected, match="너무 많습니다"):
+            project_io.zip_source(many)
+    finally:
+        monkey.undo()
 
 
 def test_jsonl_line_breaking_characters(w, src):

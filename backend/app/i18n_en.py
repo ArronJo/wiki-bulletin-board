@@ -106,6 +106,7 @@ EN: dict[str, str] = {
     # comments_api.py
     "댓글은 1~{max}자여야 합니다.": "A comment must be 1-{max} characters.",
     "댓글에 쓸 수 없는 문자가 있습니다.": "The comment contains characters that are not allowed.",
+    "댓글을 너무 빨리 쓰고 있습니다. 잠시 뒤 다시 시도하세요.": "You are posting comments too quickly. Try again in a moment.",
     "댓글을 찾을 수 없습니다.": "Comment not found.",
     "답글을 달 댓글을 찾을 수 없습니다.": "The comment to reply to was not found.",
     "답글에는 다시 답글을 달 수 없습니다.": "You cannot reply to a reply.",
@@ -241,6 +242,7 @@ EN: dict[str, str] = {
     "페이지를 찾을 수 없습니다.": "Page not found.",
     "외부 이미지가 꺼져 있어 새로 넣을 수 없습니다. 관리자에게 문의하세요.":
         "External images are turned off, so new ones cannot be added. Contact an administrator.",
+    "사내 주소를 가리키는 외부 이미지는 넣을 수 없습니다.": "External images that point to an internal address cannot be added.",
     "페이지 폭은 좁게 또는 넓게만 고를 수 있습니다.": "The page width can only be narrow or wide.",
     "버전을 찾을 수 없습니다.": "Version not found.",
     "내보내기 형식이 올바르지 않습니다.": "The export format is not valid.",
@@ -437,6 +439,8 @@ EN: dict[str, str] = {
     # doc_types.py
     "받지 않는 파일 형식이거나, 확장자와 내용이 다른 파일입니다. 매크로가 든 문서는 받지 않습니다.":
         "This file type is not accepted, or the file's content does not match its extension. Documents with macros are not accepted.",
+    "압축 파일 안에 다른 압축 파일이 있으면 받지 않습니다 (안쪽을 검사할 수 없습니다).":
+        "Archives that contain another archive are not accepted (the inner archive cannot be checked).",
     "타임라인을 찾을 수 없습니다.": "Timeline not found.",
     "타임라인 이름은 1~{max}자여야 합니다.": "The timeline name must be 1-{max} characters.",
     "'{name}' 타임라인이 이미 있습니다.": "A timeline named '{name}' already exists.",

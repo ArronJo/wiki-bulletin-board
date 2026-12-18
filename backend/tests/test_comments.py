@@ -231,3 +231,19 @@ def test_trash_hides_restore_keeps_and_purge_removes(env):
     assert trash.purge_expired(conn, settings.uploads_dir, at, at)
     assert conn.execute("SELECT COUNT(*) FROM page_comments").fetchone()[0] == 0
     conn.close()
+
+
+def test_comment_rate_and_list_are_bounded(env, monkeypatch):
+    """한 사람이 1분에 쓸 수 있는 댓글 수와 목록에 넣는 수에 상한이 있다 (6차 F40)"""
+    from app import comments_api
+    monkeypatch.setattr(comments_api, "COMMENT_USER_PER_MINUTE", 3)
+    monkeypatch.setattr(comments_api, "COMMENT_LIST_MAX", 2)
+    client, clock, _ = setup_with_member(env)
+    pid = new_page(client, "글")
+    for i in range(3):
+        assert client.post(_url(pid), json={"body": f"댓글{i}"}).status_code == 200
+    r = client.post(_url(pid), json={"body": "넷째"})
+    assert r.status_code == 429 and r.json()["code"] == "COMMENT_LIMIT"
+    clock.advance(seconds=61)
+    assert client.post(_url(pid), json={"body": "넷째"}).status_code == 200
+    assert [x["body"] for x in client.get(_url(pid)).json()["items"]] == ["댓글2", "넷째"]  # 최근 것만, 오래된 것부터

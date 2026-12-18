@@ -89,7 +89,25 @@ SLOW_BUSY_MESSAGE = "짧은 검색어 검색이 몰려 있습니다. 잠시 후 
 SLOW_TIMEOUT_MESSAGE = "검색어가 짧아 시간이 너무 오래 걸립니다. 세 글자 이상으로 검색하세요."
 
 
+# 지금 짧은 검색을 하고 있는 사용자 — 한 사람이 자리를 하나만 쓴다. 한 사람이 짧은 검색을 이어 보내 전체 자리를 다 붙잡아
+# 다른 사람의 짧은 검색이 모두 503 이 되었다 (6차 F33). 이미 하나 하고 있으면 그 사람만 503 이다
+_slow_users: set[int] = set()
+_slow_users_lock = threading.Lock()
+
+
 def _find_slow(conn: sqlite3.Connection, q: str, user_id: int) -> list:
+    with _slow_users_lock:
+        if user_id in _slow_users:
+            raise ApiError(503, "SEARCH_BUSY", SLOW_BUSY_MESSAGE)
+        _slow_users.add(user_id)
+    try:
+        return _find_slow_gated(conn, q, user_id)
+    finally:
+        with _slow_users_lock:
+            _slow_users.discard(user_id)
+
+
+def _find_slow_gated(conn: sqlite3.Connection, q: str, user_id: int) -> list:
     if not _slow_gate.acquire(blocking=False):
         raise ApiError(503, "SEARCH_BUSY", SLOW_BUSY_MESSAGE)
     deadline = time.monotonic() + SEARCH_SHORT_SECONDS

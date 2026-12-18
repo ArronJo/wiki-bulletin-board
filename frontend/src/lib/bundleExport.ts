@@ -18,6 +18,7 @@ import {
   loadImages,
   normalize,
   mdInline,
+  mdSafeBody,
   safeFileName,
   toBase64,
   wrapTables,
@@ -417,7 +418,7 @@ async function mdPerPage(plan: PlanItem[], pages: Map<number, PageDetail>, c: Co
       return t ? relPath(it.dir, t.dir, `${t.file}.md`) + rest.replace(/^[^#]*/, "") : null;
     });
     const images = await loadImages(body);
-    const ed = headless(body, true);
+    const ed = headless(mdSafeBody(body), true);
     let md = `# ${it.number} ${mdInline(page.title)}\n\n${ed.getMarkdown()}\n`;
     ed.destroy();
     for (const [src, im] of images) {

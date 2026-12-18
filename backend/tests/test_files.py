@@ -187,6 +187,10 @@ def test_space_export_downloads_in_chunks_with_hash_and_one_audit(env):
         assert len(_audit(settings, "project.export_download")) == i, rng
     client.get(url, headers={"Range": f"bytes={half}-", "If-Range": '"nope"'})  # If-Range 가 안 맞으면 전체를 준다
     assert len(_audit(settings, "project.export_download")) == 6
+    # 받은 기록이 없는 사람의 'bytes=1-' 는 이어 받기가 아니다 — 기록한다 (6차 F22)
+    j2 = wait_job(client, client.post("/api/projects/export", json={"project_ids": [space]}).json()["job_id"])
+    assert client.get(f"/api/data-jobs/{j2['id']}/download", headers={"Range": "bytes=1-"}).status_code == 206
+    assert len(_audit(settings, "project.export_download")) == 7
 
 
 def test_junk_reauth_envelopes_are_capped_per_user(env):

@@ -157,6 +157,7 @@ def auth(body: AuthBody, request: Request, conn: sqlite3.Connection = Depends(ge
     page = pages_api.load_page(conn, body.page_id, viewer=user)  # 남의 개인 스페이스면 404 (FR-145)
     if not can_edit(conn, user, page):
         raise ApiError(403, "FORBIDDEN", "이 페이지를 편집할 권한이 없습니다.")
+    pages_api._audit_private_view(conn, user, page, at)  # 편집 연결도 초안 전체를 읽는다 — 페이지 열람과 같이 남긴다 (6차 F24)
     # session: 동기화 서버가 연결마다 기억한다 — 이 세션이 다른 기기 로그인에 밀리면 그 연결만 골라 끊는다 (FR-158)
     return {"user_id": user.id, "login_id": user.login_id, "display_name": user.display_name, "session": user.session_hash}
 

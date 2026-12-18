@@ -85,17 +85,20 @@ def list_logs(request: Request, action: str | None = None, actor: str | None = N
               since: str | None = None, until: str | None = None, before_id: int | None = None,
               user: CurrentUser = Depends(admin_user), conn: sqlite3.Connection = Depends(get_conn),
               at: datetime = Depends(now)):
-    """최신순. before_id 로 이어서 본다. 처음 열거나 필터를 바꾼 요청(before_id 없음)은 열람 사실을 남긴다."""
+    """최신순. before_id 로 이어서 본다. 처음 열거나 조건을 바꾼 요청은 열람 사실을 남긴다 — 이어 보기(before_id)여도 이 사람이
+    마지막으로 남긴 열람의 조건과 다르면 남긴다. before_id 는 화면이 보내는 값이라, 그것만 보고 건너뛰면 늘 붙여 보내 기록 없이
+    읽을 수 있었다 (6차 F16)"""
     since_iso, until_iso = _iso(since, "since"), _iso(until, "until")
     if outcome not in (None, "", "success", "failure"):
         raise ApiError(400, "INVALID_INPUT", "outcome 은 success 또는 failure 입니다.")
-    if before_id is None:
+    detail = {k: v for k, v in {"action": action, "actor": actor, "outcome": outcome,
+                                "since": since_iso, "until": until_iso}.items() if v}
+    last = conn.execute("SELECT detail_json FROM audit_logs WHERE action = 'audit.view' AND actor_user_id = ? ORDER BY id DESC LIMIT 1",
+                        (user.id,)).fetchone()
+    if before_id is None or last is None or json.loads(last[0] or "{}") != detail:
         with tx(conn):
             audit.append(conn, at=at, action="audit.view", actor_user_id=user.id, actor_login_id=user.login_id,
-                         target_type="audit",
-                         detail={k: v for k, v in {"action": action, "actor": actor, "outcome": outcome,
-                                                   "since": since_iso, "until": until_iso}.items() if v},
-                         client_ip=client_ip(request))
+                         target_type="audit", detail=detail, client_ip=client_ip(request))
     where, args = [], []
     if action:
         where.append("action = ?"), args.append(action)

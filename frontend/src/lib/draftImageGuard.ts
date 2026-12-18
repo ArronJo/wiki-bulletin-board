@@ -19,10 +19,28 @@ const LINK_REL = "noopener noreferrer nofollow"; // extensions.ts 의 link HTMLA
 
 function cleanLinkAttrs(attrs: Record<string, unknown>): Record<string, unknown> | null {
   const target = attrs.target === "_blank" ? "_blank" : null;
-  if ((attrs.class ?? null) === null && (attrs.title ?? null) === null && (attrs.rel ?? LINK_REL) === LINK_REL && (attrs.target ?? null) === target) {
+  const href = typeof attrs.href === "string" ? attrs.href : null; // 글자가 아닌 주소는 지운다 (6차 F20, 서버 _safe_href 와 같다)
+  if ((attrs.class ?? null) === null && (attrs.title ?? null) === null && (attrs.rel ?? LINK_REL) === LINK_REL && (attrs.target ?? null) === target
+      && href === (attrs.href ?? null)) {
     return null; // 이미 깨끗하다
   }
-  return { ...attrs, class: null, title: null, rel: LINK_REL, target };
+  return { ...attrs, href, class: null, title: null, rel: LINK_REL, target };
+}
+
+/** 정수이고 [lo, hi] 안이면 그대로, 아니면 fallback */
+function intIn(v: unknown, lo: number, hi: number, fallback: number): number {
+  return typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : fallback;
+}
+
+/** 표 칸 — 서버 규칙(content.py tableCell: colspan 1~64 · rowspan 1~1000 · colwidth 64개 이하 0<x<10000)과 같게 줄인다.
+ *  공동 초안에 colspan 10억을 넣으면 다른 편집자의 편집 화면이 그만큼 돌다 멈췄다 (6차 F27) */
+function cleanCellAttrs(attrs: Record<string, unknown>): Record<string, unknown> | null {
+  const colspan = intIn(attrs.colspan, 1, 64, 1);
+  const rowspan = intIn(attrs.rowspan, 1, 1000, 1);
+  const cw = attrs.colwidth;
+  const colwidth = cw == null || (Array.isArray(cw) && cw.length <= 64 && cw.every((x) => Number.isInteger(x) && x > 0 && x < 10000)) ? cw : null;
+  if (colspan === attrs.colspan && rowspan === attrs.rowspan && colwidth === cw) return null;
+  return { ...attrs, colspan, rowspan, colwidth };
 }
 
 function okImage(src: unknown): boolean {
@@ -31,6 +49,8 @@ function okImage(src: unknown): boolean {
 
 export const DraftImageGuard = Extension.create({
   name: "draftImageGuard",
+  // 다른 확장(표의 fixTables 등)보다 먼저 고친다 — 표가 colspan 10억을 그대로 계산하기 전에 (6차 F27)
+  priority: 1000,
   addProseMirrorPlugins() {
     return [
       new Plugin({
@@ -50,7 +70,9 @@ export const DraftImageGuard = Extension.create({
               }
               return false;
             }
-            if (node.type.name === "codeBlock" && node.attrs.language != null && !CODE_LANG_RE.test(String(node.attrs.language))) {
+            if ((node.type.name === "tableCell" || node.type.name === "tableHeader") && cleanCellAttrs(node.attrs)) {
+              tr.setNodeMarkup(pos, undefined, cleanCellAttrs(node.attrs));
+            } else if (node.type.name === "codeBlock" && node.attrs.language != null && !CODE_LANG_RE.test(String(node.attrs.language))) {
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, language: null });
             } else if (node.type.name === "image" && node.attrs.src && !okImage(node.attrs.src)) {
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: "" });

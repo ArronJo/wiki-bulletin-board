@@ -16,12 +16,7 @@
 
 | 규칙 | 까닭 |
 |---|---|
-| 로그인하지 않은 같은 접속 주소가 BREACH_NOTICE_PUBLIC_WINDOW 안에 BREACH_NOTICE_PUBLIC_REQUESTS 번째 요청을 하면 그 주소를 BREACH_NOTICE_PUBLIC_BLOCK 동안 막는다 (429 BREACH_NOTICE_BLOCKED) | 긁어 가기 · 대량 요청 |
-| 막기 시작할 때 감사 로그 `breach_notice.block` (실패) 한 줄 — 막힌 동안의 요청은 남기지 않는다 | 대량 요청으로 로그가 넘치지 않게. 관리자는 이 기록의 주소를 IP 차단 목록에 넣어 서버 전체에서 막을 수 있다 (ip_block_api 의 접속 기록) |
-| 유효한 로그인 세션의 요청은 세지 않는다 | 로그인 뒤 화면 위 띠가 화면을 열 때마다 읽는다. 세면 평소 사용만으로 막힌다 |
-| 이 PC (127.0.0.1 · ::1) 는 세지 않는다 | ip_block.py 판정 1 과 같다 — 서버끼리 쓰는 주소라 막을 수 없다 |
-| 막는 범위는 이 주소(GET /api/breach-notices)뿐이다. 로그인은 막지 않는다 | 같은 공인 주소를 쓰는 사무실에서 몇 사람이 로그인 화면을 연 것만으로 전원이 로그인하지 못하게 되지 않도록 |
-| 횟수 · 막힌 주소는 서버 메모리에만 (주소는 SHA-256 요약으로, 개수 상한). 다시 띄우면 비워진다 | signup_api.SignupThrottle 과 같다 |
+| 게시 중인 안내 목록(GET /api/breach-notices)은 요청 수로 막지 않는다 (2026-12-18 요청자 결정, 6차 F35) | 누구에게나 같은 공개 내용이다. 공인 주소 하나를 함께 쓰는 곳에서 한 사람이 1분에 3번 요청하면 모두에게 법정 게시 안내가 10분간 보이지 않았다. 감사 로그를 쓰지 않는 가벼운 조회다 |
 
 개인별 유출 항목 조회 (2026-12-07 요청자 지시 — 대상자가 자기 유출 항목을 본다. 화면 /breach-check, `POST /api/breach-notices/{id}/lookup`):
 
@@ -66,7 +61,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
-from . import audit, sessions
+from . import audit
 from .db import iso, parse_iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
@@ -82,7 +77,9 @@ MAX_IPS = 10_000  # 접속 주소별 기록 개수 상한 — 넘으면 오래�
 
 
 class PublicReadGuard:
-    """인증 없이 받는 주소의 요청 수 제한 (머리말의 두 번째 표). app.state.breach_notice_guard 하나를 요청들이 함께 쓴다."""
+    """개인별 조회의 요청 수 제한 (머리말의 두 번째 표). 같은 접속 주소(IPv6 는 /64)가 BREACH_NOTICE_PUBLIC_WINDOW 안에
+    BREACH_NOTICE_PUBLIC_REQUESTS 번째 요청을 하면 BREACH_NOTICE_PUBLIC_BLOCK 동안 막는다. 횟수 · 막힌 주소는 메모리에만
+    (SHA-256 요약, 개수 상한). app.state.breach_lookup_guard 하나를 요청들이 함께 쓴다."""
 
     def __init__(self) -> None:
         self._seen: OrderedDict[bytes, deque[datetime]] = OrderedDict()
@@ -91,7 +88,7 @@ class PublicReadGuard:
 
     def hit(self, ip: str | None, at: datetime) -> tuple[datetime | None, bool]:
         """요청 하나를 센다 → (막혀 있으면 풀리는 때 · 아니면 None, 이번 요청으로 막기 시작했는가)"""
-        key = hashlib.sha256((ip or "unknown").encode()).digest()
+        key = hashlib.sha256(_count_unit(ip).encode()).digest()
         with self._lock:
             until = self._blocked.get(key)
             if until is not None:
@@ -114,6 +111,18 @@ class PublicReadGuard:
         return None, False
 
 
+def _count_unit(ip: str | None) -> str:
+    """세는 단위 — IPv6 는 /64 대역 하나로 센다. 주소 하나로 세면 /64 안에서 주소를 바꿔 가며 상한을 피하고, 지울 수 없는
+    감사 로그를 끝없이 쌓을 수 있었다 (6차 F34). IPv4 는 주소 하나 — /24 로 묶으면 이웃 회사까지 함께 막힌다"""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return ip or "unknown"
+    if isinstance(addr, ipaddress.IPv6Address) and not addr.ipv4_mapped:
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr.ipv4_mapped or addr) if isinstance(addr, ipaddress.IPv6Address) else str(addr)
+
+
 def _is_loopback(ip: str | None) -> bool:
     try:
         addr = ipaddress.ip_address((ip or "").strip())
@@ -124,24 +133,17 @@ def _is_loopback(ip: str | None) -> bool:
     return addr.is_loopback
 
 
-def _guard_public(request: Request, conn: sqlite3.Connection, at: datetime, lookup: bool = False) -> None:
-    """요청을 세고, 막힌 주소면 429 로 거절한다. 안내 조회는 로그인하지 않은 요청만, 개인별 조회(lookup)는 모든 요청을 센다."""
+def _guard_lookup(request: Request, conn: sqlite3.Connection, at: datetime) -> None:
+    """개인별 조회 요청을 세고, 막힌 주소면 429 로 거절한다. 로그인한 요청도 센다. 이 PC 는 세지 않는다."""
     ip = client_ip(request)
     if _is_loopback(ip):
         return
-    if not lookup:
-        try:  # 유효한 세션이면 세지 않는다. 세션을 연장하지는 않는다 (touch=False)
-            sessions.load_sid(conn, request.cookies.get(sessions.COOKIE_NAME), at, touch=False)
-            return
-        except ApiError:
-            pass
-    guard = request.app.state.breach_lookup_guard if lookup else request.app.state.breach_notice_guard
-    until, started = guard.hit(ip, at)
+    until, started = request.app.state.breach_lookup_guard.hit(ip, at)
     if until is None:
         return
     if started:
         with tx(conn):
-            audit.append(conn, at=at, action="breach_notice.lookup_block" if lookup else "breach_notice.block",
+            audit.append(conn, at=at, action="breach_notice.lookup_block",
                          target_type="breach_notice", client_ip=ip,
                          detail={"requests": BREACH_NOTICE_PUBLIC_REQUESTS,
                                  "window_seconds": int(BREACH_NOTICE_PUBLIC_WINDOW.total_seconds()), "until": iso(until)})
@@ -236,8 +238,10 @@ def _audit(conn: sqlite3.Connection, request: Request, user: CurrentUser, at: da
 @router.get("/breach-notices")
 def published_notices(request: Request, response: Response, conn: sqlite3.Connection = Depends(get_conn),
                       at: datetime = Depends(now)):
-    """게시 중인 안내 — 로그인 화면 · 로그인 뒤 화면 위 띠가 읽는다. 인증 없이 준다 (머리말). 새 것이 먼저"""
-    _guard_public(request, conn, at)
+    """게시 중인 안내 — 로그인 화면 · 로그인 뒤 화면 위 띠가 읽는다. 인증 없이 준다 (머리말). 새 것이 먼저.
+    요청 수로 막지 않는다 (6차 F35, 2026-12-18 요청자 결정) — 누구에게나 같은 공개 내용이라, 공인 IP 하나를 함께 쓰는 곳
+    (회사 · 학교 · 모바일)에서 한 사람이 1분에 3번 요청하면 모두에게 법정 게시 안내가 10분간 보이지 않았다.
+    감사 로그를 쓰지 않는 가벼운 조회다. 개인별 조회(lookup)는 그대로 센다"""
     response.headers["Cache-Control"] = "no-store"  # 게시를 끝내거나 고치면 바로 따르게
     rows = conn.execute(f"SELECT {_WITH_SUBJECTS} FROM breach_notices n WHERE n.status = 'published' ORDER BY n.published_at DESC, n.id DESC")
     return {"notices": [_public(r) for r in rows]}
@@ -450,11 +454,19 @@ def clear_subjects(notice_id: int, request: Request, user: CurrentUser = Depends
     return {"removed": n}
 
 
+def _lookup_fail_log(request: Request):
+    from .auth_api import _FailLog  # 로그인 실패 묶기와 같은 방식 — 같은 단위 · 까닭은 LOGIN_FAIL_LOG_SECONDS 에 한 줄
+    log_ = getattr(request.app.state, "breach_lookup_fail_log", None)
+    if log_ is None:
+        log_ = request.app.state.breach_lookup_fail_log = _FailLog()
+    return log_
+
+
 @router.post("/breach-notices/{notice_id}/lookup")
 def lookup_subject(notice_id: int, body: LookupBody, request: Request, response: Response,
                    conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
     """식별값 + 조회 코드로 자기 유출 항목을 본다. 인증 없이 받는다. 틀린 까닭은 가르지 않는다"""
-    _guard_public(request, conn, at, lookup=True)
+    _guard_lookup(request, conn, at)
     response.headers["Cache-Control"] = "no-store"
     notice = conn.execute("SELECT id, kind, title FROM breach_notices WHERE id = ? AND status = 'published'", (notice_id,)).fetchone()
     if notice is None:
@@ -463,9 +475,14 @@ def lookup_subject(notice_id: int, body: LookupBody, request: Request, response:
     if _norm_key(body.key) and len(_norm_code(body.code)) == BREACH_LOOKUP_CODE_LENGTH:
         row = conn.execute("SELECT items FROM breach_notice_subjects WHERE notice_id = ? AND lookup_hash IN (?, ?)",
                            (notice_id, *_lookup_hash(request, notice_id, body.key, body.code))).fetchone()
-    with tx(conn):
-        audit.append(conn, at=at, action="breach_notice.lookup" if row else "breach_notice.lookup_fail",
-                     target_type="breach_notice", target_id=notice_id, client_ip=client_ip(request))
+    ip = client_ip(request)
+    # 틀린 조회는 같은 대역 · 안내마다 묶어 한 줄로 남긴다 (6차 F34) — 맞힌 조회는 하나하나 남긴다
+    merged = 0 if row else _lookup_fail_log(request).take(_count_unit(ip), str(notice_id))
+    if merged is not None:
+        with tx(conn):
+            audit.append(conn, at=at, action="breach_notice.lookup" if row else "breach_notice.lookup_fail",
+                         target_type="breach_notice", target_id=notice_id, client_ip=ip,
+                         detail={"merged": merged} if merged else None)
     if row is None:
         return {"found": False}
     return {"found": True, "notice_id": notice_id, "kind": notice["kind"], "title": notice["title"], "items": row["items"]}
