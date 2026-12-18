@@ -79,12 +79,13 @@ export function useCheckedUpload() {
     }
     const last = files[files.length - 1];
     const name = files.length > 1 ? t("files", { count: files.length }) : (last?.name ?? "");
+    const bytes = out.ok.reduce((n, x) => n + x.file.size, 0); // 올린 파일 크기 합 — 완료 화면의 KB
     if (out.failed.length) {
       const why = out.failed.map((x) => x.message).join(" ");
       setView({ fileName: name, state: { status: "error", message: out.ok.length ? `${t("partial", { ok: out.ok.length, failed: out.failed.length })} ${why}` : why },
         steps: steps("done", "fail", "todo") });
     } else {
-      setView({ fileName: name, state: { status: "done", loaded: 1, total: 1, message: t("checked") }, steps: steps("done", "done", "done") });
+      setView({ fileName: name, state: { status: "done", loaded: bytes, total: bytes, message: t("checked") }, steps: steps("done", "done", "done") });
     }
     return out;
   }, [t]);
