@@ -22,7 +22,6 @@
 | 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이다 (안의 실행 파일은 attachments.check 가 본다) |
 | | .tar · .tgz · .gz | tarfile · gzip(표준) — 항목마다 이름 · 앞부분으로 실행 파일 판정. 항목 수 · 펼친 크기 상한 |
 | | .7z | py7zr — 항목 수 · 펼친 크기 상한 안이고, 항목마다 이름 · 앞부분으로 실행 파일 판정. 목록에 암호가 걸려 열 수 없으면 거부, 내용만 암호면 이름만 본다 (2026-12-17 요청자 결정) |
-| | .rar | rarfile — 항목 수 · 크기 상한, 항목마다 이름 · 앞부분으로 실행 파일 판정. 압축된 항목이 하나라도 있으면 거부 — 풀려면 외부 프로그램(UnRAR)이 있어야 해 안을 검사할 수 없다 (2026-12-18 요청자 결정). 목록에 암호가 걸려 열 수 없으면 거부 |
 
 모든 종류는 먼저 attachments.check (페이지 첨부와 같은 실행 파일 판정 — 내용 머리 · zip 안 항목)를 거친다 (2026-12-17).
 받지 않는 형식: html · js 처럼 브라우저가 실행하는 글자 파일 (svg 만 예외 — 이미지로 많이 쓴다).
@@ -51,7 +50,6 @@ from pathlib import Path
 import olefile
 import psutil
 import py7zr
-import rarfile
 from oletools import oleobj, olevba
 from py7zr.io import Py7zBytesIO, WriterFactory
 from PIL import Image
@@ -128,7 +126,6 @@ GROUPS: dict[str, dict[str, tuple[str, str]]] = {
         "tgz": ("gz", "application/gzip"),
         "gz": ("gz", "application/gzip"),
         "7z": ("7z", "application/x-7z-compressed"),
-        "rar": ("rar", "application/vnd.rar"),
     },
 }
 TYPES: dict[str, tuple[str, str]] = {e: v for g in GROUPS.values() for e, v in g.items()}  # 확장자 → (종류, mime)
@@ -238,12 +235,10 @@ def _check_attachment(payload: bytes, name: str) -> None:
         ok = _is_zip(payload)
     elif head.startswith(b"7z\xbc\xaf"):
         ok = _check_7z(payload)
-    elif head.startswith(b"Rar!"):
-        ok = _check_rar(payload)
     elif head.startswith(b"\x1f\x8b"):
         ok = _is_gz(payload, name)
     else:
-        ok = False  # 열어 볼 수 없는 압축 (bz2 · xz · cab 등)
+        ok = False  # 열어 볼 수 없는 압축 (rar · bz2 · xz · cab 등)
     if not ok:
         raise _nested_error()
 
@@ -483,29 +478,6 @@ def _check_7z(data: bytes) -> bool:
     return True
 
 
-def _check_rar(data: bytes) -> bool:
-    """rar — 항목 수 · 크기 상한 안이고, 항목마다 이름이 실행 파일이 아니다. 압축하지 않은 항목은 앞부분도 본다"""
-    if not data.startswith(b"Rar!\x1a\x07"):
-        return False
-    try:
-        with rarfile.RarFile(io.BytesIO(data)) as r:
-            infos = r.infolist()
-            if not infos or len(infos) > ZIP_MAX_ENTRIES or sum(i.file_size or 0 for i in infos) > ZIP_MAX_UNPACKED:
-                return False
-            for i in infos:
-                head = b""
-                if not i.is_dir() and i.compress_type != rarfile.RAR_M0:
-                    # 압축된 항목은 풀 수 없어(외부 프로그램 UnRAR 필요) 안을 검사하지 못한다 — 받지 않는다 (2026-12-18 요청자 결정)
-                    raise ApiError(415, "RAR_COMPRESSED", "안을 검사할 수 없는 rar 파일입니다. zip 이나 7z 로 압축해 올리세요.")
-                if not i.is_dir() and not i.needs_password():
-                    with r.open(i) as f:
-                        head = f.read(4)
-                _entry(head, i.filename)
-    except (rarfile.Error, OSError, EOFError, ValueError):
-        return False
-    return True
-
-
 def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[str, str]:
     """(확장자, mime). 받지 않는 종류 · 확장자와 내용이 다르면 415. 검사는 따로 띄운 프로세스에서 한다 (CHECK_SECONDS · CHECK_MEMORY).
     오래 걸릴 수 있으니 async 처리기에서는 run_in_threadpool 로 부른다."""
@@ -595,8 +567,6 @@ def detect_inline(data: bytes, filename: str, groups: set[str] | None = None) ->
         ok = _is_gz(data, filename)
     elif want == "7z":
         ok = _check_7z(data)
-    elif want == "rar":
-        ok = _check_rar(data)
     else:
         ok = _is_text(data)
     if not ok:

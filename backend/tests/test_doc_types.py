@@ -5,10 +5,8 @@ from __future__ import annotations
 import email.message
 import gzip
 import io
-import struct
 import tarfile
 import zipfile
-import zlib
 from pathlib import Path
 
 import py7zr
@@ -20,7 +18,7 @@ from app import doc_types
 from app.errors import ApiError
 
 
-DATA = Path(__file__).parent / "data"  # 시험 파일: oletools 0.60.2 · rarfile 4.5 소스 묶음의 tests 폴더에서 가져왔다
+DATA = Path(__file__).parent / "data"  # 시험 파일: oletools 0.60.2 소스 묶음의 tests 폴더에서 가져왔다
 
 
 def _7z(files: dict[str, bytes], password: str | None = None, header_encryption: bool = False) -> bytes:
@@ -29,28 +27,6 @@ def _7z(files: dict[str, bytes], password: str | None = None, header_encryption:
         for name, data in files.items():
             z.writestr(data, name)
     return buf.getvalue()
-
-
-def _vint(n: int) -> bytes:
-    out = b""
-    while True:
-        b, n = n & 0x7F, n >> 7
-        if not n:
-            return out + bytes([b])
-        out += bytes([b | 0x80])
-
-
-def _rar(files: dict[str, bytes]) -> bytes:
-    """RAR5, 압축하지 않은 항목만 (rar 를 만드는 도구가 없어 형식대로 쓴다 — rarfile 이 CRC 까지 확인하고 읽는다)"""
-    def hdr(body: bytes) -> bytes:
-        size = _vint(len(body))
-        return struct.pack("<I", zlib.crc32(size + body)) + size + body
-    out = b"Rar!\x1a\x07\x01\x00" + hdr(_vint(1) + _vint(0) + _vint(0))
-    for name, data in files.items():
-        n = name.encode()
-        out += hdr(_vint(2) + _vint(2) + _vint(len(data)) + _vint(4) + _vint(len(data)) + _vint(0x20)
-                   + struct.pack("<I", zlib.crc32(data)) + _vint(0) + _vint(0) + _vint(len(n)) + n) + data
-    return out + hdr(_vint(5) + _vint(0) + _vint(0))
 
 
 def _img(fmt: str) -> bytes:
@@ -109,7 +85,6 @@ def _refused(data: bytes, name: str) -> str:
     ("a.tar", _tar({"docs/a.txt": b"hello"})), ("a.tgz", _tar({"a.txt": b"x"}, "w:gz")),
     ("a.tar.gz", _tar({"a.txt": b"x"}, "w:gz")), ("app.log.gz", gzip.compress(b"log line")),
     ("a.7z", _7z({"docs/a.txt": b"hello"})), ("b.7z", _7z({"a.txt": b"hi"}, password="pw")),  # 내용만 암호 — 이름은 본다
-    ("a.rar", _rar({"docs/a.txt": b"hello"})),                                                   # 압축하지 않은 항목만 든 rar
     ("a.ppt", (DATA / "embedded-simple-2007.ppt").read_bytes()),
 ])
 def test_new_types_accepted(name, data):
@@ -119,12 +94,11 @@ def test_new_types_accepted(name, data):
 @pytest.mark.parametrize("name,data", [
     ("a.gif", _img("PNG")),                                  # 확장자와 내용이 다르다
     ("a.svg", b"<html><script>x</script></html>"),           # svg 가 아니다
-    ("a.psd", b"%PDF-1.4"), ("a.ai", b"hello"), ("a.7z", b"PK\x03\x04"), ("a.rar", b"hello"),
+    ("a.psd", b"%PDF-1.4"), ("a.ai", b"hello"), ("a.7z", b"PK\x03\x04"),
     ("a.eml", b"\x00\x01binary"), ("a.eml", b"just text without headers"),
     ("a.odt", _zip({"mimetype": b"application/vnd.oasis.opendocument.text", "Basic/Standard/Module1.xml": b"x"})),  # 매크로
     ("a.tar", b"not a tar"), ("a.gz", b"not gzip"),
     ("c.7z", _7z({"a.txt": b"hi"}, password="pw", header_encryption=True)),  # 목록에 암호 — 안을 볼 수 없다
-    ("c.rar", (DATA / "rar5-hpsw.rar").read_bytes()),                        # 목록에 암호
     ("m.ppt", (DATA / "sample_with_vba.ppt").read_bytes()),                  # 본문 스트림 안의 VBA 매크로
     ("m.xls", (DATA / "excel4_sample_macro.xls").read_bytes()),              # Excel4(XLM) 매크로
     ("a.html", b"<html></html>"),                            # 브라우저가 실행하는 글자 파일은 받지 않는다 (.js 는 실행 파일로 거절)
@@ -142,8 +116,6 @@ def test_mismatch_or_unsupported_refused(name, data):
     ("a.7z", _7z({"bin/setup.exe": b"hi"})),                 # 7z 안의 실행 파일 이름
     ("b.7z", _7z({"notes.txt": b"MZ\x90\x00"})),             # 7z 안의 이름을 바꾼 실행 파일
     ("c.7z", _7z({"a.exe": b"hi"}, password="pw")),          # 내용에 암호를 건 7z 의 실행 파일 이름
-    ("a.rar", _rar({"x/run.exe": b"hi"})),                   # rar 안의 실행 파일 이름
-    ("b.rar", _rar({"notes.txt": b"MZ\x90\x00"})),           # rar 안의 이름을 바꾼 실행 파일 (압축하지 않은 항목)
 ])
 def test_executables_inside_refused(name, data):
     assert _refused(data, name) == "EXECUTABLE_NOT_ALLOWED"
@@ -154,7 +126,7 @@ def test_executables_inside_refused(name, data):
     ("b.zip", _zip({"inner.dat": _zip({"a.txt": b"x"})})),                  # 이름을 바꾼 zip
     ("a.tar", _tar({"x.7z": b"7z\xbc\xaf\x27\x1c"})),                      # tar 안의 7z
     ("a.7z", _7z({"in.tgz": gzip.compress(b"x")})),
-    ("a.rar", _rar({"in.rar": b"Rar!\x1a\x07\x01\x00"})),
+    ("b.7z", _7z({"in.rar": b"Rar!\x1a\x07\x01\x00"})),                     # 7z 안의 rar
     ("data.gz", gzip.compress(_tar({"setup.exe": b"MZ\x90\x00"}))),  # 이름은 .gz, 안은 tar → tar 로 본다
     ("c.eml", _eml(("tools.zip", _zip({"inner.zip": _zip({"a.txt": b"x"})})))),  # 메일 첨부 zip 안의 zip
 ])
@@ -258,9 +230,11 @@ def test_detect_runs_in_a_separate_process_with_limits(monkeypatch):
     assert doc_types.time.monotonic() - started < 10
 
 
-def test_compressed_rar_is_refused():
-    """압축된 항목이 있는 rar 는 안을 풀어 볼 수 없어 받지 않는다 (2026-12-18 요청자 결정)"""
-    assert _refused((DATA / "rar5-crc.rar").read_bytes(), "b.rar") == "RAR_COMPRESSED"
+def test_rar_is_not_accepted():
+    """rar 는 받지 않는다 — 압축된 항목은 외부 프로그램 없이 풀 수 없어 안을 검사하지 못한다 (2026-12-18 요청자 결정)"""
+    assert "rar" not in doc_types.TYPES
+    assert _refused(b"Rar!\x1a\x07\x01\x00" + b"\0" * 8, "a.rar") == "UNSUPPORTED_FILE"
+    assert _refused(_eml(("in.rar", b"Rar!\x1a\x07\x01\x00")), "a.eml") == "NESTED_ARCHIVE"  # 메일 첨부 rar 도
 
 
 @pytest.mark.parametrize("name,file", [
