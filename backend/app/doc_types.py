@@ -8,6 +8,7 @@
 | | .docx · .xlsx · .pptx | zipfile — `[Content_Types].xml` + 본문 부품(word/document.xml 등). 매크로(vbaProject.bin · macroEnabled)는 거부 |
 | | .odt · .ods · .odp | zipfile — `mimetype` 이 OpenDocument 종류. 매크로 폴더 `Basic/` · `Scripts/` 가 있으면 거부 |
 | | .doc · .xls · .ppt | olefile — 본문 스트림(WordDocument · Workbook/Book · PowerPoint Document). oletools(olevba)가 VBA · XLM 매크로를 찾으면 거부 — ppt 는 VBA 를 본문 스트림 안에 압축해 넣는다 (2026-12-17) |
+| | 오피스 공통 | 문서 안에 넣은 개체(OLE Package)를 oletools(oleobj)로 꺼내 실행 파일 판정 — 실행 파일 · 바로가기(.lnk)를 넣은 문서는 거부 (2026-12-18). 암호 건 doc · xls · ppt 는 안을 볼 수 없어도 받는다 (2026-12-18 요청자 결정) |
 | | .hwpx | zipfile — `mimetype` 이 `application/hwp+zip`. 스크립트(매크로) 폴더 `Scripts/` 가 있으면 거부 |
 | | .hwp | olefile — OLE 문서의 `FileHeader` 가 `HWP Document File` 로 시작. 스크립트(매크로) 저장소 `Scripts` 가 있거나 FileHeader 속성의 '스크립트 저장' 비트가 켜져 있으면 거부 |
 | 텍스트 | .txt · .log · .sql · .md · .csv · .tsv · .json · .xml · .yaml · .yml | NUL 이 없고 UTF-8(또는 CP949)로 읽힌다 |
@@ -21,7 +22,7 @@
 | 압축 | .zip | zipfile 로 열리고, 항목 수 · 펼친 크기가 상한 안이다 (안의 실행 파일은 attachments.check 가 본다) |
 | | .tar · .tgz · .gz | tarfile · gzip(표준) — 항목마다 이름 · 앞부분으로 실행 파일 판정. 항목 수 · 펼친 크기 상한 |
 | | .7z | py7zr — 항목 수 · 펼친 크기 상한 안이고, 항목마다 이름 · 앞부분으로 실행 파일 판정. 목록에 암호가 걸려 열 수 없으면 거부, 내용만 암호면 이름만 본다 (2026-12-17 요청자 결정) |
-| | .rar | rarfile — 항목 수 · 크기 상한, 항목마다 이름으로 실행 파일 판정. 압축하지 않고 넣은 항목은 앞부분도 본다 (압축 항목을 풀려면 unrar 프로그램이 있어야 해서 보지 않는다). 목록에 암호가 걸려 열 수 없으면 거부 |
+| | .rar | rarfile — 항목 수 · 크기 상한, 항목마다 이름 · 앞부분으로 실행 파일 판정. 압축된 항목이 하나라도 있으면 거부 — 풀려면 외부 프로그램(UnRAR)이 있어야 해 안을 검사할 수 없다 (2026-12-18 요청자 결정). 목록에 암호가 걸려 열 수 없으면 거부 |
 
 모든 종류는 먼저 attachments.check (페이지 첨부와 같은 실행 파일 판정 — 내용 머리 · zip 안 항목)를 거친다 (2026-12-17).
 받지 않는 형식: html · js 처럼 브라우저가 실행하는 글자 파일 (svg 만 예외 — 이미지로 많이 쓴다).
@@ -51,7 +52,7 @@ import olefile
 import psutil
 import py7zr
 import rarfile
-from oletools import olevba
+from oletools import oleobj, olevba
 from py7zr.io import Py7zBytesIO, WriterFactory
 from PIL import Image
 
@@ -310,7 +311,35 @@ def _is_ole_office(data: bytes, kind: str) -> bool:
         return False
     if not any(len(e) == 1 and e[0] in _OLE_BODY[kind] for e in entries):
         return False
-    return not _has_macro(data)
+    if _has_macro(data):
+        return False
+    _check_embedded(data)
+    return True
+
+
+def _check_embedded(data: bytes) -> None:
+    """문서 안에 넣은 개체(OLE 'Package' — Ole10Native 스트림)를 꺼내 실행 파일 판정(attachments.check)을 한다.
+    받은 사람이 문서 안의 개체를 두 번 누르면 그 파일이 실행된다 — 실행 파일 · 바로가기(.lnk)를 넣은 문서가 통과했다
+    (2026-12-18 확인, oletools 시험 자료 sample_with_calc_embedded.doc · sample_with_lnk_file.ppt).
+    개체 찾기는 oletools oleobj.find_ole 이 한다 — doc · xls 의 ObjectPool, ppt 본문 안의 압축된 개체, docx 등 zip 안의
+    oleObject*.bin 을 모두 꺼낸다. 읽지 못하는 개체는 받지 않는다"""
+    try:
+        for ole in oleobj.find_ole("upload", data):
+            if ole is None:
+                continue
+            try:
+                for e in ole.listdir(streams=True, storages=False):
+                    if e[-1].lower() != "\x01ole10native":
+                        continue
+                    native = oleobj.OleNativeStream(ole.openstream(e).read())
+                    name = (native.filename or native.src_path or "").replace("\\", "/").rsplit("/", 1)[-1]
+                    attachments.check(native.data or b"", name)
+            finally:
+                ole.close()
+    except ApiError:
+        raise
+    except Exception:  # noqa: BLE001 — 망가진 개체 · 스트림: 판정하지 못하면 받지 않는다
+        raise _reject() from None
 
 
 def _has_macro(data: bytes) -> bool:
@@ -465,7 +494,10 @@ def _check_rar(data: bytes) -> bool:
                 return False
             for i in infos:
                 head = b""
-                if not i.is_dir() and i.compress_type == rarfile.RAR_M0 and not i.needs_password():
+                if not i.is_dir() and i.compress_type != rarfile.RAR_M0:
+                    # 압축된 항목은 풀 수 없어(외부 프로그램 UnRAR 필요) 안을 검사하지 못한다 — 받지 않는다 (2026-12-18 요청자 결정)
+                    raise ApiError(415, "RAR_COMPRESSED", "안을 검사할 수 없는 rar 파일입니다. zip 이나 7z 로 압축해 올리세요.")
+                if not i.is_dir() and not i.needs_password():
                     with r.open(i) as f:
                         head = f.read(4)
                 _entry(head, i.filename)
@@ -500,10 +532,8 @@ def detect(data: bytes, filename: str, groups: set[str] | None = None) -> tuple[
         r = json.loads(out)
     except ValueError:
         raise _reject() from None
-    if r.get("code") == "EXECUTABLE_NOT_ALLOWED":
-        raise attachments._refuse()
-    if r.get("code") == "NESTED_ARCHIVE":
-        raise _nested_error()
+    if "code" in r:  # 검사 프로세스가 거절한 까닭 · 문구를 그대로 (문구는 번역 열쇠라 응답할 때 번역된다)
+        raise ApiError(int(r.get("status") or 415), str(r["code"]), str(r.get("message") or ""))
     if "ext" not in r:
         raise _reject()
     return r["ext"], r["mime"]
@@ -537,6 +567,8 @@ def detect_inline(data: bytes, filename: str, groups: set[str] | None = None) ->
         ok = data.startswith(b"%PDF-")
     elif want in ("docx", "xlsx", "pptx", "hwpx", "odt", "ods", "odp"):
         ok = _zip_kind(data) == want
+        if ok:
+            _check_embedded(data)  # 문서 안에 넣은 개체의 실행 파일 (2026-12-18)
     elif want in _OLE_BODY:
         ok = _is_ole_office(data, want)
     elif want == "hwp":

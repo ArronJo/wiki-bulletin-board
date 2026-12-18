@@ -109,7 +109,7 @@ def _refused(data: bytes, name: str) -> str:
     ("a.tar", _tar({"docs/a.txt": b"hello"})), ("a.tgz", _tar({"a.txt": b"x"}, "w:gz")),
     ("a.tar.gz", _tar({"a.txt": b"x"}, "w:gz")), ("app.log.gz", gzip.compress(b"log line")),
     ("a.7z", _7z({"docs/a.txt": b"hello"})), ("b.7z", _7z({"a.txt": b"hi"}, password="pw")),  # 내용만 암호 — 이름은 본다
-    ("a.rar", _rar({"docs/a.txt": b"hello"})), ("b.rar", (DATA / "rar5-crc.rar").read_bytes()),  # 압축 항목 — unrar 없이 목록만
+    ("a.rar", _rar({"docs/a.txt": b"hello"})),                                                   # 압축하지 않은 항목만 든 rar
     ("a.ppt", (DATA / "embedded-simple-2007.ppt").read_bytes()),
 ])
 def test_new_types_accepted(name, data):
@@ -202,6 +202,7 @@ def test_old_office(monkeypatch, ext, entries, ok):
     monkeypatch.setattr(doc_types.olefile, "isOleFile", lambda data=None: True)
     monkeypatch.setattr(doc_types.olefile, "OleFileIO", lambda f: _FakeOle(entries))
     monkeypatch.setattr(doc_types, "_has_macro", lambda data: False)  # 가짜 OLE — 매크로 판정은 진짜 파일로 따로 본다
+    monkeypatch.setattr(doc_types, "_check_embedded", lambda data: None)  # 넣은 개체 판정도 진짜 파일로 따로 본다
     assert doc_types._is_ole_office(b"\0" * 600, ext) is ok
 
 
@@ -255,3 +256,23 @@ def test_detect_runs_in_a_separate_process_with_limits(monkeypatch):
     with pytest.raises(ApiError):
         doc_types.detect(b"hello", "a.txt")
     assert doc_types.time.monotonic() - started < 10
+
+
+def test_compressed_rar_is_refused():
+    """압축된 항목이 있는 rar 는 안을 풀어 볼 수 없어 받지 않는다 (2026-12-18 요청자 결정)"""
+    assert _refused((DATA / "rar5-crc.rar").read_bytes(), "b.rar") == "RAR_COMPRESSED"
+
+
+@pytest.mark.parametrize("name,file", [
+    ("a.doc", "sample_with_lnk_file.doc"),      # 문서 안에 넣은 바로가기(.lnk)
+    ("b.doc", "sample_with_lnk_to_calc.doc"),   # 실행 파일(calc.exe)을 가리키는 개체
+    ("c.ppt", "sample_with_lnk_file.ppt"),      # ppt 본문 안에 압축해 넣은 바로가기
+])
+def test_executables_embedded_in_documents_refused(name, file):
+    """문서 안에 넣은 개체(OLE Package)의 실행 파일 · 바로가기 — 두 번 누르면 실행된다 (2026-12-18). 시험 파일: oletools 0.60.2"""
+    assert _refused((DATA / file).read_bytes(), name) == "EXECUTABLE_NOT_ALLOWED"
+
+
+def test_documents_with_harmless_embedded_objects_pass():
+    assert _ok((DATA / "embedded-simple-2007.docx").read_bytes(), "a.docx") == "docx"  # 글자 파일을 넣은 문서
+    assert _ok((DATA / "embedded-simple-2007.ppt").read_bytes(), "a.ppt") == "ppt"

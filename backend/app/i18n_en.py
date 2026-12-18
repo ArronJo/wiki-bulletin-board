@@ -441,6 +441,7 @@ EN: dict[str, str] = {
         "This file type is not accepted, or the file's content does not match its extension. Documents with macros are not accepted.",
     "압축 파일 안에 다른 압축 파일이 있으면 받지 않습니다 (안쪽을 검사할 수 없습니다).":
         "Archives that contain another archive are not accepted (the inner archive cannot be checked).",
+    "안을 검사할 수 없는 rar 파일입니다. zip 이나 7z 로 압축해 올리세요.": "This RAR file cannot be checked inside. Compress it as ZIP or 7z and upload again.",
     "타임라인을 찾을 수 없습니다.": "Timeline not found.",
     "타임라인 이름은 1~{max}자여야 합니다.": "The timeline name must be 1-{max} characters.",
     "'{name}' 타임라인이 이미 있습니다.": "A timeline named '{name}' already exists.",

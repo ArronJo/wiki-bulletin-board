@@ -244,7 +244,7 @@
     "docTypes": {
       "title": "Upload file types",
       "desc": "Turn each group of file types that can be uploaded to the wiki on or off. Applies to page attachments and timeline documents. Groups that are off are left out of the file picker, and the server refuses them.",
-      "note1": "Each type's content is checked. Files whose content does not match the extension, or that contain macros or executables, are refused even when the group is on. Archives are checked down to their file list, and 7z or rar files whose file list is password-protected are refused.",
+      "note1": "Each type's content is checked. Files whose content does not match the extension, or that contain macros or executables, are refused even when the group is on. Archives are checked down to their file list, and archives that cannot be checked inside (7z or rar with a password-protected file list, compressed rar, archives inside archives) are refused. Executables embedded in documents are also blocked.",
       "note2": "Images placed in the page body (PNG, JPEG, GIF, WebP) can be inserted regardless of this setting. Files already uploaded stay when a group is turned off, and space import only blocks executables.",
       "group": {
         "office": "Office",

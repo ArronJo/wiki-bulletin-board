@@ -17,7 +17,7 @@ def main() -> None:
         ext, mime = doc_types.detect_inline(data, head["filename"], groups)
         out = {"ext": ext, "mime": mime}
     except ApiError as e:
-        out = {"code": e.code}
+        out = {"code": e.code, "status": e.status, "message": e.message}
     sys.stdout.write(json.dumps(out))
 
 
