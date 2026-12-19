@@ -105,6 +105,7 @@ function tempExpired(u: User): boolean {
 
 export default function Users() {
   const { me, reloadTree } = useShell();
+  const isAdmin = me.role !== "member"; // 관리자 = owner 이상 (WikiShell 과 같다)
   const t = useTranslations("admin");
   const tc = useTranslations("common");
   const [list, setList] = useState<User[] | null>(null);
@@ -176,18 +177,23 @@ export default function Users() {
     <div className="mx-auto max-w-7xl px-10 py-6">
       <div className="flex items-center gap-3">
         <h1 className="flex-1 text-2xl font-bold text-slate-900">{t("users.title")}</h1>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
-          {t("users.showDeleted")}
-        </label>
+        {/* 관리자가 아니면 '관리자만 쓸 수 있습니다' 만 — 주소를 직접 친 member 에게 쓸 수 없는 버튼을 보이지 않는다 (2026-12-19 확인) */}
+        {isAdmin && (
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+            {t("users.showDeleted")}
+          </label>
+        )}
         {me.role === "primary-owner" && (
           <button type="button" onClick={() => setResetAll("confirm")} className="rounded border border-red-300 px-4 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50">
             {t("users.resetAll.button")}
           </button>
         )}
-        <button type="button" onClick={() => setCreating(true)} className="rounded bg-blue-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-800">
-          {t("users.create")}
-        </button>
+        {isAdmin && (
+          <button type="button" onClick={() => setCreating(true)} className="rounded bg-blue-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-800">
+            {t("users.create")}
+          </button>
+        )}
       </div>
       {list && list.some((u) => u.inactive) && (
         <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">

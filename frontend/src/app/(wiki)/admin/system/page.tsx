@@ -104,6 +104,8 @@ export default function SystemSettings() {
       <h1 className="text-2xl font-bold text-slate-900">{t("title")}</h1>
       <p className="mt-1 text-sm text-slate-600">{t("intro")}</p>
       <div className="mt-6 flex items-start gap-8">
+      {/* 관리자가 아니면 왼쪽 메뉴 없이 '관리자만 쓸 수 있습니다' 만 (2026-12-19 확인 — 주소를 직접 친 member) */}
+      {me.role !== "member" && (
       <nav aria-label={t("menu.label")} className="sticky top-4 w-56 shrink-0">
         {MENU.map((g) => (
           <div key={g.group} className="mb-8">
@@ -125,6 +127,7 @@ export default function SystemSettings() {
           </div>
         ))}
       </nav>
+      )}
       <div className="min-w-0 max-w-3xl flex-1">
       {error && <p role="alert" className="mb-4 rounded bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       {!s && !error && <p className="text-slate-400">{tc("loading")}</p>}
