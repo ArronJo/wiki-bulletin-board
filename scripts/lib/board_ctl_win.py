@@ -680,13 +680,15 @@ def write_host_check(names: list[str]) -> None:
         f'if ($host !~ "^({alts})$") {{ return 421; }}   # 이 서버 이름이 아니다 (보안 점검 F37)\n', encoding="utf-8")
 
 
-def render_nginx_conf(sigalg: str) -> None:
-    """nginx.conf 를 템플릿에서 만든다. sigalg = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값)"""
+def render_nginx_conf(sigalg: str, server_pq: bool = True) -> None:
+    """nginx.conf 를 템플릿에서 만든다. sigalg = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값),
+    server_pq = 양자내성 키 교환을 거는가 (old_nginx 가 고전 키 교환으로 바꿨으면 False — 로그인 화면이 서버 쪽 까닭으로 알린다)"""
     conf = (ROOT / "scripts" / "lib" / "nginx.conf.template").read_text(encoding="utf-8")
     for k, v in {"WEB_HOST": WEB_HOST, "WEB_PORT": WEB_PORT, "NEXT_PORT": NEXT_PORT, "COLLAB_PORT": COLLAB_PORT,
                  "RUN_DIR": ngx_path(RUN_DIR), "LOG_DIR": ngx_path(LOG_DIR), "BODY_MAX": BODY_MAX,
                  "IMPORT_BODY_MAX": IMPORT_BODY_MAX, "IP_UPLOAD_MAX": IP_UPLOAD_MAX, "API_PORT": API_PORT,
-                 "WORKERS": "auto", "TLS_LEVEL": TLS_LEVEL, "SSL_SIGALG": sigalg}.items():
+                 "WORKERS": "auto", "TLS_LEVEL": TLS_LEVEL, "SSL_SIGALG": sigalg,
+                 "SERVER_PQ": "true" if server_pq else "false"}.items():
         conf = conf.replace(f"@{k}@", str(v))
     (RUN_DIR / "nginx.conf").write_text(conf, encoding="utf-8")
 
@@ -699,8 +701,8 @@ def old_nginx(nginx: str, r: subprocess.CompletedProcess) -> subprocess.Complete
     for _ in range(2):
         out = r.stdout + r.stderr
         if not fixed_sig and 'unknown "ssl_sigalg" variable' in out:
-            render_nginx_conf("")
             fixed_sig = True
+            render_nginx_conf("", not fixed_kx)
             ver = subprocess.run([nginx, "-v"], capture_output=True, text=True, errors="replace",
                                  creationflags=CREATE_NO_WINDOW).stderr.strip()
             err(f"경고: nginx 가 $ssl_sigalg 를 몰라 로그인 화면이 서버 인증서 서명(RSA 경고)을 보이지 못합니다 — {ver}")
@@ -712,6 +714,7 @@ def old_nginx(nginx: str, r: subprocess.CompletedProcess) -> subprocess.Complete
                 lambda _m: f"include {classic};  # 키 교환 — nginx 가 양자내성 그룹을 몰라 nginx-tls-level{TLS_LEVEL}.conf 대신 건다",
                 listen.read_text(encoding="utf-8")), encoding="utf-8")
             fixed_kx = True
+            render_nginx_conf("" if fixed_sig else "$ssl_sigalg", False)   # 로그인 화면이 서버 쪽 까닭으로 알린다
             v = subprocess.run([nginx, "-V"], capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW)
             found = re.findall(r"OpenSSL [0-9.]+", v.stdout + v.stderr)
             err(f"경고: nginx 의 OpenSSL 이 양자내성 키 교환(ML-KEM)을 몰라 WIKI_TLS={TLS_LEVEL} 대신 양자내성이 아닌 키 교환"

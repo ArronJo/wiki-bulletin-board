@@ -632,28 +632,30 @@ pq_cert_fails() {
   printf '%s' "$out" | grep -qF -e "$TLS_PQ_CERT" -e "$TLS_PQ_KEY"
 }
 
-render_nginx_conf() {   # $1 = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값)
+render_nginx_conf() {   # $1 = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값), $2 = server_pq (true · false, 없으면 true)
   sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_PORT@|$COLLAB_PORT|g" \
       -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" -e "s|@TLS_LEVEL@|$TLS|g" \
-      -e "s|@SSL_SIGALG@|$1|g" \
+      -e "s|@SSL_SIGALG@|$1|g" -e "s|@SERVER_PQ@|${2:-true}|g" \
       "$ROOT/scripts/lib/nginx.conf.template" > "$RUN_DIR/nginx.conf"
 }
 
 # 오래된 nginx 견디기 (2026-12-19 요청자 결정) — 배포판 nginx(Ubuntu 24.04: 1.24.0 · OpenSSL 3.0.13 실측)는
 #  - $ssl_sigalg 변수를 모른다 → /api/tls 의 sigalg 를 빈 값으로 (로그인 화면의 RSA 경고만 빠진다)
-#  - ML-KEM 키 교환 그룹을 모른다(OpenSSL 3.5 미만) → 양자내성 아닌 그룹만 건다 (로그인 화면이 '수준 0' 으로 알린다)
+#  - ML-KEM 키 교환 그룹을 모른다(OpenSSL 3.5 미만) → 양자내성 아닌 그룹만 건다 (/api/tls 의 server_pq=false — 로그인 화면이 서버 쪽 까닭으로 알린다)
 # 설정 검사(nginx -t) 오류 글로 판정한다 — 버전 번호로 짐작하지 않는다. 그 밖의 오류는 건드리지 않고 맨 아래 nginx -t 가 찍는다
 old_nginx() {
   local out i fixed_sig="" fixed_kx=""
   for i in 1 2; do
     out="$("$NGINX" -t -q -e "$LOG_DIR/nginx-error.log" -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR" 2>&1)" && return 0
     if [ -z "$fixed_sig" ] && printf '%s' "$out" | grep -qF 'unknown "ssl_sigalg" variable'; then
-      render_nginx_conf ""
       fixed_sig=1
+      if [ -n "$fixed_kx" ]; then render_nginx_conf "" false; else render_nginx_conf ""; fi
       echo "경고: nginx 가 \$ssl_sigalg 를 몰라 로그인 화면이 서버 인증서 서명(RSA 경고)을 보이지 못합니다 — $("$NGINX" -v 2>&1)" >&2
     elif [ "$TLS" != "0" ] && [ -z "$fixed_kx" ] && printf '%s' "$out" | grep -qF 'SSL_CTX_set1_curves_list'; then
       sed -i.bak "s|nginx-tls-level$TLS\.conf;.*|nginx-tls-classic.conf;  # 키 교환 — nginx 가 양자내성 그룹을 몰라 nginx-tls-level$TLS.conf 대신 건다|" "$RUN_DIR/listen.conf" && rm -f "$RUN_DIR/listen.conf.bak"
       fixed_kx=1
+      # 로그인 화면이 서버 쪽 까닭으로 알리게 /api/tls 의 server_pq 를 false 로
+      if [ -n "$fixed_sig" ]; then render_nginx_conf "" false; else render_nginx_conf '$ssl_sigalg' false; fi
       echo "경고: nginx 의 OpenSSL 이 양자내성 키 교환(ML-KEM)을 몰라 WIKI_TLS=$TLS 대신 양자내성이 아닌 키 교환(X25519 · P-384)으로 엽니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
       echo "대안: OpenSSL 3.5 이상으로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/11. 서버 인증서 모드.md)" >&2
     else

@@ -107,10 +107,11 @@ http {
         # 로그인 화면의 HTTPS 보안 수준 안내 — configured 는 서버 설정(WIKI_TLS), level 은 이번 접속에서 실제로 쓴 수준,
         # sigalg 는 서버 인증서 서명 (예: mldsa87 · rsa_pss_rsae_sha256 — RSA 인증서로 붙었으면 화면이 경고한다).
         # nginx 가 직접 답한다 (FastAPI 까지 가지 않는다). add_header 를 쓰지 않아 위 머리글을 물려받는다
-        # @SSL_SIGALG@ 는 기동 스크립트가 $ssl_sigalg 로 바꾼다. 그 변수를 모르는 nginx(1.24 실측)면 빈 값 — 화면은 서명을 모르는 것으로 본다
+        # @SSL_SIGALG@ 는 기동 스크립트가 $ssl_sigalg 로 바꾼다. 그 변수를 모르는 nginx(1.24 실측)면 빈 값 — 화면은 서명을 모르는 것으로 본다.
+        # @SERVER_PQ@ 는 보통 true. nginx 의 OpenSSL 이 ML-KEM 을 몰라 고전 키 교환으로 띄웠으면 false — 화면이 서버 쪽 까닭으로 알린다
         location = /api/tls {
             default_type application/json;
-            return 200 '{"configured":@TLS_LEVEL@,"group":"$ssl_curve","level":"$wiki_tls_level","sigalg":"@SSL_SIGALG@"}';
+            return 200 '{"configured":@TLS_LEVEL@,"server_pq":@SERVER_PQ@,"group":"$ssl_curve","level":"$wiki_tls_level","sigalg":"@SSL_SIGALG@"}';
         }
 
         location = /collab {
