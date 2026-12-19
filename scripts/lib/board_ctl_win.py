@@ -519,8 +519,9 @@ def cmd_start() -> int:
         return 1
     text = read_console()
     for line in text.splitlines():
-        # 경고: — 관리 프로세스가 찍는 경고(예: WIKI_TLS=0 HTTPS 끔)는 콘솔에만 남아 화면에 안 보였다 (2026-12-19 실측)
-        if re.match(r"^(경고: |nginx = |branding = |자체 서명 인증서|인증서를 키 폴더로)|.*INFO wiki (audit|password_pepper) = ", line):
+        # 경고: — 관리 프로세스가 찍는 경고(예: WIKI_TLS=0 HTTPS 끔)는 콘솔에만 남아 화면에 안 보였다 (2026-12-19 실측).
+        # 서버 인증서 = · 대안: 도 board-ctl.sh 처럼 보인다
+        if re.match(r"^(경고: |대안: |nginx = |서버 인증서 = |branding = |자체 서명 인증서|인증서를 키 폴더로)|.*INFO wiki (audit|password_pepper) = ", line):
             print(line)
     m = re.search(r"=+ 최초 등록 토큰 =+\n.*?\n=+\s*$", text, re.S | re.M)
     if m:
@@ -767,7 +768,13 @@ def prepare_nginx(nginx: str) -> None:
     render_nginx_conf("$ssl_sigalg")   # 모르는 nginx 면 아래 old_nginx 가 빈 값으로 다시 쓴다
     r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
                        creationflags=CREATE_NO_WINDOW)
-    if r.returncode != 0 and TLS_CERT_MODE == "both" and TLS_CERTS.stat().st_size:
+    # 'ML-DSA 를 읽지 못했다' 는 nginx 오류에 ML-DSA 인증서 · 키 경로가 나올 때만 본다 (board-ctl.sh pq_cert_fails 와 같다).
+    # 예전에는 다른 까닭의 실패(오래된 nginx 의 키 교환 그룹 등)에도 RSA 로 바꾸고 이 문구를 찍어 실제 원인을 가렸다
+    def pq_cert_fails(res: subprocess.CompletedProcess) -> bool:
+        return res.returncode != 0 and any(p in res.stdout + res.stderr for p in
+                                           (ngx_path(TLS_PQ_CERT), ngx_path(TLS_PQ_KEY), str(TLS_PQ_CERT), str(TLS_PQ_KEY)))
+
+    if pq_cert_fails(r) and TLS_CERT_MODE == "both" and TLS_CERTS.stat().st_size:
         # 양자내성 인증서를 nginx 의 OpenSSL 이 읽지 못하면(ML-DSA 를 모르는 OpenSSL) RSA 인증서만 걸고 크게 알린다 — 기동은 막지 않는다
         TLS_CERTS.write_text(f"ssl_certificate {ngx_path(TLS_CERT)};\nssl_certificate_key {ngx_path(TLS_KEY)};\n", encoding="utf-8")
         TLS_CA.write_bytes(TLS_CERT.read_bytes())
@@ -780,7 +787,7 @@ def prepare_nginx(nginx: str) -> None:
                            creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0:
         r = old_nginx(nginx, r)
-    if r.returncode != 0 and TLS_CERT_MODE == "mldsa":
+    if TLS_CERT_MODE == "mldsa" and pq_cert_fails(r):
         err("오류: mldsa 모드인데 nginx 설정 검사에 실패했습니다 — nginx 가 ML-DSA-87 인증서를 읽지 못했을 수 있습니다 (nginx -V 로 OpenSSL 확인)")
         err(f'대안: WIKI_TLS_CERT_MODE=both 로 기동하거나(RSA 로 받는다), 키 파일이 깨졌으면 del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" 후 다시 시작')
     if r.returncode != 0:
