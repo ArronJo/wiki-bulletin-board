@@ -181,12 +181,18 @@ busy_ports() {
 # 그 포트를 듣는 프로세스 번호 — lsof, 없으면 ss. 둘 다 없으면 2 로 끝낸다.
 # 다른 계정의 프로세스는 권한이 없어 보이지 않는다 — 그래서 '듣는 프로세스가 안 보임' 도 내 것이 아닌 것으로 본다
 port_owners() {
+  local found=""
   if command -v lsof >/dev/null 2>&1; then
-    lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | sort -u
+    found="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | sort -u)"
+  fi
+  # lsof 가 비면 ss 로 한 번 더 — WSL Ubuntu 24.04 의 lsof 4.95 는 이름을 바꾼 Next.js(next-server)를 찾지 못했다
+  # (2026-12-19 실측: lsof 빈 값, 같은 순간 ss 는 pid 를 보였다). 둘 다 비면 지금처럼 '내 것이 아님' 이다
+  if [ -n "$found" ]; then
+    printf '%s\n' "$found"
   elif command -v ss >/dev/null 2>&1; then
     ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u
-  else
-    return 2
+  elif ! command -v lsof >/dev/null 2>&1; then
+    return 2   # 둘 다 없다 — 확인할 수 없음 (lsof 만 있고 빈 값이면 위에서 빈 값 = 내 것이 아님)
   fi
 }
 
@@ -346,7 +352,7 @@ cmd_start() {
     echo "${START_WAIT}초 안에 응답이 없습니다. '$(basename "$0") tail' 로 확인하세요." >&2
     return 1
   fi
-  grep -E "^(nginx = |자체 서명 인증서|인증서를 키 폴더로|경고: nginx 가 양자내성|서버 인증서 = |경고: ML-DSA 를 지원하지|대안: ML-DSA|대안: 키 파일이 깨졌으면|.*INFO wiki audit = )" "$CONSOLE" || true
+  grep -E "^(nginx = |자체 서명 인증서|인증서를 키 폴더로|서버 인증서 = |경고: |대안: |.*INFO wiki audit = )" "$CONSOLE" || true
   # 최초 설정 전이면 토큰 안내를 보여 준다 (토큰은 콘솔에만 있다)
   if grep -q "최초 등록 토큰" "$CONSOLE"; then
     sed -n '/==== 최초 등록 토큰 ====/,/^=*$/p' "$CONSOLE"
@@ -626,6 +632,36 @@ pq_cert_fails() {
   printf '%s' "$out" | grep -qF -e "$TLS_PQ_CERT" -e "$TLS_PQ_KEY"
 }
 
+render_nginx_conf() {   # $1 = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값)
+  sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_PORT@|$COLLAB_PORT|g" \
+      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" -e "s|@TLS_LEVEL@|$TLS|g" \
+      -e "s|@SSL_SIGALG@|$1|g" \
+      "$ROOT/scripts/lib/nginx.conf.template" > "$RUN_DIR/nginx.conf"
+}
+
+# 오래된 nginx 견디기 (2026-12-19 요청자 결정) — 배포판 nginx(Ubuntu 24.04: 1.24.0 · OpenSSL 3.0.13 실측)는
+#  - $ssl_sigalg 변수를 모른다 → /api/tls 의 sigalg 를 빈 값으로 (로그인 화면의 RSA 경고만 빠진다)
+#  - ML-KEM 키 교환 그룹을 모른다(OpenSSL 3.5 미만) → 양자내성 아닌 그룹만 건다 (로그인 화면이 '수준 0' 으로 알린다)
+# 설정 검사(nginx -t) 오류 글로 판정한다 — 버전 번호로 짐작하지 않는다. 그 밖의 오류는 건드리지 않고 맨 아래 nginx -t 가 찍는다
+old_nginx() {
+  local out i fixed_sig="" fixed_kx=""
+  for i in 1 2; do
+    out="$("$NGINX" -t -q -e "$LOG_DIR/nginx-error.log" -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR" 2>&1)" && return 0
+    if [ -z "$fixed_sig" ] && printf '%s' "$out" | grep -qF 'unknown "ssl_sigalg" variable'; then
+      render_nginx_conf ""
+      fixed_sig=1
+      echo "경고: nginx 가 \$ssl_sigalg 를 몰라 로그인 화면이 서버 인증서 서명(RSA 경고)을 보이지 못합니다 — $("$NGINX" -v 2>&1)" >&2
+    elif [ "$TLS" != "0" ] && [ -z "$fixed_kx" ] && printf '%s' "$out" | grep -qF 'SSL_CTX_set1_curves_list'; then
+      sed -i.bak "s|nginx-tls-level$TLS\.conf;.*|nginx-tls-classic.conf;  # 키 교환 — nginx 가 양자내성 그룹을 몰라 nginx-tls-level$TLS.conf 대신 건다|" "$RUN_DIR/listen.conf" && rm -f "$RUN_DIR/listen.conf.bak"
+      fixed_kx=1
+      echo "경고: nginx 의 OpenSSL 이 양자내성 키 교환(ML-KEM)을 몰라 WIKI_TLS=$TLS 대신 양자내성이 아닌 키 교환(X25519 · P-384)으로 엽니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
+      echo "대안: OpenSSL 3.5 이상으로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/11. 서버 인증서 모드.md)" >&2
+    else
+      return 0
+    fi
+  done
+}
+
 prepare_nginx() {
   local scheme
   : > "$RUN_DIR/stream.conf"; : > "$RUN_DIR/http-extra.conf"   # 내 PC 전용 모드에서만 아래가 채운다
@@ -661,9 +697,8 @@ prepare_nginx() {
       write_host_check "localhost 127.0.0.1 [::1] $WEB_HOST $(tls_names | tr ',' '\n' | sed 's/^[A-Z]*://' | tr '\n' ' ')"
     fi
   fi
-  sed -e "s|@WEB_HOST@|$WEB_HOST|g" -e "s|@WEB_PORT@|$WEB_PORT|g" -e "s|@NEXT_PORT@|$NEXT_PORT|g" -e "s|@COLLAB_PORT@|$COLLAB_PORT|g" \
-      -e "s|@RUN_DIR@|$RUN_DIR|g" -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@BODY_MAX@|$BODY_MAX|g" -e "s|@IMPORT_BODY_MAX@|$IMPORT_BODY_MAX|g" -e "s|@IP_UPLOAD_MAX@|$IP_UPLOAD_MAX|g" -e "s|@API_PORT@|$API_PORT|g" -e "s|@WORKERS@|$WORKERS|g" -e "s|@TLS_LEVEL@|$TLS|g" \
-      "$ROOT/scripts/lib/nginx.conf.template" > "$RUN_DIR/nginx.conf"
+  local sigalg='$ssl_sigalg'   # 모르는 nginx 면 아래 old_nginx 가 빈 값으로 다시 쓴다
+  render_nginx_conf "$sigalg"
   # both 모드에서 nginx 의 OpenSSL 이 ML-DSA 인증서를 읽지 못하면 RSA 만 걸고 크게 알린다 — 기동은 막지 않는다.
   # mldsa 모드는 내려갈 곳이 없으므로 아래 nginx -t 가 실패해 기동이 멈춘다.
   # 'ML-DSA 를 읽지 못했다' 는 nginx 오류에 ML-DSA 인증서 경로가 나올 때만 말한다 — 예전에는 다른 까닭(다른 인증서 파일 없음 ·
@@ -675,6 +710,7 @@ prepare_nginx() {
     echo "대안: ML-DSA 를 지원하는 OpenSSL 로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/design/03. 아키텍처.md §2-8)" >&2
     echo "대안: 키 파일이 깨졌으면 지우고 다시 시작하면 새로 만듭니다 — rm \"$TLS_PQ_CERT\" \"$TLS_PQ_KEY\" (그 인증서를 신뢰 등록한 PC 는 다시 등록해야 한다)" >&2
   fi
+  old_nginx
   if [ "$TLS_CERT_MODE" = "mldsa" ] && pq_cert_fails; then
     echo "오류: mldsa 모드인데 nginx 가 ML-DSA-87 인증서를 읽지 못했습니다 — $("$NGINX" -V 2>&1 | grep -o 'OpenSSL [0-9.]*' | tail -1)" >&2
     echo "대안: WIKI_TLS_CERT_MODE=both 로 기동하거나(RSA 로 받는다), 키 파일이 깨졌으면 rm \"$TLS_PQ_CERT\" \"$TLS_PQ_KEY\" 후 다시 시작" >&2

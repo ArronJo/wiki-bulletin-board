@@ -680,6 +680,52 @@ def write_host_check(names: list[str]) -> None:
         f'if ($host !~ "^({alts})$") {{ return 421; }}   # 이 서버 이름이 아니다 (보안 점검 F37)\n', encoding="utf-8")
 
 
+def render_nginx_conf(sigalg: str) -> None:
+    """nginx.conf 를 템플릿에서 만든다. sigalg = /api/tls 의 sigalg 자리에 넣을 값 ($ssl_sigalg 또는 빈 값)"""
+    conf = (ROOT / "scripts" / "lib" / "nginx.conf.template").read_text(encoding="utf-8")
+    for k, v in {"WEB_HOST": WEB_HOST, "WEB_PORT": WEB_PORT, "NEXT_PORT": NEXT_PORT, "COLLAB_PORT": COLLAB_PORT,
+                 "RUN_DIR": ngx_path(RUN_DIR), "LOG_DIR": ngx_path(LOG_DIR), "BODY_MAX": BODY_MAX,
+                 "IMPORT_BODY_MAX": IMPORT_BODY_MAX, "IP_UPLOAD_MAX": IP_UPLOAD_MAX, "API_PORT": API_PORT,
+                 "WORKERS": "auto", "TLS_LEVEL": TLS_LEVEL, "SSL_SIGALG": sigalg}.items():
+        conf = conf.replace(f"@{k}@", str(v))
+    (RUN_DIR / "nginx.conf").write_text(conf, encoding="utf-8")
+
+
+def old_nginx(nginx: str, r: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
+    """오래된 nginx 견디기 — board-ctl.sh old_nginx 와 같다 (2026-12-19 요청자 결정). 배포판 nginx(Ubuntu 24.04: 1.24.0 ·
+    OpenSSL 3.0.13 실측)는 $ssl_sigalg 를 모르고(→ /api/tls 의 sigalg 를 빈 값), ML-KEM 키 교환 그룹을 모른다(→ 양자내성 아닌
+    그룹만, 로그인 화면이 '수준 0' 으로 알린다). 설정 검사 오류 글로 판정한다. 그 밖의 오류는 그대로 돌려준다"""
+    fixed_sig = fixed_kx = False
+    for _ in range(2):
+        out = r.stdout + r.stderr
+        if not fixed_sig and 'unknown "ssl_sigalg" variable' in out:
+            render_nginx_conf("")
+            fixed_sig = True
+            ver = subprocess.run([nginx, "-v"], capture_output=True, text=True, errors="replace",
+                                 creationflags=CREATE_NO_WINDOW).stderr.strip()
+            err(f"경고: nginx 가 $ssl_sigalg 를 몰라 로그인 화면이 서버 인증서 서명(RSA 경고)을 보이지 못합니다 — {ver}")
+        elif TLS and not fixed_kx and "SSL_CTX_set1_curves_list" in out:
+            listen = RUN_DIR / "listen.conf"
+            classic = ngx_path(ROOT / "scripts" / "lib" / "nginx-tls-classic.conf")
+            listen.write_text(re.sub(
+                rf"include [^\n]*nginx-tls-level{TLS_LEVEL}\.conf;[^\n]*",
+                lambda _m: f"include {classic};  # 키 교환 — nginx 가 양자내성 그룹을 몰라 nginx-tls-level{TLS_LEVEL}.conf 대신 건다",
+                listen.read_text(encoding="utf-8")), encoding="utf-8")
+            fixed_kx = True
+            v = subprocess.run([nginx, "-V"], capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW)
+            found = re.findall(r"OpenSSL [0-9.]+", v.stdout + v.stderr)
+            err(f"경고: nginx 의 OpenSSL 이 양자내성 키 교환(ML-KEM)을 몰라 WIKI_TLS={TLS_LEVEL} 대신 양자내성이 아닌 키 교환"
+                f"(X25519 · P-384)으로 엽니다 — {found[-1] if found else 'OpenSSL 버전 모름'}")
+            err("대안: OpenSSL 3.5 이상으로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/11. 서버 인증서 모드.md)")
+        else:
+            return r
+        r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
+                           creationflags=CREATE_NO_WINDOW)
+        if r.returncode == 0:
+            return r
+    return r
+
+
 def prepare_nginx(nginx: str) -> None:
     (RUN_DIR / "stream.conf").write_text("", encoding="utf-8")
     (RUN_DIR / "http-extra.conf").write_text("", encoding="utf-8")
@@ -715,13 +761,7 @@ def prepare_nginx(nginx: str) -> None:
     (RUN_DIR / "listen.conf").write_text(listen + "\n", encoding="utf-8")
     for d in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi", "logs", "temp"):
         (RUN_DIR / d).mkdir(exist_ok=True)
-    conf = (ROOT / "scripts" / "lib" / "nginx.conf.template").read_text(encoding="utf-8")
-    for k, v in {"WEB_HOST": WEB_HOST, "WEB_PORT": WEB_PORT, "NEXT_PORT": NEXT_PORT, "COLLAB_PORT": COLLAB_PORT,
-                 "RUN_DIR": ngx_path(RUN_DIR), "LOG_DIR": ngx_path(LOG_DIR), "BODY_MAX": BODY_MAX,
-                 "IMPORT_BODY_MAX": IMPORT_BODY_MAX, "IP_UPLOAD_MAX": IP_UPLOAD_MAX, "API_PORT": API_PORT,
-                 "WORKERS": "auto", "TLS_LEVEL": TLS_LEVEL}.items():
-        conf = conf.replace(f"@{k}@", str(v))
-    (RUN_DIR / "nginx.conf").write_text(conf, encoding="utf-8")
+    render_nginx_conf("$ssl_sigalg")   # 모르는 nginx 면 아래 old_nginx 가 빈 값으로 다시 쓴다
     r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
                        creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0 and TLS_CERT_MODE == "both" and TLS_CERTS.stat().st_size:
@@ -735,6 +775,8 @@ def prepare_nginx(nginx: str) -> None:
         err(f'대안: 키 파일이 깨졌으면 지우고 다시 시작하면 새로 만듭니다 — del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" (그 인증서를 신뢰 등록한 PC 는 다시 등록해야 한다)')
         r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
                            creationflags=CREATE_NO_WINDOW)
+    if r.returncode != 0:
+        r = old_nginx(nginx, r)
     if r.returncode != 0 and TLS_CERT_MODE == "mldsa":
         err("오류: mldsa 모드인데 nginx 설정 검사에 실패했습니다 — nginx 가 ML-DSA-87 인증서를 읽지 못했을 수 있습니다 (nginx -V 로 OpenSSL 확인)")
         err(f'대안: WIKI_TLS_CERT_MODE=both 로 기동하거나(RSA 로 받는다), 키 파일이 깨졌으면 del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" 후 다시 시작')
