@@ -158,25 +158,25 @@ def key_command(cmd: str, version: int | None, out=None) -> int:
         if cmd == "rotate-audit-key":
             old, new = audit.rotate_key(settings)
             print(f"감사 로그 키 v{new} 을 만들었습니다 (이전 v{old}): {settings.audit_key_path}", file=out)
-            print("서버를 다시 시작하면 모든 감사 로그를 새 키로 다시 잇습니다: ./scripts/board-ctl.sh restart", file=out)
+            print(f"서버를 다시 시작하면 모든 감사 로그를 새 키로 다시 잇습니다: {_restart_cmd()}", file=out)
             print(f"기동 로그의 'audit = … key v{new} … 다시 이음' 을 확인한 뒤, 옛 키는 retire-audit-key {old} 로 지울 수 있습니다", file=out)
             print("  (지우면 그 키로 만든 옛 백업을 되살렸을 때 감사 로그 사슬을 검증할 수 없습니다)", file=out)
-            print("키 백업을 다시 만드세요: ./scripts/keys.sh export <백업파일>", file=out)
+            print(f"키 백업을 다시 만드세요: {_keys_export_cmd()}", file=out)
             _audit_quietly(settings, "audit.key_rotate", {"from": old, "to": new})
             return 0
         if cmd == "rotate-secret-key":
             old, new = secret_store.rotate_key(settings)
             print(f"비밀값 키 v{new} 을 만들었습니다 (이전 v{old}): {settings.secret_key_path}", file=out)
-            print("서버를 다시 시작하면 비밀값 · 업로드 파일을 새 키로 다시 암호화합니다: ./scripts/board-ctl.sh restart", file=out)
+            print(f"서버를 다시 시작하면 비밀값 · 업로드 파일을 새 키로 다시 암호화합니다: {_restart_cmd()}", file=out)
             print(f"옮긴 뒤 secret-key-status 로 v{old} 사용이 0 인지 보고 retire-secret-key {old} 로 지웁니다", file=out)
-            print("키 백업을 다시 만드세요: ./scripts/keys.sh export <백업파일>", file=out)
+            print(f"키 백업을 다시 만드세요: {_keys_export_cmd()}", file=out)
             _audit_quietly(settings, "system.secret_key_rotate", {"from": old, "to": new})
             return 0
         conn = connect(settings.db_path)
         try:
             if cmd == "retire-audit-key":
                 audit.retire_key(settings, conn, version)
-                print(f"감사 로그 키 v{version} 을 지웠습니다. 키 백업을 다시 만드세요: ./scripts/keys.sh export <백업파일>", file=out)
+                print(f"감사 로그 키 v{version} 을 지웠습니다. 키 백업을 다시 만드세요: {_keys_export_cmd()}", file=out)
                 conn.close()
                 _audit_quietly(settings, "audit.key_retire", {"version": version})
                 return 0
@@ -191,7 +191,7 @@ def key_command(cmd: str, version: int | None, out=None) -> int:
                     print(f"  v{v}  비밀값 {u['secrets']}건 · 업로드 파일 {u['files']}개 · 유출 안내 조회 {u['lookup']}건{note}", file=out)
                 return 0
             secret_store.retire_key(settings, conn, version)
-            print(f"비밀값 키 v{version} 을 지웠습니다. 키 백업을 다시 만드세요: ./scripts/keys.sh export <백업파일>", file=out)
+            print(f"비밀값 키 v{version} 을 지웠습니다. 키 백업을 다시 만드세요: {_keys_export_cmd()}", file=out)
         finally:
             conn.close()
         _audit_quietly(settings, "system.secret_key_retire", {"version": version})
@@ -291,6 +291,8 @@ def _key_paths(settings) -> dict[str, Path]:
 def keys_export(target: Path, read_secret: Callable[[str], str] | None = None) -> int:
     from . import key_backup
     from .passwords import check_password_rule
+    if read_secret is None and _needs_terminal():  # 없으면 Windows 에서 입력이 NUL · 파이프일 때 끝없이 기다렸다 (2026-12-19 실측)
+        return 2
     read_secret = read_secret or getpass.getpass
     settings = load_settings()
     target = target.expanduser().resolve()
@@ -329,6 +331,8 @@ def keys_export(target: Path, read_secret: Callable[[str], str] | None = None) -
 
 def keys_import(source: Path, overwrite: bool, read_secret: Callable[[str], str] | None = None) -> int:
     from . import key_backup
+    if read_secret is None and _needs_terminal():  # keys_export 와 같은 까닭
+        return 2
     read_secret = read_secret or getpass.getpass
     settings = load_settings()
     source = source.expanduser().resolve()
@@ -366,8 +370,37 @@ def keys_import(source: Path, overwrite: bool, read_secret: Callable[[str], str]
     return 0
 
 
+def _stdin_is_console() -> bool:
+    """입력이 사람이 치는 터미널인가. getpass 는 터미널이 아니면 암호를 받지 못한다.
+    - macOS · Linux: isatty() 로 충분하다 (/dev/null · 파이프는 False)
+    - Windows: isatty() 가 NUL 에도 True 를 돌려준다 — 예약 작업처럼 입력이 NUL 이면 getpass 가 끝없이 기다렸다
+      (2026-12-19 실측). 그래서 콘솔 입력 핸들일 때만 성공하는 GetConsoleMode 로 한 번 더 본다"""
+    if not sys.stdin.isatty():
+        return False
+    if os.name != "nt":
+        return True
+    import ctypes
+    import msvcrt
+    mode = ctypes.c_uint32()
+    handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # type: ignore[attr-defined]
+    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # type: ignore[attr-defined]
+
+
+def _script(posix: str, windows: str) -> str:
+    """안내에 적는 명령 — Windows 에는 .sh 가 없고 pwa-local 도 없다 (scripts/lib/board_ctl_win.py 첫머리)"""
+    return windows if os.name == "nt" else posix
+
+
+def _restart_cmd() -> str:
+    return _script("./scripts/board-ctl.sh restart", r"scripts\board-ctl.bat restart")
+
+
+def _keys_export_cmd() -> str:
+    return _script("./scripts/keys.sh export <백업파일>", r"scripts\keys.bat export <백업파일>")
+
+
 def _needs_terminal() -> bool:
-    if sys.stdin.isatty():
+    if _stdin_is_console():
         return False
     print("암호를 입력받을 수 없습니다. 터미널 앱에서 직접 실행하세요.", file=sys.stderr)
     return True
@@ -423,7 +456,7 @@ def db_export(target: Path, read_secret: Callable[[str], str] | None = None) -> 
         print(str(exc), file=sys.stderr)
         return exc.code
     print(f"DB 백업을 만들었습니다: {target} ({size / (1024 * 1024):.1f}MB)")
-    print("이 파일과 암호를 함께 두지 마세요. 키는 들어 있지 않습니다 (scripts/keys.sh).")
+    print(f"이 파일과 암호를 함께 두지 마세요. 키는 들어 있지 않습니다 ({_script('scripts/keys.sh', r'scripts\keys.bat')}).")
     note = _audit_quietly(settings, "backup.export", {"file": target.name, "bytes": size})
     if note:
         print(note)
@@ -443,7 +476,8 @@ def db_import(source: Path, read_secret: Callable[[str], str] | None = None,
         print(f"파일이 없습니다: {source}", file=sys.stderr)
         return 2
     if _server_running():
-        print("서버가 떠 있습니다. 먼저 멈추세요: ./scripts/pwa-local.sh stop", file=sys.stderr)
+        print(f"서버가 떠 있습니다. 먼저 멈추세요: {_script('./scripts/pwa-local.sh stop', r'scripts\board-ctl.bat stop')}",
+              file=sys.stderr)
         return 5
     pw = read_secret("백업 암호: ")
     print("지금 데이터를 이 백업으로 바꿉니다. 지금 데이터는 *.before-restore-<시각> 으로 남깁니다.")
@@ -457,7 +491,7 @@ def db_import(source: Path, read_secret: Callable[[str], str] | None = None,
         return exc.code
     print(f"되살렸습니다: {source.name}")
     print(f"이전 데이터: db.before-restore-{stamp} · uploads.before-restore-{stamp}")
-    print("서버를 시작하세요: ./scripts/pwa-local.sh start --no-tail")
+    print(f"서버를 시작하세요: {_script('./scripts/pwa-local.sh start --no-tail', r'scripts\board-ctl.bat start')}")
     return 0
 
 
@@ -592,7 +626,7 @@ def pepper_command(cmd: str, version: int | None) -> int:
                 audit.append(conn, at=at, action="auth.pepper_rotate",
                              detail={"from": old, "to": new, "os_user": os.environ.get("USER")})
             print(f"페퍼 키 v{new} 을 만들었습니다 (이전 v{old}). 키 파일을 다시 보관하세요: {ring.path}")
-            print("서버를 다시 시작해야 새 버전으로 해시합니다: ./scripts/board-ctl.sh restart")
+            print(f"서버를 다시 시작해야 새 버전으로 해시합니다: {_restart_cmd()}")
             print("옛 버전 사용자는 다음 로그인 때 새 버전으로 바뀝니다. 남은 수는 pepper-status 로 봅니다.")
             return 0
         assert version is not None

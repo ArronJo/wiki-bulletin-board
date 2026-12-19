@@ -3,6 +3,17 @@
 이 프로젝트의 바뀐 점을 날짜순(최근이 위)으로 적는다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 를 따른다.
 보안 점검 번호(예: 5차 F12)는 그 회차 점검 보고서의 발견 번호다.
 
+## 2026-12-19
+
+### 수정
+
+- Windows: 빌드(build.bat)가 설치 폴더 권한을 좁히면서 그 아래 파일의 권한을 모두 지워, 소스 · 데이터 · 키 파일을 아무도 열 수 없게 되던 문제를 고쳤다. 같은 방식이라 서버를 두 번째 띄울 때부터 DB · 키 파일이 잠길 수 있었다
+- Windows: 라이선스 목록 검사가 Windows 에서만 설치되는 패키지(win-unicode-console) 때문에 빌드를 멈추던 문제. requirements.txt 에 `; platform_system == "Windows"` 처럼 OS 조건을 적을 수 있다
+- Windows: 서버 인증서 mldsa 모드로 띄우면 상태 확인이 실패해 기동이 실패로 끝나던 문제 — 파이썬이 ML-DSA 를 모르면 node 로 다시 확인한다
+- Windows: WIKI_TLS=0(HTTPS 끔) 경고가 화면에 나오지 않던 문제
+- 백업 · 키 명령(db-backup · keys)을 터미널 없이(예약 작업 등) 실행하면 암호 입력을 끝없이 기다리던 문제 — 바로 종료코드 2 로 끝난다. keys export · import 도 터미널이 아니면 거절한다
+- Windows 에서 백업 · 키 · 재시작 안내가 .sh 명령으로 나오던 것을 .bat 명령으로. db-backup.bat 출력을 파일로 받으면 한글이 깨지던 것
+
 ## 2026-12-18
 
 ### 추가

@@ -39,3 +39,4 @@ typing_extensions==4.16.0
 ua-parser==1.0.2
 ua-parser-builtins==202610
 uvicorn==0.54.0
+win-unicode-console==0.5 ; platform_system == "Windows"

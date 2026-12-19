@@ -115,7 +115,7 @@ TLS_PQ_KEY = (KEY_DIR or DATA_DIR) / "tls-mldsa-87.key"
 TLS_CERT_MODE = (ENV.get("WIKI_TLS_CERT_MODE") or "both").strip().lower().replace("-", "").replace("_", "")
 TLS_CERTS = RUN_DIR / "tls-certs.conf"   # nginx 에 거는 인증서 줄 — ensure_cert 가 모드대로 쓴다
 TLS_CA = RUN_DIR / "tls-ca.pem"   # 상태 확인이 믿을 인증서 묶음 (모드가 거는 인증서 전부).
-# 상태 확인은 이 스크립트를 돌리는 파이썬의 ssl 로 한다 — 그 파이썬의 OpenSSL 이 ML-DSA 를 모르면 mldsa 모드의 상태 확인이 실패한다 (Windows 에서는 미확인)
+# 상태 확인은 이 스크립트를 돌리는 파이썬의 ssl 로 한다 — 그 파이썬의 OpenSSL 이 ML-DSA 를 모르면(3.5 미만) 실패할 때 node 로 한 번 더 본다 (health_body)
 TLS_DAYS = 825            # Apple 기기가 서버 인증서로 받아 주는 최대 유효 기간
 START_WAIT = 90           # start 가 응답을 기다리는 최대 초 (Windows 는 첫 기동이 느리다)
 STOP_WAIT = 20
@@ -357,6 +357,29 @@ def health_url() -> str:
     return f"{'https' if TLS else 'http'}://{host}:{WEB_PORT}/api/health"
 
 
+# mldsa 모드 상태 확인용 — node 의 OpenSSL 로 접속한다. 인증서는 ca 로 검증한다 (파이썬 쪽과 같다)
+_NODE_HEALTH = r"""
+const [url, ca, ms] = process.argv.slice(1);
+const req = require("https").get(url, { ca: require("fs").readFileSync(ca), timeout: Number(ms) }, (r) => {
+  let b = ""; r.setEncoding("utf8"); r.on("data", (d) => (b += d)); r.on("end", () => process.stdout.write(b));
+});
+req.on("timeout", () => req.destroy(new Error("timeout")));
+req.on("error", () => process.exit(1));
+"""
+
+
+def _node_health_body(ca: Path, timeout: float) -> str | None:
+    node = shutil.which("node")
+    if not node or not ca.is_file():
+        return None
+    try:
+        r = subprocess.run([node, "-e", _NODE_HEALTH, health_url(), str(ca), str(int(timeout * 1000))],
+                           capture_output=True, timeout=timeout + 5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 and r.stdout else None
+
+
 def health_body(timeout: float = 2) -> str | None:
     ca = TLS_CA if TLS_CA.is_file() else TLS_CERT
     ctx = ssl.create_default_context(cafile=str(ca)) if TLS and ca.is_file() else None
@@ -364,7 +387,13 @@ def health_body(timeout: float = 2) -> str | None:
         with urllib.request.urlopen(health_url(), timeout=timeout, context=ctx) as r:
             return r.read().decode("utf-8", "replace")
     except Exception:  # noqa: BLE001 — 응답이 없으면 없다고 본다
-        return None
+        pass
+    # 이 파이썬의 OpenSSL 이 3.5 미만이면 ML-DSA 를 몰라 mldsa 모드 서버에 접속하지 못한다 (2026-12-19 실측: Windows 파이썬
+    # 3.12.10 · OpenSSL 3.0.16 → handshake failure, 같은 PC node v24 · OpenSSL 3.5.7 → 200). 그때만 node 로 한 번 더 본다.
+    # 모드로 가르지 않는다 — 'restart mldsa' 처럼 한 번만 준 모드는 뒤의 status 가 모른다. node 는 기동에 원래 필요하다
+    if TLS and ssl.OPENSSL_VERSION_INFO < (3, 5):
+        return _node_health_body(ca, timeout)
+    return None
 
 
 def healthy() -> bool:
@@ -490,7 +519,8 @@ def cmd_start() -> int:
         return 1
     text = read_console()
     for line in text.splitlines():
-        if re.match(r"^(nginx = |branding = |자체 서명 인증서|인증서를 키 폴더로)|.*INFO wiki (audit|password_pepper) = ", line):
+        # 경고: — 관리 프로세스가 찍는 경고(예: WIKI_TLS=0 HTTPS 끔)는 콘솔에만 남아 화면에 안 보였다 (2026-12-19 실측)
+        if re.match(r"^(경고: |nginx = |branding = |자체 서명 인증서|인증서를 키 폴더로)|.*INFO wiki (audit|password_pepper) = ", line):
             print(line)
     m = re.search(r"=+ 최초 등록 토큰 =+\n.*?\n=+\s*$", text, re.S | re.M)
     if m:

@@ -42,7 +42,9 @@ rem Resolve the file against the caller's directory BEFORE the cd below.
 set "FILE=%~f2"
 
 cd /d "%ROOT%\backend"
-"%PY%" -m app.cli %SUB% "%FILE%"
+rem UTF-8 output like the other .bat files; otherwise redirected output is in the console code page.
+set "PYTHONIOENCODING=utf-8"
+"%PY%" -X utf8 -m app.cli %SUB% "%FILE%"
 exit /b %ERRORLEVEL%
 
 :usage_ok

@@ -64,9 +64,18 @@ def restrict_dir(path: Path) -> None:
                        "다른 계정이 만든 것일 수 있습니다. 안의 내용을 확인한 뒤 그것만 지우거나, 믿을 수 있으면 관리자 명령 프롬프트에서 "
                        f'icacls "{bad}" /setowner "%USERNAME%" 로 소유자를 바꾸고 다시 하세요. '
                        "키 폴더라면 그 안의 키는 남이 읽었을 수 있으니 쓰지 마세요")
-    r = subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r",
-                        f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"],
-                       capture_output=True, text=True, errors="replace")
-    if r.returncode != 0:
-        raise AclError(f"폴더 권한을 좁히지 못했습니다: {path}\n{(r.stdout + r.stderr).strip()[-500:]}",
-                       f'관리자 명령 프롬프트에서 icacls "{path}" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" /T 를 실행한 뒤 다시 하세요')
+    # 맨 위 폴더만 좁히고(/T 없음), 아래는 전부 그 폴더에서 물려받게 되돌린다.
+    # 한 줄에 /T 를 붙이면 안 된다 — 아래 파일마다 /inheritance:r 가 물려받던 권한을 지우는데, 넣는 권한은 폴더용 상속 표시
+    # (OI)(CI) 라 파일에는 들어가지 않아 파일 권한 목록이 비고 아무도 못 읽었다 (2026-12-19 Windows build.bat 실측 —
+    # 소스 폴더 파일 9,183개가 잠김). /reset 은 남이 넣어 둔 명시 권한도 지운다.
+    steps = (
+        ["icacls", str(path), "/inheritance:r", "/grant:r",
+         f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/C", "/Q"],
+        ["icacls", str(path / "*"), "/reset", "/T", "/C", "/Q"],
+    )
+    for cmd in steps:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        if r.returncode != 0:
+            raise AclError(f"폴더 권한을 좁히지 못했습니다: {path}\n{(r.stdout + r.stderr).strip()[-500:]}",
+                           f'관리자 명령 프롬프트에서 icacls "{path}" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" 와 '
+                           f'icacls "{path}\\*" /reset /T 를 차례로 실행한 뒤 다시 하세요')

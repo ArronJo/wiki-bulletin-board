@@ -62,11 +62,24 @@ mkdirSync(OUT, { recursive: true });
 
 // ---------- 파이썬 ----------
 const norm = (n) => n.toLowerCase().replace(/[-_.]+/g, "-");
+// OS 별 의존성 — `; platform_system == "Windows"` 처럼 적힌 줄은 그 OS 에서만 기대한다 (pip 도 그 OS 에서만 설치한다).
+// 예) pcodedmp 가 Windows 에서만 win-unicode-console 을 끌어온다 (2026-12-19 Windows build.bat 실측).
+// platform_system 한 가지 비교만 읽는다 — 그 밖의 조건식은 판정을 틀리게 하지 않도록 멈춘다.
+const PLATFORM = { win32: "Windows", darwin: "Darwin", linux: "Linux" }[process.platform];
+const forThisOs = (line) => {
+  const [, marker] = line.split(";");
+  if (marker === undefined) return true;
+  const m = marker.trim().match(/^platform_system\s*(==|!=)\s*["'](\w+)["']$/);
+  if (!m) fail(`requirements.txt 의 조건식을 읽지 못한다: ${line}\n  platform_system == "Windows" 형태 한 가지만 쓴다.`);
+  if (!PLATFORM) fail(`이 OS(${process.platform})는 platform_system 조건을 판정할 수 없다: ${line}`);
+  return (m[2] === PLATFORM) === (m[1] === "==");
+};
 const wanted = new Set(
   readFileSync(join(BACK, "requirements.txt"), "utf8")
     .split("\n")
     .map((l) => l.replace(/#.*/, "").trim())
     .filter((l) => l && !l.startsWith("-"))
+    .filter(forThisOs)
     .map((l) => norm(l.split(/[=<>!~;\[ ]/)[0])),
 );
 const py = JSON.parse(
