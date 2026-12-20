@@ -285,6 +285,39 @@ healthy() {
 
 # ---------- start ----------
 
+# CVE-2026-143945 — V8 JSON.parse use-after-free. 영향: Node 26 ~ 26.15.0, 27.0.0-alpha ~ alpha.0.3.0 (22 · 24 는 영향 없음).
+# 잘못된 JSON 하나로 Next.js · 동기화 서버가 죽는다(DoS). 권고문: https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
+# scripts/lib/board_ctl_win.py 의 node_vulnerable 과 같은 규칙이다. 인자: 'v26.15.0' 형식. 영향이면 0, 아니거나 못 읽으면 1
+node_vulnerable() {
+  local v="${1#v}" base pre="" maj min pat a b c
+  base="${v%%-*}"; [ "$base" != "$v" ] && pre="${v#*-}"
+  IFS=. read -r maj min pat <<< "$base"
+  case "$maj.$min.$pat" in *[!0-9.]*|.*|*..*|*.) return 1 ;; esac
+  if [ "$maj" -eq 26 ]; then
+    [ "$min" -lt 15 ] || { [ "$min" -eq 15 ] && [ "$pat" -eq 0 ]; }
+    return
+  fi
+  if [ "$maj" -eq 27 ] && [ "$min" -eq 0 ] && [ "$pat" -eq 0 ]; then
+    case "$pre" in alpha.*) ;; *) return 1 ;; esac
+    IFS=. read -r a b c <<< "${pre#alpha.}"
+    case "$a.$b.$c" in *[!0-9.]*|.*|*..*|*.) return 1 ;; esac
+    [ "$a" -lt 0 ] || { [ "$a" -eq 0 ] && { [ "$b" -lt 3 ] || { [ "$b" -eq 3 ] && [ "$c" -eq 0 ]; }; }; }
+    return
+  fi
+  return 1
+}
+
+node_version_ok() {
+  local ver
+  ver="$(node -v 2>/dev/null || true)"
+  if node_vulnerable "$ver"; then
+    echo "node $ver 는 CVE-2026-143945(JSON.parse 메모리 손상) 영향 버전이라 띄우지 않습니다." >&2
+    echo "대안: Node.js 26.15.1 이상(또는 24 · 22 LTS)으로 올린 뒤 다시 시작하세요." >&2
+    echo "권고문: https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability" >&2
+    return 1
+  fi
+}
+
 cmd_start() {
   local pid busy
   if [ -z "$KEY_DIR" ]; then   # 가상환경이 없거나 conf/keys.env 가 잘못됐다 — 까닭을 보여 준다
@@ -317,6 +350,8 @@ cmd_start() {
   fi
   [ -d "$ROOT/collab/node_modules/@hocuspocus/server" ] || { echo "동기화 서버 패키지가 없습니다. 먼저 scripts/build.sh 를 실행하세요." >&2; return 1; }
   command -v "$NGINX" >/dev/null 2>&1 || { echo "nginx 를 찾을 수 없습니다. 설치하거나 WIKI_NGINX 로 경로를 지정하세요." >&2; return 1; }
+  command -v node >/dev/null 2>&1 || { echo "node 를 찾을 수 없습니다. https://nodejs.org/ 에서 설치하세요." >&2; return 1; }
+  node_version_ok || return 1
 
   # 이 서버가 만드는 폴더 · 파일(DB · 로그 · 백업 · 소켓)은 띄운 계정만 읽는다 — 같은 서버의 다른 계정이 DB 를 읽지 못하게.
   # 여기서 띄우는 프로세스(FastAPI · Next.js · 동기화 · nginx)가 모두 물려받는다. 이미 있는 폴더는 FastAPI 가 기동 때 0700 으로 고친다

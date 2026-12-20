@@ -152,6 +152,39 @@ def err(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+# CVE-2026-143945 — V8 JSON.parse use-after-free. 영향: Node 26 ~ 26.15.0, 27.0.0-alpha ~ alpha.0.3.0 (22 · 24 는 영향 없음).
+# 잘못된 JSON 하나로 Next.js · 동기화 서버가 죽는다(DoS). 권고문: https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
+# board-ctl.sh 의 node_vulnerable 과 같은 규칙이다
+NODE_ADVISORY = "https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability"
+
+
+def node_vulnerable(version: str) -> bool:
+    """'v26.15.0' 같은 node 버전이 CVE-2026-143945 영향 범위인가. 읽지 못하는 형식은 False."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?", version.strip())
+    if not m:
+        return False
+    major, minor, patch, pre = int(m[1]), int(m[2]), int(m[3]), m[4]
+    if major == 26:
+        return (minor, patch) <= (15, 0)
+    if major == 27 and (minor, patch) == (0, 0) and pre:
+        a = re.fullmatch(r"alpha\.(\d+)\.(\d+)\.(\d+)", pre)
+        return bool(a) and (int(a[1]), int(a[2]), int(a[3])) <= (0, 3, 0)
+    return False
+
+
+def node_version_ok() -> bool:
+    try:
+        ver = subprocess.run(["node", "-v"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        ver = ""
+    if node_vulnerable(ver):
+        err(f"node {ver} 는 CVE-2026-143945(JSON.parse 메모리 손상) 영향 버전이라 띄우지 않습니다.")
+        err("대안: Node.js 26.15.1 이상(또는 24 · 22 LTS)으로 올린 뒤 다시 시작하세요.")
+        err(f"권고문: {NODE_ADVISORY}")
+        return False
+    return True
+
+
 # ---------- 프로세스 · 포트 ----------
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True) if sys.platform == "win32" else None
@@ -480,6 +513,8 @@ def cmd_start() -> int:
         return 1
     if not shutil.which("node"):
         err("node 를 찾을 수 없습니다. https://nodejs.org/ 에서 설치하세요.")
+        return 1
+    if not node_version_ok():
         return 1
 
     # 데이터 폴더(DB · 로그 · 백업 · 콘솔의 최초 등록 토큰 · 프록시 표)는 띄운 계정만 — 무엇이든 쓰기 전에 (3차 F5 · F7)
