@@ -120,7 +120,7 @@ export function TimelineSection({ timelines, activeId, canCreate, depthMax, upco
   }
 
   return (
-    <section aria-label={t("section")} className="shrink-0">
+    <section aria-label={t("section")} className="shrink-0 pb-3">
       <div className="flex items-center gap-1 px-3 pb-1 pt-1">
         <button
           type="button"

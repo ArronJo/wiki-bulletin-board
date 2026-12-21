@@ -623,11 +623,11 @@ export function WikiShell({ children }: { children: ReactNode }) {
             ) : (
             <>
                 {/* 기본 메뉴 — 스페이스 안에서도 최근 · 스페이스 · 나만의 스페이스로 바로 간다 */}
-                <nav aria-label={t("sidebar.mainNav")} className="border-b border-slate-200 bg-white px-2 pb-2 pt-2">
+                <nav aria-label={t("sidebar.mainNav")} className="border-b border-slate-200 bg-white px-2 pb-5 pt-2">
                   <MainNavItems />
                 </nav>
                 {/* 프로젝트 머리 — 트리(회색 바탕)와 떼어 흰 바탕 · 아래 선 · 큰 글자로. 이름 앞 네모는 고른 아바타 (FR-132) */}
-                <div className="flex items-center gap-3 bg-white px-3 pb-3 pt-3">
+                <div className="flex items-center gap-3 bg-white px-3 py-5">
                   <ProjectAvatar id={projectId} name={current?.name} avatar={current?.avatar} size="md" />
                   <div className="min-w-0 flex-1">
                     {/* 개인 스페이스만 이름 위에 알린다. 공개 스페이스는 이름만 (2026-11-24 요청자 지시) */}
