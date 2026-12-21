@@ -413,7 +413,7 @@
       "open": "Open {title}",
       "colMove": "Order",
       "move": "Reorder {title} — drag, or use the up and down arrow keys",
-      "moveHint": "Drag the handle on the left to reorder items. The chart follows the same order.",
+      "moveHint": "Drag the handle on the left to reorder items. You can also do it in the chart above.",
       "moveFailed": "Could not change the order."
     },
     "files": {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CircleCheckBig, CircleDashed, CirclePause, CirclePlay, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ReorderArea, ReorderRow } from "@/components/TimelineReorder";
 
 // 스페이스 타임라인의 WBS 차트 (2026-12-02 요청자 지시) — 차트 패키지 없이 HTML 로 그린다.
 // - 줄 하나 = 일정 하나. 왼쪽에 작업 이름, 오른쪽에 기간 막대. 막대 뒤에 기간 글자(시작 ~ 끝 · 며칠)
@@ -36,6 +37,7 @@ export const STATUS_STYLE: Record<TimelineStatus, { bar: string; text: string; i
 
 const DAY = 86_400_000;
 const LEFT = 240; // 작업 이름 칸 폭 (px)
+const HANDLE_W = 32; // 순서 손잡이 자리 (pl-1 + 28px 버튼) — 이름 칸에서 뺀다. 막대 위치가 손잡이 유무로 밀리지 않게
 const TAIL = 150; // 막대 뒤 기간 글자를 둘 자리 (px)
 const ROW_H = 36;
 const HEAD_H = 44;
@@ -53,7 +55,10 @@ export function shortDate(iso: string, withYear: boolean): string {
   return withYear ? `${y}.${Number(m)}.${Number(d)}` : `${Number(m)}/${Number(d)}`;
 }
 
-export function TimelineChart({ items, today, name, onOpen }: { items: TimelineItem[]; today: string; name: string; onOpen: (it: TimelineItem) => void }) {
+// onMove 가 있으면(편집 모드 · 일정을 넣을 수 있는 사람) 줄 왼쪽 손잡이로 순서를 바꾼다 — 일정 목록과 같다 (2026-12-21 요청자 지시)
+export function TimelineChart({ items, today, name, onOpen, onMove }: {
+  items: TimelineItem[]; today: string; name: string; onOpen: (it: TimelineItem) => void; onMove?: (ids: number[]) => void;
+}) {
   const t = useTranslations("pages.timeline");
   const wrap = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(900);
@@ -103,7 +108,7 @@ export function TimelineChart({ items, today, name, onOpen }: { items: TimelineI
   const tipRow = tip ? items.indexOf(tip) : 0;
   const tipAbove = tip !== undefined && items.length > 3 && tipRow >= items.length - 2; // 아래쪽 줄이면 위에 띄운다 (틀 밖으로 잘리지 않게)
 
-  return (
+  const chart = (
     // 바깥 틀은 잘라 내지 않는다 — 툴팁이 차트 밖으로 나가도 보이게. 가로 스크롤은 안쪽 틀만
     <div ref={wrap} className="relative w-full" role="group" aria-label={t("chartLabel", { name, count: items.length })}>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -145,8 +150,11 @@ export function TimelineChart({ items, today, name, onOpen }: { items: TimelineI
           const range = t("range", { start: shortDate(it.start_date, multiYear), end: shortDate(it.end_date, multiYear) });
           const statusName = t(`status.${it.status}`);
           return (
+            <ReorderRow key={it.id} id={it.id} movable={!!onMove} label={t("list.move", { title: it.title })}
+              className={`flex w-full items-center border-b border-slate-100 ${hover === it.id ? "bg-slate-50" : ""}`} style={{ height: ROW_H }}>
+            {(handle) => (<>
+            {handle && <span className="flex h-full items-center pl-1">{handle}</span>}
             <button
-              key={it.id}
               type="button"
               onClick={() => onOpen(it)}
               onMouseEnter={() => setHover(it.id)}
@@ -154,10 +162,9 @@ export function TimelineChart({ items, today, name, onOpen }: { items: TimelineI
               onFocus={() => setHover(it.id)}
               onBlur={() => setHover(null)}
               aria-label={t("rowLabel", { title: it.title, status: statusName, start: it.start_date, end: it.end_date, days })}
-              className={`relative flex w-full items-center border-b border-slate-100 text-left outline-none focus-visible:bg-blue-50 ${hover === it.id ? "bg-slate-50" : ""}`}
-              style={{ height: ROW_H }}
+              className="relative flex h-full min-w-0 flex-1 items-center text-left outline-none focus-visible:bg-blue-50"
             >
-              <span className="flex h-full shrink-0 items-center gap-2 border-r border-slate-200 px-3" style={{ width: LEFT }}>
+              <span className="flex h-full shrink-0 items-center gap-2 border-r border-slate-200 px-3" style={{ width: handle ? LEFT - HANDLE_W : LEFT }}>
                 <Icon size={15} strokeWidth={2.25} aria-hidden className={`shrink-0 ${s.text}`} />
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-800" title={it.title}>{it.title}</span>
                 <span className={`shrink-0 text-[11px] font-medium ${s.text}`}>{statusName}</span>
@@ -169,6 +176,8 @@ export function TimelineChart({ items, today, name, onOpen }: { items: TimelineI
                 </span>
               </span>
             </button>
+            </>)}
+            </ReorderRow>
           );
         })}
       </div>
@@ -193,4 +202,6 @@ export function TimelineChart({ items, today, name, onOpen }: { items: TimelineI
       )}
     </div>
   );
+  // 늘 감싼다 — 편집 · 보기를 오갈 때 바깥 틀이 새로 만들어지지 않게 (차트는 틀 폭을 재는 감시기가 옛 틀에 붙어 폭이 480px 로 떨어졌다)
+  return <ReorderArea ids={items.map((i) => i.id)} onMove={onMove}>{chart}</ReorderArea>;
 }

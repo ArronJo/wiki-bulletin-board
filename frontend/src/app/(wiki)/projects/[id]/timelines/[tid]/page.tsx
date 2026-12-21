@@ -250,6 +250,7 @@ export default function TimelinePage() {
   if (!data || !draft) return null;
   const name = project?.name ?? "";
   const counts = data.statuses.map((s) => [s, data.items.filter((i) => i.status === s).length] as const);
+  const movable = editing && data.can_create && data.items.length > 1; // 순서 손잡이 — 차트 · 목록 모두
   const canEdit = data.can_create || data.can_edit_timeline; // 편집 버튼 — 일정을 넣거나 타임라인을 고칠 수 있을 때
 
   return (
@@ -339,14 +340,14 @@ export default function TimelinePage() {
       <section className="mt-6">
         {data.items.length ? (
           <>
-            <TimelineChart items={data.items} today={data.today} name={name} onOpen={openItem} />
+            <TimelineChart items={data.items} today={data.today} name={name} onOpen={openItem} onMove={movable ? reorder : undefined} />
             <p className="mt-2 text-xs text-slate-500">{editing ? t("openHint") : t("openHintView")}</p>
             <h2 className="mt-8 text-base font-bold text-slate-900">{t("list.title")}</h2>
             {editing && data.can_create && <p className="mt-1 text-xs text-slate-500">{t("list.moveHint")}</p>}
             {orderError && <p role="alert" className="mt-2 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{orderError}</p>}
             <div className="mt-3">
               <TimelineList base={base} items={data.items} name={name} onOpen={openItem}
-                onMove={editing && data.can_create && data.items.length > 1 ? reorder : undefined} />
+                onMove={movable ? reorder : undefined} />
             </div>
           </>
         ) : (
