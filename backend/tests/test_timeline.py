@@ -35,9 +35,9 @@ def test_create_list_update_delete(w):
     iid = r.json()["id"]
     client.post(f"{URL}/items", json=item(title="착수", start_date="2026-11-20", end_date="2026-11-20", status="done"))
     data = client.get(URL).json()
-    assert [i["title"] for i in data["items"]] == ["착수", "설계"]  # 시작일 순
+    assert [i["title"] for i in data["items"]] == ["설계", "착수"]  # 넣은 순 — 새 일정은 맨 아래 (2026-12-21)
     assert data["can_create"] is True and len(data["today"]) == 10
-    assert data["items"][1] | {"updated_at": None} == {
+    assert data["items"][0] | {"updated_at": None} == {
         "id": iid, "title": "설계", "body": "화면 설계", "start_date": "2026-12-01", "end_date": "2026-12-10",
         "status": "in_progress", "author": "관리자", "updated_at": None, "can_edit": True, "files": []}
     assert client.put(f"{URL}/items/{iid}", json=item(status="delayed", end_date="2026-12-15")).status_code == 200
@@ -78,6 +78,45 @@ def test_member_edits_only_own_items(w):
     assert client.delete(f"{URL}/items/{mine}").status_code == 200
 
 
+def test_reorder(w):
+    client, _, settings = w
+    a, b, c = (client.post(f"{URL}/items", json=item(title=t)).json()["id"] for t in ("가", "나", "다"))
+    assert client.put(f"{URL}/order", json={"ids": [c, a, b]}).status_code == 200
+    assert [i["id"] for i in client.get(URL).json()["items"]] == [c, a, b]
+    d = client.post(f"{URL}/items", json=item(title="라", start_date="2026-01-01", end_date="2026-01-01")).json()["id"]
+    assert [i["id"] for i in client.get(URL).json()["items"]] == [c, a, b, d]  # 시작일이 빨라도 맨 아래
+    # 목록이 화면과 다르면(빠짐 · 겹침 · 남의 것) 거절하고 순서는 그대로
+    for bad in ([c, a, b], [c, a, b, d, d], [c, a, b, d, 999], [c, c, a, b]):
+        r = client.put(f"{URL}/order", json={"ids": bad})
+        assert r.status_code == 409 and r.json()["code"] == "STALE_ORDER", bad
+    assert [i["id"] for i in client.get(URL).json()["items"]] == [c, a, b, d]
+    other = new_timeline(client, SPACE, "다른")
+    assert client.put(f"{other}/order", json={"ids": [a]}).status_code == 409  # 다른 타임라인의 일정
+    login(client, "kim")  # 일정을 넣을 수 있는 사람이면 남이 넣은 일정의 순서도 바꾼다
+    assert client.put(f"{URL}/order", json={"ids": [d, c, b, a]}).status_code == 200
+    conn = connect(settings.db_path)
+    log = conn.execute("SELECT detail_json FROM audit_logs WHERE action = 'timeline.reorder' ORDER BY id").fetchall()
+    conn.close()
+    assert len(log) == 2 and '"items": 4' in log[-1][0]
+
+
+def test_reorder_migration_keeps_date_order(w):
+    """schema_057 — 이미 있던 일정은 그때 보이던 순서(시작일 → 종료일 → 번호)로 번호를 받는다."""
+    client, _, settings = w
+    ids = [client.post(f"{URL}/items", json=item(title=t, start_date=s, end_date=e)).json()["id"]
+           for t, s, e in (("늦음", "2026-12-05", "2026-12-06"), ("빠름", "2026-12-01", "2026-12-09"), ("빠름짧음", "2026-12-01", "2026-12-02"))]
+    from pathlib import Path
+    import app
+    sql = (Path(app.__file__).parent / "schema_057.sql").read_text()
+    update = next(x for x in sql.split(";") if "UPDATE timeline_items" in x)
+    conn = connect(settings.db_path)
+    conn.execute("UPDATE timeline_items SET position = 0")
+    conn.execute(update)
+    conn.commit()
+    conn.close()
+    assert [i["id"] for i in client.get(URL).json()["items"]] == [ids[2], ids[1], ids[0]]
+
+
 def test_personal_space_is_private(w):
     client, _, settings = w
     login(client, "kim")
@@ -92,6 +131,7 @@ def test_personal_space_is_private(w):
     assert data["can_create"] is False and data["items"][0]["can_edit"] is False
     assert client.post(f"{url}/items", json=item()).status_code == 403
     assert client.put(f"{url}/items/{iid}", json=item()).status_code == 403
+    assert client.put(f"{url}/order", json={"ids": [iid]}).status_code == 403
 
 
 def test_item_belongs_to_its_space(w):

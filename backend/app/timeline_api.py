@@ -12,7 +12,7 @@
   하위가 있는 타임라인은 지우지 않는다 — 휴지통이 없어 한 번에 여러 개를 되살릴 수 없이 지우지 않게, 하위부터 지운다.
 
 - 날짜는 한국 날짜 'YYYY-MM-DD'. 오늘(today)도 서버가 한국 시간으로 정해 준다 — 화면의 시계로 정하지 않는다.
-- 순서는 시작일 → 종료일 → 넣은 순서.
+- 순서는 사람이 정한다 (2026-12-21, position). 새 일정은 맨 아래에 붙는다. 바꾸기는 일정 넣기와 같은 사람 — 순서만 바뀌고 내용은 그대로라서.
 - 지우면 바로 없어진다 (휴지통 없음). 감사 로그에는 번호 · 스페이스만 남긴다 — 제목 · 내용은 남기지 않는다.
 - 일정마다 문서를 붙인다 (TIMELINE_FILES_PER_ITEM 개, 한 개 UPLOAD_MAX_BYTES). 종류는 내용으로 판정한다 (doc_types.py).
   올리기 · 지우기는 일정을 고칠 수 있는 사람, 내려받기는 볼 수 있는 사람. 일정을 지우면 문서도 함께 지운다.
@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
@@ -49,6 +49,10 @@ router = APIRouter(prefix="/api/projects/{project_id}/timelines/{timeline_id}") 
 
 KST = timezone(timedelta(hours=9))
 STATUSES = ("planned", "in_progress", "done", "delayed", "on_hold")
+
+
+class OrderBody(BaseModel):
+    ids: list[int] = Field(max_length=TIMELINE_ITEMS_MAX)  # 이 타임라인의 일정 번호 전부, 새 순서대로
 
 
 class ItemBody(BaseModel):
@@ -308,7 +312,7 @@ def list_items(project_id: int, timeline_id: int, user: CurrentUser = Depends(cu
                at: datetime = Depends(now)):
     p = _project(conn, user, project_id)
     t = _timeline(conn, project_id, timeline_id)
-    rows = conn.execute("SELECT * FROM timeline_items WHERE timeline_id = ? ORDER BY start_date, end_date, id",
+    rows = conn.execute("SELECT * FROM timeline_items WHERE timeline_id = ? ORDER BY position, id",
                         (timeline_id,)).fetchall()
     if privacy.is_others_personal(user, p["personal_of"]):
         # primary-owner 가 남의 개인 스페이스 일정 내용을 봤다 — 페이지 열람(page.view_private)과 같이 남긴다 (보안 점검 F23).
@@ -346,12 +350,32 @@ def create_item(project_id: int, timeline_id: int, body: ItemBody, request: Requ
         if conn.execute("SELECT COUNT(*) FROM timeline_items WHERE timeline_id = ?", (timeline_id,)).fetchone()[0] >= TIMELINE_ITEMS_MAX:
             raise ApiError(409, "TOO_MANY", "일정은 타임라인 하나에 {max}개까지 넣을 수 있습니다.", params={"max": TIMELINE_ITEMS_MAX})
         cur = conn.execute(
-            """INSERT INTO timeline_items (project_id, timeline_id, title, body, start_date, end_date, status, author_id, created_at, updated_at, updated_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (project_id, timeline_id, title, text, start, end, status, user.id, iso(at), iso(at), user.id))
+            """INSERT INTO timeline_items (project_id, timeline_id, title, body, start_date, end_date, status, author_id, created_at, updated_at, updated_by,
+                                          position)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM timeline_items WHERE timeline_id = ?))""",
+            (project_id, timeline_id, title, text, start, end, status, user.id, iso(at), iso(at), user.id, timeline_id))
         audit.append(conn, at=at, action="timeline.create", actor_user_id=user.id, actor_login_id=user.login_id,
                      target_type="project", target_id=project_id, detail=_detail(p, cur.lastrowid, timeline_id), client_ip=client_ip(request))
     return {"id": cur.lastrowid}
+
+
+@router.put("/order")
+def reorder_items(project_id: int, timeline_id: int, body: OrderBody, request: Request, user: CurrentUser = Depends(current_user),
+                  conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
+    with tx(conn):
+        p = _project(conn, user, project_id)
+        if not _can_create(user, p):
+            raise ApiError(403, "FORBIDDEN", "이 타임라인의 일정 순서를 바꿀 권한이 없습니다.")
+        _timeline(conn, project_id, timeline_id)
+        have = {r[0] for r in conn.execute("SELECT id FROM timeline_items WHERE timeline_id = ?", (timeline_id,))}
+        # 다른 사람이 그사이 일정을 넣거나 지웠으면 거절한다 — 화면에 없던 일정의 자리를 멋대로 정하지 않게
+        if len(body.ids) != len(have) or set(body.ids) != have:
+            raise ApiError(409, "STALE_ORDER", "그사이 일정이 바뀌었습니다. 새로 고친 뒤 다시 옮겨 주세요.")
+        conn.executemany("UPDATE timeline_items SET position = ? WHERE id = ?", list(enumerate(body.ids)))
+        audit.append(conn, at=at, action="timeline.reorder", actor_user_id=user.id, actor_login_id=user.login_id,
+                     target_type="project", target_id=project_id, detail={**_detail(p, None, timeline_id), "items": len(have)},
+                     client_ip=client_ip(request))
+    return {"ok": True}
 
 
 @router.put("/items/{item_id}")

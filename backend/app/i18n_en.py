@@ -435,6 +435,8 @@ EN: dict[str, str] = {
     "문서를 찾을 수 없습니다.": "Document not found.",
     "파일이 올린 뒤 바뀌어 내려받을 수 없습니다. 관리자에게 알려 주세요.": "The file has changed since it was uploaded, so it cannot be downloaded. Tell an administrator.",
     "이 일정의 문서를 지울 권한이 없습니다.": "You do not have permission to delete documents of this item.",
+    "이 타임라인의 일정 순서를 바꿀 권한이 없습니다.": "You do not have permission to reorder the items of this timeline.",
+    "그사이 일정이 바뀌었습니다. 새로 고친 뒤 다시 옮겨 주세요.": "The items changed in the meantime. Refresh and move them again.",
 
     # doc_types.py
     "받지 않는 파일 형식이거나, 확장자와 내용이 다른 파일입니다. 매크로가 든 문서는 받지 않습니다.":

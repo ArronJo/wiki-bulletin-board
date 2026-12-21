@@ -148,3 +148,25 @@ def test_old_export_without_timelines_still_imports(space):
     r = do_import(client, files, mode="new", name="예전")
     assert r.status_code == 200 and r.json()["projects"][0]["timelines"] == 0
     login(client, "chief")
+
+
+@pytest.mark.parametrize("old_file", [False, True])
+def test_item_order_round_trip(space, old_file):
+    """일정 순서(2026-12-21)를 내보내고 그대로 가져온다. 순서 칸이 없던 파일은 시작일 순으로 매긴다."""
+    client, _, pid = space
+    sp = f"/api/projects/{pid}/timelines"
+    tl = client.post(sp, json={"name": "순서"}).json()["id"]
+    ids = [client.post(f"{sp}/{tl}/items", json=ITEM | {"title": t, "start_date": d, "end_date": d}).json()["id"]
+           for t, d in (("다", "2026-12-03"), ("가", "2026-12-01"), ("나", "2026-12-02"))]
+    assert client.put(f"{sp}/{tl}/order", json={"ids": [ids[2], ids[0], ids[1]]}).status_code == 200  # 나 · 다 · 가
+    files = export_parts(client, pid, ["timelines"])
+    if old_file:
+        rows = [json.loads(x) for x in files["timeline_items.jsonl"].decode().splitlines()]
+        files = reseal(files | {"timeline_items.jsonl": "".join(
+            json.dumps({k: v for k, v in r.items() if k != "position"}, ensure_ascii=False) + "\n" for r in rows).encode()})
+    r = do_import(client, files, mode="new", name="사본")
+    assert r.status_code == 200, r.text
+    nsp = f"/api/projects/{r.json()['projects'][0]['project_id']}/timelines"
+    nid = next(t["id"] for t in client.get(nsp).json()["timelines"] if t["name"] == "순서")
+    titles = [i["title"] for i in client.get(f"{nsp}/{nid}").json()["items"]]
+    assert titles == (["가", "나", "다"] if old_file else ["나", "다", "가"])

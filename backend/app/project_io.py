@@ -291,7 +291,7 @@ def _export_timelines(settings, conn: sqlite3.Connection, z: zipfile.ZipFile, su
                                   WHERE {live} ORDER BY i.id""", (pid,)):
             n += 1
             yield _line({"id": i["id"], "timeline_id": i["timeline_id"], "title": i["title"], "body": i["body"],
-                         "start_date": i["start_date"], "end_date": i["end_date"], "status": i["status"],
+                         "start_date": i["start_date"], "end_date": i["end_date"], "status": i["status"], "position": i["position"],
                          "author": login.get(i["author_id"]), "created_at": i["created_at"], "updated_at": i["updated_at"],
                          "updated_by": login.get(i["updated_by"])})
         rows["timeline_items"] = n
@@ -761,6 +761,8 @@ def _check_timelines(src: Source, folder: str, g: Group, listed: dict) -> None:
         if per_timeline[tid] > TIMELINE_ITEMS_MAX:
             raise ImportRejected("타임라인 하나에 일정은 {max}개까지 넣을 수 있습니다.", max=TIMELINE_ITEMS_MAX)
         g.tl_items[iid] = {"timeline": tid, "title": title, "body": text, "start": start, "end": end, "status": status,
+                           # 순서 칸이 생기기 전(2026-12-21) 파일에는 없다 — 그때 보이던 순서(시작일 → 종료일 → 번호)로 매긴다
+                           "position": _int(i["position"], Msg("position")) if i.get("position") is not None else None,
                            "author": _name(i.get("author")), "updated_by": _name(i.get("updated_by")),
                            "created_at": _time_or_none(i.get("created_at")), "updated_at": _time_or_none(i.get("updated_at"))}
 
@@ -1095,6 +1097,8 @@ def _insert_timelines(settings, conn: sqlite3.Connection, src: Source, g: Group,
                  t["created_at"] or iso(at), t["updated_at"] or iso(at), job)).lastrowid
     item_map: dict[int, int] = {}
     ids = sorted(g.tl_items)
+    rank = {iid: n for n, iid in enumerate(sorted(ids, key=lambda x: (
+        g.tl_items[x]["position"] if g.tl_items[x]["position"] is not None else -1, g.tl_items[x]["start"], g.tl_items[x]["end"], x)))}
     for start in range(0, len(ids), BATCH):
         part = ids[start:start + BATCH]
         with tx(conn):
@@ -1102,9 +1106,9 @@ def _insert_timelines(settings, conn: sqlite3.Connection, src: Source, g: Group,
                 i = g.tl_items[iid]
                 item_map[iid] = conn.execute(
                     """INSERT INTO timeline_items (project_id, timeline_id, title, body, start_date, end_date, status, author_id,
-                                                   created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                   created_at, updated_at, updated_by, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (target, tl_map[i["timeline"]], i["title"], i["body"], i["start"], i["end"], i["status"], who(i["author"]),
-                     i["created_at"] or iso(at), i["updated_at"] or iso(at), who(i["updated_by"]))).lastrowid
+                     i["created_at"] or iso(at), i["updated_at"] or iso(at), who(i["updated_by"]), rank[iid])).lastrowid
         tick(len(part))
     for f in g.tl_files:  # 파일을 쓰고 곧바로 행을 넣는다 (고아 파일 정리는 오래된 파일만 지운다)
         new = f"{secrets.token_urlsafe(24)}.{f['ext']}"

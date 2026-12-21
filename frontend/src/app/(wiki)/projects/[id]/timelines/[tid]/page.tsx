@@ -95,6 +95,7 @@ export default function TimelinePage() {
   const [nameDraft, setNameDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmUnsaved, setConfirmUnsaved] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   // 받아 온 값을 화면에 넣는다 — 처음 받을 때 넣는 칸의 날짜를 오늘로
   function apply(d: Timeline) {
@@ -217,6 +218,20 @@ export default function TimelinePage() {
     setEditingBase(null);
   }
 
+  // 일정 순서 바꾸기 (2026-12-21) — 화면을 먼저 바꾸고 서버에 보낸다. 실패하면 서버의 순서로 되돌린다
+  async function reorder(ids: number[]) {
+    if (!data) return;
+    const byId = new Map(data.items.map((i) => [i.id, i]));
+    setData({ ...data, items: ids.map((x) => byId.get(x)!) });
+    setOrderError(null);
+    try {
+      await api(`${base}/order`, { method: "PUT", body: { ids } });
+    } catch (e) {
+      setOrderError(e instanceof ApiError ? e.message : t("list.moveFailed"));
+      await reload();
+    }
+  }
+
   function openItem(item: TimelineItem) {
     setOpen({ item, draft: { title: item.title, body: item.body, start_date: item.start_date, end_date: item.end_date, status: item.status }, error: null });
   }
@@ -327,8 +342,11 @@ export default function TimelinePage() {
             <TimelineChart items={data.items} today={data.today} name={name} onOpen={openItem} />
             <p className="mt-2 text-xs text-slate-500">{editing ? t("openHint") : t("openHintView")}</p>
             <h2 className="mt-8 text-base font-bold text-slate-900">{t("list.title")}</h2>
+            {editing && data.can_create && <p className="mt-1 text-xs text-slate-500">{t("list.moveHint")}</p>}
+            {orderError && <p role="alert" className="mt-2 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{orderError}</p>}
             <div className="mt-3">
-              <TimelineList base={base} items={data.items} name={name} onOpen={openItem} />
+              <TimelineList base={base} items={data.items} name={name} onOpen={openItem}
+                onMove={editing && data.can_create && data.items.length > 1 ? reorder : undefined} />
             </div>
           </>
         ) : (

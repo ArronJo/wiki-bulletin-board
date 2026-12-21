@@ -410,7 +410,11 @@
       "colDays": "Days",
       "colBody": "Description",
       "colFiles": "Documents",
-      "open": "Open {title}"
+      "open": "Open {title}",
+      "colMove": "Order",
+      "move": "Reorder {title} — drag, or use the up and down arrow keys",
+      "moveHint": "Drag the handle on the left to reorder items. The chart follows the same order.",
+      "moveFailed": "Could not change the order."
     },
     "files": {
       "title": "Documents",
