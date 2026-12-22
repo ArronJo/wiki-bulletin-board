@@ -182,7 +182,7 @@ PROJECT_LABEL_MAX_COUNT = 5  # 스페이스 하나에 붙이는 레이블 수 (F
 PROJECT_LABEL_INPUT_MAX = PROJECT_LABEL_MAX_COUNT * 2  # 레이블 저장 요청 한 번에 받는 목록 길이 (중복 포함). 넘으면 판정 없이 거절 (보안 점검 F7)
 STARRED_PAGES_LIMIT = 200  # 왼쪽 메뉴 "즐겨찾기" 에 보이는 페이지 수, 최근 별표 순 (FR-156)
 DEVICE_HISTORY_LIMIT = 20  # 디바이스 관리에 보이는 최근 로그인 기록 수 (FR-159)
-RECENT_UPDATES_LIMIT = 12  # 첫 화면 "최신 업데이트 살펴보기" 에 보이는 페이지 수 (FR-137)
+RECENT_UPDATES_LIMIT = 12  # 첫 화면 "최신 업데이트 살펴보기" · 스페이스 대시보드 "최근 업데이트" 에 보이는 페이지 수 (FR-137 · FR-173)
 
 JOB_INTERVAL = timedelta(hours=1)          # 휴지통 비우기 · 세션 정리 주기 (docs/design/03 §5)
 ORPHAN_FILE_MIN_AGE = timedelta(days=1)    # 이보다 오래된 고아 업로드 파일만 지운다

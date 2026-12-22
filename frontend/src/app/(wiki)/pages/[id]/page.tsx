@@ -255,7 +255,7 @@ export default function PageView() {
           onDeleted={async () => {
             setDeleting(false);
             await reloadTree();
-            // 상위가 없으면 그 페이지의 프로젝트로 — 프로젝트 첫 화면이 남은 첫 페이지를 연다 ('/' 는 프로젝트 선택 화면)
+            // 상위가 없으면 그 페이지의 프로젝트로 — 스페이스 대시보드 ('/' 는 프로젝트 선택 화면)
             navigate(page.parent_id ? `/pages/${page.parent_id}` : `/projects/${page.project.id}`);
           }}
         />

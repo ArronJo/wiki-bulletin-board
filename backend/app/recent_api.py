@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 
 from . import locks, privacy
 from .deps import get_conn
+from .pages_api import load_project
 from .policy import RECENT_UPDATES_LIMIT, RECENT_WORK_LIMIT, STARRED_PAGES_LIMIT
 from .sessions import CurrentUser, current_user
 
@@ -118,3 +119,18 @@ def recent_updates(user: CurrentUser = Depends(current_user), conn: sqlite3.Conn
                WHERE p.id = ?""", (_EXCERPT_CHARS, item["id"])).fetchone()
         item["excerpt"] = " ".join((row[0] if row else "").split())
     return {"pages": out, "limit": RECENT_UPDATES_LIMIT}
+
+
+@router.get("/projects/{project_id}/recent")
+def space_recent(project_id: int, user: CurrentUser = Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
+    """스페이스 대시보드의 최근 업데이트 (FR-173) — 누가 저장했든 마지막 수정 순.
+
+    본문은 보내지 않는다. 남의 개인 스페이스 본문은 페이지를 열 때 감사 로그(page.view_private)를 남기고 보여 준다 (FR-145).
+    """
+    load_project(conn, project_id, viewer=user)  # 못 보면 404, 잠겼으면 423
+    rows = conn.execute(
+        """SELECT p.id, p.title, p.updated_at, u.display_name AS by_name, v.version_no = 1 AS created
+           FROM pages p JOIN users u ON u.id = p.updated_by JOIN page_versions v ON v.id = p.current_version_id
+           WHERE p.project_id = ? AND p.deleted_at IS NULL AND p.import_job IS NULL
+           ORDER BY p.updated_at DESC, p.id DESC LIMIT ?""", (project_id, RECENT_UPDATES_LIMIT)).fetchall()
+    return {"pages": [dict(r) | {"created": bool(r["created"])} for r in rows], "limit": RECENT_UPDATES_LIMIT}

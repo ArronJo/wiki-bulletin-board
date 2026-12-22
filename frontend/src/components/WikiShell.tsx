@@ -56,6 +56,8 @@ type Shell = {
   readOnlySpace: boolean;
   /** 지금 스페이스의 타임라인 (FR-170) — 왼쪽 메뉴 · 타임라인 화면이 함께 쓴다 */
   timelines: TimelineSummary[];
+  /** '곧 시작' 으로 세는 날 수 (서버 policy.TIMELINE_UPCOMING_DAYS) */
+  upcomingDays: number;
   reloadTimelines: () => Promise<void>;
   /** 새 타임라인 팝업 — parent 를 주면 그 아래에 만든다 (하위 타임라인, 2026-12-03) */
   openNewTimeline: (parent?: { id: number; name: string }) => void;
@@ -413,6 +415,7 @@ export function WikiShell({ children }: { children: ReactNode }) {
     };
   }, [projectId]);
   const timelineList = useMemo(() => (timelines && timelines.projectId === projectId ? timelines.list : []), [timelines, projectId]);
+  const upcomingDays = timelines?.upcomingDays ?? 7;
 
   useEffect(() => {
     api<Me>("/api/auth/me")
@@ -493,10 +496,11 @@ export function WikiShell({ children }: { children: ReactNode }) {
         openMdImport,
         readOnlySpace,
         timelines: timelineList,
+        upcomingDays,
         reloadTimelines,
         openNewTimeline: (parent) => setCreatingTimeline({ parent: parent ?? null }),
       },
-    [me, rows, projectRows, projects, canAdminProjects, reloadProjects, projectId, treeLoaded, reloadTree, navigate, setDirty, readOnlySpace, openMdImport, createPageNow, NEW_PAGE_TITLE, timelineList, reloadTimelines],
+    [me, rows, projectRows, projects, canAdminProjects, reloadProjects, projectId, treeLoaded, reloadTree, navigate, setDirty, readOnlySpace, openMdImport, createPageNow, NEW_PAGE_TITLE, timelineList, upcomingDays, reloadTimelines],
   );
 
   function startResize(e: React.PointerEvent) {
@@ -685,7 +689,7 @@ export function WikiShell({ children }: { children: ReactNode }) {
                   canCreate={!readOnlySpace && (timelines?.canCreate ?? false)}
                   onOpen={(id) => navigate(`/projects/${projectId}/timelines/${id}`)}
                   depthMax={timelines?.depthMax ?? 1}
-                  upcomingDays={timelines?.upcomingDays ?? 7}
+                  upcomingDays={upcomingDays}
                   onCreate={(parent) => setCreatingTimeline({ parent: parent ?? null })}
                 />
                 {/* 콘텐츠 묶음 (FR-160) — 페이지 트리를 안에 두고, 오른쪽 '+' 메뉴에서 새 페이지를 만든다 */}

@@ -300,7 +300,11 @@
     "empty": "{name} — no pages yet",
     "readOnly": "This is someone else’s personal space (read-only).",
     "startHint": "Create the first page to get started.",
-    "newPage": "New page"
+    "newPage": "New page",
+    "counts": "{pages, plural, one {# page} other {# pages}} · {timelines, plural, one {# timeline} other {# timelines}}",
+    "owner": "Owner: {name}",
+    "updates": "Recent updates",
+    "updatesFailed": "Couldn't load recent updates."
   },
   "files": {
     "menu": "Files",
@@ -449,7 +453,7 @@
       "none": "No timelines.",
       "homeSubtitle": "Timelines of the {name} space — split your schedule into parts",
       "homeEmpty": "No timelines yet. Use “New timeline” to create one.",
-      "itemCount": "{n} items",
+      "itemCount": "{n, plural, one {# item} other {# items}}",
       "delete": "Delete timeline",
       "deleteTitle": "Delete timeline",
       "deleteConfirm": "Delete “{name}” with its {n} items and attached documents. Deleted data cannot be restored.",

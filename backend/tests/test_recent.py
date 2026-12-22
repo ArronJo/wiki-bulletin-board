@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.db import connect
 from app.policy import RECENT_WORK_LIMIT
-from tests.helpers import doc, login, new_page, setup_with_member
+from tests.helpers import add_user, doc, login, new_page, setup_with_member
 
 
 def _recent(client):
@@ -159,3 +159,42 @@ def test_updates_ignore_save_spam_in_personal_space(env):
     assert sorted(r["id"] for r in got["pages"]) == sorted(shown)
     # 페이지 한 묶음 + 페이지마다 한 줄 + 본문 앞부분 — 도배 버전 5000줄을 묶음마다 다시 읽지 않는다
     assert len(statements) <= 1 + RECENT_UPDATES_LIMIT * 2 + 2, len(statements)
+
+
+# ---------- 스페이스 대시보드의 최근 업데이트 (FR-173) ----------
+
+def test_space_recent(env):
+    client, clock, settings = setup_with_member(env)
+    a = new_page(client, "가")
+    clock.advance(minutes=1)
+    b = new_page(client, "나")
+    clock.advance(minutes=1)
+    other = client.post("/api/projects", json={"name": "다른 곳"}).json()["id"]
+    new_page(client, "다른 스페이스 글", project_id=other)
+    clock.advance(minutes=1)
+    assert client.put(f"/api/pages/{a}", json={"base_version_no": 1, "title": "가", "body": doc("고침")}).status_code == 200
+
+    rows = client.get("/api/projects/1/recent").json()["pages"]
+    assert [(r["id"], r["created"]) for r in rows] == [(a, False), (b, True)]  # 내 저장도, 이 스페이스 것만
+    assert rows[0]["by_name"] == "관리자"
+
+    assert client.delete(f"/api/pages/{b}").status_code == 200
+    assert [r["id"] for r in client.get("/api/projects/1/recent").json()["pages"]] == [a]
+
+    conn = connect(settings.db_path)
+    conn.execute("UPDATE projects SET lock_job = 'j1', lock_kind = 'export' WHERE id = 1")
+    conn.close()
+    assert client.get("/api/projects/1/recent").status_code == 423
+
+
+def test_space_recent_personal_is_hidden(env):
+    client, clock, settings = setup_with_member(env)
+    add_user(settings, "lee")
+    login(client, "kim")
+    space = client.post("/api/projects/personal", json={}).json()["id"]
+    pid = new_page(client, "비밀", project_id=space)
+    assert [r["id"] for r in client.get(f"/api/projects/{space}/recent").json()["pages"]] == [pid]
+    login(client, "lee")
+    assert client.get(f"/api/projects/{space}/recent").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/projects/{space}/recent").status_code == 401

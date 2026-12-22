@@ -300,7 +300,11 @@
     "empty": "{name} — 아직 페이지가 없습니다",
     "readOnly": "다른 사람의 개인 스페이스입니다 (읽기 전용).",
     "startHint": "첫 페이지를 만들어 시작하세요.",
-    "newPage": "새 페이지 만들기"
+    "newPage": "새 페이지 만들기",
+    "counts": "페이지 {pages}개 · 타임라인 {timelines}개",
+    "owner": "소유자 {name}",
+    "updates": "최근 업데이트",
+    "updatesFailed": "최근 업데이트를 불러오지 못했습니다."
   },
   "files": {
     "menu": "파일 보기",
