@@ -10,7 +10,7 @@ import { useShell } from "@/components/WikiShell";
 import { api, ApiError } from "@/lib/api";
 import { formatKst } from "@/lib/types";
 
-// 스페이스 대시보드 (FR-173, docs/design/06 §4-15-1) — 머리(이름 · 수 · 레이블) · 최근 업데이트 · 타임라인
+// 스페이스 대시보드 (FR-173, docs/design/06 §4-15-1) — 머리(이름 · 수 · 레이블) · 타임라인 · 최근 업데이트
 
 type RecentPage = { id: number; title: string; updated_at: string; by_name: string; created: boolean };
 
@@ -99,18 +99,6 @@ export default function ProjectHome() {
         )}
       </header>
 
-      <section aria-labelledby="space-updates-h" className="mt-8">
-        <h2 id="space-updates-h" className="mb-3 text-lg font-bold text-slate-900">{t("updates")}</h2>
-        {projectRows.length === 0 ? (
-          <p className={`${note} text-slate-600`}>
-            {t("empty", { name: project.name })}
-            <span className="mt-1 block text-slate-500">{readOnlySpace ? t("readOnly") : t("startHint")}</span>
-          </p>
-        ) : (
-          <Updates key={project.id} projectId={project.id} />
-        )}
-      </section>
-
       {timelines.length > 0 && (
         <section aria-labelledby="space-timelines-h" className="mt-8">
           <h2 id="space-timelines-h" className="mb-3 text-lg font-bold text-slate-900">{tb("section")}</h2>
@@ -132,6 +120,18 @@ export default function ProjectHome() {
           </ul>
         </section>
       )}
+
+      <section aria-labelledby="space-updates-h" className="mt-8">
+        <h2 id="space-updates-h" className="mb-3 text-lg font-bold text-slate-900">{t("updates")}</h2>
+        {projectRows.length === 0 ? (
+          <p className={`${note} text-slate-600`}>
+            {t("empty", { name: project.name })}
+            <span className="mt-1 block text-slate-500">{readOnlySpace ? t("readOnly") : t("startHint")}</span>
+          </p>
+        ) : (
+          <Updates key={project.id} projectId={project.id} />
+        )}
+      </section>
     </article>
   );
 }
