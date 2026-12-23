@@ -121,6 +121,8 @@
     "splitShort": "Split cell",
     "header": "Toggle header for selected cells (drag to select several)",
     "headerShort": "Header",
+    "borderless": "Turn table borders off or on (shown as dotted lines while editing)",
+    "borderlessShort": "No borders",
     "deleteTable": "Delete table"
   },
   "colors": {

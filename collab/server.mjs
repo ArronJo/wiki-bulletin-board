@@ -201,7 +201,7 @@ const SEED_UPDATES_MAX = 4;
 // 값이 없음 · null · 빈 글자 · 편집기 기본값(아래 SEED_DEFAULTS)은 같게 본다 — 기본값이 한쪽에만 적혀 정상 채우기를 잘못 세지 않게
 const SEED_ATTRS = {
   paragraph: ["textAlign"], heading: ["level", "textAlign"], orderedList: ["start"], codeBlock: ["language"],
-  tableHeader: ["colspan", "rowspan", "colwidth"], tableCell: ["colspan", "rowspan", "colwidth"],
+  table: ["borderless"], tableHeader: ["colspan", "rowspan", "colwidth"], tableCell: ["colspan", "rowspan", "colwidth"],
   image: ["src", "alt", "title", "width", "caption", "borderColor", "borderWidth", "imageAlign"],
   linkCard: ["href"], linkInline: ["href"], googleMap: ["q", "zoom", "image", "address"], callout: ["kind"],
   fileAttachment: ["src", "name", "size"],

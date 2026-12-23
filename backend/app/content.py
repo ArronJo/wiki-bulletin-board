@@ -87,6 +87,11 @@ def _border_width(v: Any):
     return v if isinstance(v, int) and not isinstance(v, bool) and v in IMAGE_BORDER_WIDTHS else None
 
 
+def _true(v: Any):
+    """켬만 저장한다 — 꺼짐은 속성이 없는 것과 같다."""
+    return True if v is True else None
+
+
 def _callout_kind(v: Any):
     return v if v in CALLOUT_KINDS else None
 
@@ -170,7 +175,7 @@ NODES: dict[str, dict] = {
     "listItem": {},
     "blockquote": {},
     "codeBlock": {"language": _lang},
-    "table": {},
+    "table": {"borderless": _true},  # 테두리 없는 표 (FR-174)
     "tableRow": {},
     "tableHeader": {"colspan": _int_in(1, 64), "rowspan": _int_in(1, 1000), "colwidth": _colwidth},
     "tableCell": {"colspan": _int_in(1, 64), "rowspan": _int_in(1, 1000), "colwidth": _colwidth},

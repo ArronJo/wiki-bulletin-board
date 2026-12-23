@@ -154,6 +154,7 @@ const HTML_CSS = `
 body { font-family: ${FONT}; max-width: 880px; margin: 40px auto; padding: 0 20px; line-height: 1.7; color: #172b4d; word-break: keep-all; overflow-wrap: anywhere; }
 img { max-width: 100%; height: auto; }
 .tw { overflow-x: auto; } table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #c1c7d0; padding: 6px 10px; vertical-align: top; } th { background: #f4f5f7; text-align: left; }
+table[data-borderless] > tbody > tr > :is(th, td) { border-color: transparent; }
 blockquote { border-left: 3px solid #c1c7d0; margin-left: 0; padding-left: 1em; color: #42526e; }
 pre { background: #0f172a; color: #e2e8f0; padding: 12px 16px; border-radius: 6px; overflow-x: auto; } code { font-family: Consolas, "D2Coding", monospace; } :not(pre) > code { background: #f1f5f9; padding: 0 4px; border-radius: 3px; }
 .meta { color: #6b778c; font-size: 13px; } .nav { font-size: 13px; margin-bottom: 8px; } a { color: #0052cc; }

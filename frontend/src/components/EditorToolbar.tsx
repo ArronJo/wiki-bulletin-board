@@ -12,6 +12,7 @@ import {
   Columns3,
   Baseline,
   Globe,
+  Grid2x2X,
   Highlighter,
   ImagePlus,
   Link2,
@@ -171,6 +172,7 @@ export function EditorToolbar({
       canMerge: e.can().mergeCells(),
       canSplit: e.can().splitCell(),
       header: isHeaderSelection(e.state),
+      borderless: e.getAttributes("table").borderless === true,
       map: e.isActive("googleMap"),
       image: e.isActive("image"),
       imageInRow: e.state.selection.$from.parent.type.name === "imageRow",
@@ -321,6 +323,7 @@ export function EditorToolbar({
         <Sep />
         {/* 고른 칸(안 골랐으면 커서 칸)을 머리글로 켜고 끈다 — 원하는 행 · 열 어디든. 위 + 왼쪽 머리글도 된다 */}
         <TBtn label={t("tableBar.header")} active={s.header} onClick={() => toggleHeaderSelection(editor)}><PanelTop size={16} aria-hidden />{t("tableBar.headerShort")}</TBtn>
+        <TBtn label={t("tableBar.borderless")} active={s.borderless} onClick={() => c().updateAttributes("table", { borderless: s.borderless ? null : true }).run()}><Grid2x2X size={16} aria-hidden />{t("tableBar.borderlessShort")}</TBtn>
         <TBtn label={t("tableBar.deleteTable")} danger onClick={() => c().deleteTable().run()}><Trash2 size={16} aria-hidden />{t("tableBar.deleteTable")}</TBtn>
       </div>
     )}

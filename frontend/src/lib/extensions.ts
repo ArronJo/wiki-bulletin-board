@@ -1,3 +1,4 @@
+import { Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { CaptionedImage } from "@/lib/captionedImage";
 import { TableKit } from "@tiptap/extension-table";
@@ -28,6 +29,23 @@ export function isAllowedHref(url: unknown): boolean {
   if (/^https?:\/\//i.test(u)) return true;
   return u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\");
 }
+
+/** 테두리 없는 표 (FR-174). 켠 표에만 표시를 남긴다 — 모양은 globals.css · lib/pageExport.ts */
+const TableBorderless = Extension.create({
+  name: "tableBorderless",
+  addGlobalAttributes() {
+    return [{
+      types: ["table"],
+      attributes: {
+        borderless: {
+          default: null,
+          parseHTML: (el: HTMLElement) => (el.hasAttribute("data-borderless") ? true : null),
+          renderHTML: (attrs: Record<string, unknown>) => (attrs.borderless === true ? { "data-borderless": "" } : {}),
+        },
+      },
+    }];
+  },
+});
 
 /** 공동 편집 (FR-21-2): 같은 페이지를 연 화면끼리 Yjs 문서를 나눠 쓴다 */
 export type CollabOptions = { provider: HocuspocusProvider; user: { name: string; color: string } };
@@ -60,6 +78,7 @@ export function wikiExtensions({ pageId = null, collab }: { pageId?: number | nu
     ImageRow,
     // 표 크기 조절은 lib/tableResize.ts (편집 화면만). 보기 화면은 저장된 colwidth 대로 그린다
     TableKit.configure({ table: { resizable: false, cellMinWidth: TABLE_MIN_COL, ...(collab ? { View: TableFrameView } : {}) } }),
+    TableBorderless,
     ...(collab ? [TableResize] : []),
     ChildPages.configure({ pageId }),
     FileAttachment.configure({ pageId }), // 첨부 파일 칸 — 내려받을 때 이 페이지의 파일 목록에서 찾는다
