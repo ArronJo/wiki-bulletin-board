@@ -143,6 +143,7 @@ export function EditorToolbar({
   /** 구글 지도 넣기 · 고른 지도 바꾸기 */
   onMap: () => void;
 }) {
+  const sizeOption = (f: (typeof FONT_SIZES)[number]) => <option key={f.value} value={f.value}>{t(`fontSizes.${f.name}`)}</option>;
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -223,8 +224,10 @@ export function EditorToolbar({
         onChange={(e) => (e.target.value ? c().setFontSize(e.target.value).run() : c().unsetFontSize().run())}
         className="h-8 rounded border border-slate-200 bg-white px-1.5 text-sm text-slate-700 disabled:opacity-30"
       >
+        {/* 작은 것부터 — 기본(16px)은 작게와 크게 사이 */}
+        {FONT_SIZES.slice(0, 1).map(sizeOption)}
         <option value="">{t("toolbar.defaultSize")}</option>
-        {FONT_SIZES.map((f) => <option key={f.value} value={f.value}>{t(`fontSizes.${f.name}`)}</option>)}
+        {FONT_SIZES.slice(1).map(sizeOption)}
       </select>
       <SwatchMenu label={t("toolbar.textColor")} icon={<Baseline size={16} strokeWidth={2.25} aria-hidden />} current={s.textColor} colors={TEXT_COLORS} disabled={s.code}
         onPick={(v) => c().setColor(v).run()} onClear={() => c().unsetColor().run()} />
