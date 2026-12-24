@@ -1,5 +1,11 @@
 # Wiki Bulletin Board (wiki-bulletin-board)
 
+[![License: MIT](https://img.shields.io/github/license/ArronJo/wiki-bulletin-board)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Node.js](https://img.shields.io/badge/node-20.9%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Last commit](https://img.shields.io/github/last-commit/ArronJo/wiki-bulletin-board)](https://github.com/ArronJo/wiki-bulletin-board/commits/main)
+[![Stars](https://img.shields.io/github/stars/ArronJo/wiki-bulletin-board?style=flat)](https://github.com/ArronJo/wiki-bulletin-board/stargazers)
+
 [한국어](README.md) | **English**
 
 > The documents linked from this README (`docs/`, `scripts/docs/`) are written in Korean.
