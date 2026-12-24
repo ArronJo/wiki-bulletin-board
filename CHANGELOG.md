@@ -3,6 +3,12 @@
 이 프로젝트의 바뀐 점을 날짜순(최근이 위)으로 적는다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 를 따른다.
 보안 점검 번호(예: 5차 F12)는 그 회차 점검 보고서의 발견 번호다.
 
+## 2026-12-24
+
+### 추가
+
+- 영어 README (`README.en.md`) — README 맨 위의 `English` 링크로 오간다
+
 ## 2026-12-23
 
 ### 추가

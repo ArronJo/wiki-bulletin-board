@@ -1,5 +1,7 @@
 # 위키 게시판 (wiki-bulletin-board)
 
+**한국어** | [English](README.en.md)
+
 ## 1. 소개
 
 컨플루언스를 단순화한 자체 호스팅 위키 게시판. [Claude Code](https://claude.com/claude-code) 로 만들었다.
