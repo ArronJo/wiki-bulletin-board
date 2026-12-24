@@ -8,7 +8,7 @@
 ### 추가
 
 - 영어 README (`README.en.md`) — README 맨 위의 `English` 링크로 오간다
-- README 맨 위에 배지 — 라이선스 · Python · Node.js 요구 버전 · 마지막 커밋 · 스타 수
+- README 맨 위에 배지 — 라이선스 · Python · Node.js 요구 버전 · 마지막 커밋
 
 ## 2026-12-23
 
