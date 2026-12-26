@@ -16,7 +16,9 @@ events { worker_connections 4096; }
 include @RUN_DIR@/stream.conf;
 
 http {
-    access_log @LOG_DIR@/nginx-access.log;
+    # 요청마다 요청 속도 상한 판정(lr=PASSED · DELAYED_DRY_RUN · REJECTED_DRY_RUN …)과 시각(초.밀리초)을 남긴다 — 상한 실측용
+    log_format wiki '$remote_addr [$time_local] $msec "$request" $status $body_bytes_sent lr=$limit_req_status rt=$request_time "$http_user_agent"';
+    access_log @LOG_DIR@/nginx-access.log wiki;
     client_body_temp_path @RUN_DIR@/client_body;
     proxy_temp_path       @RUN_DIR@/proxy;
     fastcgi_temp_path     @RUN_DIR@/fastcgi;
@@ -32,6 +34,23 @@ http {
     # 17MiB 까지 붙잡을 수 있어, 300개면 IP 하나로 약 5GiB 를 쓰게 할 수 있었다 (보안 점검 5차 F3)
     limit_conn_zone $binary_remote_addr zone=wiki_collab:1m;
     limit_conn_log_level warn;
+
+    # 접속 주소 하나의 요청 속도 상한 (2026-12-27 요청자 지시 — 지금은 dry-run: 막지 않고 판정만 로그에 남긴다).
+    # wiki_req  — location / 전체 (화면 · 정적 파일 · API). 브라우저 하나가 화면을 열 때 한꺼번에 보내는 양을 burst 로 받는다
+    # wiki_auth — 로그인 전에 부르는 POST(로그인 · 최초 설정 · 가입 · 비밀번호 변경)만. 앱 상한을 넘는 폭주를 앱 앞에서 버린다.
+    #             속도는 앱의 주소별 로그인 상한(policy.py LOGIN_IP_REQUESTS 분당 60)과 같게 — 정상 범위의 판정 · 안내 문구는 앱이 한다.
+    #             더 좁히면 같은 주소(사무실 · VPN)를 쓰는 사람들이 함께 막히기 쉽다 (2026-12-27 요청자 결정, docs/design/17 §5)
+    #             /auth/me · session · keepalive 처럼 화면이 수시로 부르는 것은 세지 않는다 (키가 빈 값이면 nginx 는 세지 않는다)
+    # 수치 근거 · 끄는 절차: docs/design/17. 요청 속도 상한.md §3 · §4. 운영 로그로 확인한 뒤 limit_req_dry_run 을 off 로
+    map "$request_method $uri" $wiki_auth_key {
+        default "";
+        "~^POST /api/(auth/login|auth/password|setup|setup/token|signup)$" $binary_remote_addr;
+    }
+    limit_req_zone $binary_remote_addr zone=wiki_req:10m rate=20r/s;
+    limit_req_zone $wiki_auth_key zone=wiki_auth:1m rate=60r/m;
+    limit_req_status 429;
+    limit_req_log_level warn;
+    limit_req_dry_run on;
     # 아무것도 보내지 않고 연결만 붙잡는 것을 빨리 끊는다 (기본 60초 · 75초). 머리글 시간은 TLS 악수에도 걸린다
     client_header_timeout 15s;
     client_body_timeout 60s;
@@ -165,6 +184,8 @@ http {
         }
 
         location / {
+            limit_req zone=wiki_req burst=100 nodelay;
+            limit_req zone=wiki_auth burst=20 nodelay;
             proxy_pass http://127.0.0.1:@NEXT_PORT@;
             proxy_http_version 1.1;
             # 개발 모드(board-ctl.sh start dev)의 화면 자동 갱신(HMR) 웹소켓. 운영 빌드에는 웹소켓 요청이 없어 영향 없다
