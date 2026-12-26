@@ -40,6 +40,8 @@ http {
     # wiki_auth — 로그인 전에 부르는 POST(로그인 · 최초 설정 · 가입 · 비밀번호 변경)만. 앱 상한을 넘는 폭주를 앱 앞에서 버린다.
     #             속도는 앱의 주소별 로그인 상한(policy.py LOGIN_IP_REQUESTS 분당 60)과 같게 — 정상 범위의 판정 · 안내 문구는 앱이 한다.
     #             더 좁히면 같은 주소(사무실 · VPN)를 쓰는 사람들이 함께 막히기 쉽다 (2026-12-27 요청자 결정, docs/design/17 §5)
+    #             몰리면 앞 5건(delay=5 — 초가 아니라 건수)만 바로, 나머지는 초당 1건에 맞춰 늦추고 burst(20)를 넘으면 429.
+    #             사람은 느끼지 못하고 자동으로 맞혀 보는 도구의 처리량만 준다 (2026-12-27 요청자 지시). wiki_req 는 늦추지 않는다 — 화면이 느려진다
     #             /auth/me · session · keepalive 처럼 화면이 수시로 부르는 것은 세지 않는다 (키가 빈 값이면 nginx 는 세지 않는다)
     # 수치 근거 · 끄는 절차: docs/design/17. 요청 속도 상한.md §3 · §4. 운영 로그로 확인한 뒤 limit_req_dry_run 을 off 로
     map "$request_method $uri" $wiki_auth_key {
@@ -185,7 +187,7 @@ http {
 
         location / {
             limit_req zone=wiki_req burst=100 nodelay;
-            limit_req zone=wiki_auth burst=20 nodelay;
+            limit_req zone=wiki_auth burst=20 delay=5;
             proxy_pass http://127.0.0.1:@NEXT_PORT@;
             proxy_http_version 1.1;
             # 개발 모드(board-ctl.sh start dev)의 화면 자동 갱신(HMR) 웹소켓. 운영 빌드에는 웹소켓 요청이 없어 영향 없다

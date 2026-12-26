@@ -1,0 +1,27 @@
+# 2026-12-27 wiki_auth burst=20 delay=5, dry-run off (test server only). 25 parallel POST /api/auth/login with body {}
+# status content_type time_total(s)
+429 text/html 0.001975
+429 text/html 0.002060
+429 text/html 0.012031
+429 text/html 0.014966
+400 application/json 0.099570
+400 application/json 0.117008
+400 application/json 0.130751
+400 application/json 0.154459
+400 application/json 0.181552
+400 application/json 0.219285
+400 application/json 1.064976
+400 application/json 2.056276
+400 application/json 3.065070
+400 application/json 4.056944
+400 application/json 5.052189
+400 application/json 6.043608
+400 application/json 7.069442
+400 application/json 8.053222
+400 application/json 9.045383
+400 application/json 10.043338
+400 application/json 11.047050
+400 application/json 12.038881
+400 application/json 13.034296
+400 application/json 14.032604
+400 application/json 15.047151
