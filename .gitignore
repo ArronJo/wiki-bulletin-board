@@ -41,3 +41,11 @@ conf/brand.*
 # archify 작업 폴더 · 그림 빌드 메타데이터 (만든 PC 의 사용자 경로가 들어 있다). 그림 자체(docs/design/assets/*.html)는 올린다
 .archify/
 docs/design/assets/*.json
+
+# 보안 검토 보고서 등 내부 보고 문서 — 공개 저장소에 올리지 않는다
+docs/report/
+
+# VibeOn 배포용 — GitHub 에 올리지 않는다 (아직 작업 중)
+/Dockerfile
+/vibeon.yaml
+/.dockerignore
