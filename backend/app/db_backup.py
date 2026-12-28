@@ -76,13 +76,18 @@ def _ensure_no_plain_secret(snapshot: Path) -> None:
         marks = ",".join("?" * len(secret_store.SECRET_SETTINGS))
         rows = conn.execute(f"SELECT value FROM system_settings WHERE key IN ({marks}) AND value <> ''",
                             secret_store.SECRET_SETTINGS).fetchall()
+        if any(secret_store.secret_version(r[0]) is None for r in rows):
+            raise DbBackupError("스냅샷에 구글 키 평문이 있어 내보내지 않았습니다. 서버를 다시 시작한 뒤 다시 실행하세요.", 6)
+        with open(db, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            found = _PLAIN_KEY.search(m) is not None
+        if found:
+            # 지운 자리에 남은 옛 평문일 수도, 사람이 문서에 적은 글자일 수도 있다. VACUUM 은 살아 있는 내용만 새로 써서
+            # 지운 자리를 없앤다 — 그 뒤에 남는 것은 문서 내용이라 막지 않는다
+            conn.execute("VACUUM")
+    except sqlite3.Error as exc:
+        raise DbBackupError(f"스냅샷을 정리하지 못했습니다 ({exc}). 백업 폴더의 남은 공간을 확인한 뒤 다시 실행하세요: {snapshot}", 6) from None
     finally:
         conn.close()
-    plain = any(secret_store.secret_version(r[0]) is None for r in rows)
-    with open(db, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
-        plain = plain or _PLAIN_KEY.search(m) is not None
-    if plain:
-        raise DbBackupError("스냅샷에 구글 키 평문이 있어 내보내지 않았습니다. 서버를 다시 시작한 뒤 다시 실행하세요.", 6)
 
 
 def _seal(snapshot: Path, target: Path, passphrase: str) -> None:
@@ -182,7 +187,7 @@ def export_db(settings: Settings, target: Path, passphrase: str, at: datetime) -
     return snapshot, target.stat().st_size
 
 
-def _check_restored(settings: Settings, db: Path, at: datetime) -> None:
+def _check_restored(settings: Settings, db: Path, at: datetime, uploads: Path) -> None:
     """지금 키로 이 DB 를 쓸 수 있는지 — 안 되면 지금 데이터를 건드리기 전에 멈춘다."""
     conn0 = sqlite3.connect(db)
     try:
@@ -200,7 +205,7 @@ def _check_restored(settings: Settings, db: Path, at: datetime) -> None:
         if audit.verify_chain(conn) is not None:
             raise DbBackupError("백업 안의 감사 로그 사슬이 끊겨 있습니다.", 6)
         passwords.prepare(settings, conn)
-        secret_store.prepare(settings, conn, at)
+        secret_store.prepare(settings, conn, at, uploads)
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
     except (audit.AuditKeyError, passwords.PepperKeyError, secret_store.SecretStoreError) as exc:
         raise DbBackupError(f"{exc} (키가 이 DB 의 것인지 확인하세요. scripts/keys.sh import)", 6) from None
@@ -232,7 +237,8 @@ def import_db(settings: Settings, source: Path, passphrase: str, at: datetime) -
         new_db.mkdir(mode=0o700)
         os.replace(extracted / "wiki.sqlite3", new_db / settings.db_path.name)
         os.chmod(new_db / settings.db_path.name, 0o600)
-        _check_restored(settings, new_db / settings.db_path.name, at)
+        # 업로드 파일도 백업 안의 것으로 본다 — 키 파일이 없으면 새 키를 만들지 않고 멈추게
+        _check_restored(settings, new_db / settings.db_path.name, at, extracted / "uploads")
         for live, keep in ((old_db, keep_db), (old_up, keep_up)):
             if live.exists():
                 os.rename(live, keep)

@@ -135,8 +135,31 @@ def test_nested_archives_refused(name, data):
     assert _refused(data, name) in ("NESTED_ARCHIVE", "EXECUTABLE_NOT_ALLOWED")
 
 
+DOCX = _zip({"[Content_Types].xml": b"<x/>", "word/document.xml": b"<w:document/>"})
+FAKE_DOCX = _zip({"setup.scr.txt": b"x", "inner.zip": _zip({"a.txt": b"x"})})  # 이름만 .docx 인 zip
+
+
+@pytest.mark.parametrize("name,data", [
+    ("a.zip", _zip({"보고서.docx": FAKE_DOCX})),
+    ("a.tar", _tar({"보고서.docx": FAKE_DOCX})),
+    ("a.7z", _7z({"보고서.docx": FAKE_DOCX})),
+    ("보고서.docx.gz", gzip.compress(FAKE_DOCX)),
+    ("a.eml", _eml(("보고서.docx", FAKE_DOCX))),
+])
+def test_zip_renamed_to_office_inside_archives_refused(name, data):
+    assert _refused(data, name) == "UNSUPPORTED_FILE"
+
+
+@pytest.mark.parametrize("name,data", [
+    ("a.tar", _tar({"보고서.docx": DOCX})), ("a.7z", _7z({"보고서.docx": DOCX})),
+    ("보고서.docx.gz", gzip.compress(DOCX)), ("a.eml", _eml(("보고서.docx", DOCX))),
+])
+def test_real_office_inside_archives_accepted(name, data):
+    assert _ok(data, name)
+
+
 def test_office_documents_inside_zip_are_not_nested_archives():
-    assert _ok(_zip({"보고서.docx": _zip({"[Content_Types].xml": b"<x/>"}), "a.txt": b"x"}), "a.zip") == "zip"
+    assert _ok(_zip({"보고서.docx": DOCX, "a.txt": b"x"}), "a.zip") == "zip"
     assert _ok(_eml(("tools.zip", _zip({"a.txt": b"x"}))), "d.eml") == "eml"  # 안쪽이 깨끗한 첨부 zip 은 받는다
 
 

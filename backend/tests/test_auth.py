@@ -622,3 +622,41 @@ def test_failed_login_answers_no_earlier_than_the_floor(env, monkeypatch):
         t = time.monotonic()
         r = client.post("/api/auth/login", json={"login_id": login_id, "password": "Wrong123!"})
         assert r.json()["code"] == "LOGIN_FAILED" and time.monotonic() - t >= 0.3
+
+
+def _reset_during(monkeypatch, settings, name):
+    """auth_api.<name> 이 불린 순간 다른 곳에서 관리자가 kim 의 비밀번호를 초기화한 상황을 만든다"""
+    from app import auth_api
+    from app.db import connect
+    real = getattr(auth_api, name)
+
+    def wrapped(*a, **k):
+        r = real(*a, **k)
+        c = connect(settings.db_path)
+        c.execute("UPDATE users SET password_hash = 'reset-by-admin', must_change_password = 1 WHERE login_id = 'kim'")
+        c.execute("DELETE FROM sessions")
+        c.close()
+        return r
+    monkeypatch.setattr(auth_api, name, wrapped)
+
+
+def test_admin_reset_wins_over_running_login_and_change(env, monkeypatch):
+    """확인하는 사이 관리자가 초기화하면 옛 비밀번호로 들어오거나 새 비밀번호로 덮지 못한다 (2026-12-28)"""
+    from app.db import connect
+    from tests.helpers import login, setup_with_member
+    client, _, settings = setup_with_member(env)
+    login(client, "kim")
+    with monkeypatch.context() as m:
+        _reset_during(m, settings, "_check_password")
+        r = client.post("/api/auth/password", json={"current_password": GOOD_PW, "new_password": "Newpass1!"})
+        assert r.status_code == 409 and r.json()["code"] == "PASSWORD_CHANGED"
+    c = connect(settings.db_path)
+    assert c.execute("SELECT password_hash FROM users WHERE login_id = 'kim'").fetchone()[0] == "reset-by-admin"
+    from app.passwords import hasher
+    c.execute("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE login_id = 'kim'", (hasher.hash(GOOD_PW),))
+    with monkeypatch.context() as m:
+        _reset_during(m, settings, "_verify")
+        client.cookies.clear()
+        assert client.post("/api/auth/login", json={"login_id": "kim", "password": GOOD_PW}).status_code == 401
+    assert c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+    c.close()

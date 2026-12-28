@@ -248,13 +248,13 @@ def backup_status(request: Request, user: CurrentUser = Depends(admin_user), con
 @router.get("/admin/backups/impact")
 def backup_impact(days: int, request: Request, user: CurrentUser = Depends(admin_user),
                   at: datetime = Depends(now)):
-    """보관 기간을 days 로 두고 자동 삭제가 켜져 있으면 바로 지워질 백업 수 — 줄이거나 자동 삭제를 켜기 전에 화면이 보여 준다."""
+    """보관 기간을 days 로 두고 자동 삭제가 켜져 있으면 바로 지워질 백업 수 (가장 새 백업은 남긴다 — jobs.prune_backups) — 줄이거나 자동 삭제를 켜기 전에 화면이 보여 준다."""
     from . import jobs
     if str(days) not in backup_policy.SETTINGS[backup_policy.RETENTION][1]:
         raise ApiError(400, "INVALID_SETTING", "허용되지 않는 값입니다.")
     from datetime import timedelta
     found = jobs.backups(request.app.state.settings)
-    return {"days": days, "backups": sum(1 for _, made in found if at - made > timedelta(days=days)), "total": len(found)}
+    return {"days": days, "backups": sum(1 for _, made in found[:-1] if at - made > timedelta(days=days)), "total": len(found)}
 
 
 # 키 보관 위치 (2026-12-04 요청자 지시) — 화면에서는 보기만 한다. 바꾸는 것은 서버 파일(conf/keys.env 의 WIKI_KEY_DIR)로만.

@@ -8,6 +8,7 @@ import time
 import unicodedata
 from urllib.parse import urlsplit
 from datetime import datetime
+from typing import Iterable
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
@@ -311,17 +312,31 @@ class SaveBody(BaseModel):
     body: dict
 
 
-def ensure_images_usable(conn: sqlite3.Connection, user: CurrentUser, cleaned: dict, current_version_id: int | None) -> None:
+def link_images(conn: sqlite3.Connection, page_id: int, names: Iterable[str]) -> None:
+    """이 페이지가 다른 페이지에 올린 파일을 쓴다고 남긴다 (image_refs) — 원본 페이지를 지워도 여기서 계속 보이게."""
+    conn.executemany("INSERT OR IGNORE INTO image_refs (image_id, page_id) SELECT id, ? FROM images WHERE stored_name = ? AND page_id <> ?",
+                     [(page_id, name, page_id) for name in names])
+
+
+def image_in_live_page(conn: sqlite3.Connection, user: CurrentUser, image_id: int) -> bool:
+    """원본 페이지가 휴지통에 있어도, 이 사람이 볼 수 있는 살아 있는 다른 페이지가 이 파일을 쓰는가."""
+    return conn.execute("SELECT 1 FROM image_refs r JOIN pages p ON p.id = r.page_id WHERE r.image_id = ? AND p.deleted_at IS NULL "
+                        "AND p.project_id IN (" + privacy.VIEWABLE_SQL + ") LIMIT 1", (image_id, user.id, user.role)).fetchone() is not None
+
+
+def ensure_images_usable(conn: sqlite3.Connection, user: CurrentUser, cleaned: dict, page_id: int, current_version_id: int | None) -> None:
     """본문에 새로 넣은 이미지 이름을 DB 와 맞춘다 — 없는 이미지 · 남의 개인 스페이스 이미지는 받지 않는다 (FR-145).
     이미 저장된 본문에 있던 이미지는 검사하지 않는다. 원본이 지워졌어도 나머지 내용은 저장할 수 있어야 한다."""
     row = conn.execute("SELECT body_json FROM page_versions WHERE id = ?", (current_version_id,)).fetchone()
     kept = image_names(json.loads(row["body_json"])) if row else set()
-    for name in image_names(cleaned) - kept:
+    added = image_names(cleaned) - kept
+    for name in added:
         img = conn.execute(
             """SELECT pr.personal_of FROM images i JOIN pages p ON p.id = i.page_id JOIN projects pr ON pr.id = p.project_id
                WHERE i.stored_name = ?""", (name,)).fetchone()
         if img is None or privacy.is_others_personal(user, img["personal_of"]):
             raise ApiError(400, "INVALID_IMAGE", "본문에 쓸 수 없는 이미지가 있습니다. 이미지를 다시 올려 주세요.")
+    link_images(conn, page_id, added)
 
 
 def ensure_external_images_allowed(conn: sqlite3.Connection, cleaned: dict, current_version_id: int | None) -> None:
@@ -372,7 +387,7 @@ def save_page(page_id: int, body: SaveBody, request: Request, user: CurrentUser 
         if p["version_no"] != body.base_version_no:
             raise ApiError(409, "VERSION_CONFLICT", "다른 곳에서 먼저 저장되었습니다.",
                            {"current_version_no": p["version_no"]})
-        ensure_images_usable(conn, user, cleaned, p["current_version_id"])
+        ensure_images_usable(conn, user, cleaned, page_id, p["current_version_id"])
         ensure_external_images_allowed(conn, cleaned, p["current_version_id"])
         ensure_title_free(conn, title, p["project_id"], page_id)
         no = add_version(conn, page_id, title, raw, plain, user.id, at)

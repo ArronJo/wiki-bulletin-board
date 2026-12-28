@@ -418,3 +418,35 @@ def test_attachment_round_trip_and_executable_rejected_on_import(w):
     bad = reseal({n: (b"MZ\x90\x00" + b"\0" * 60 if n.startswith("images/") else b) for n, b in files.items()})
     r = do_import(client, bad, mode="new", name="첨부 사본 2")
     assert r.status_code == 400 and "실행 파일" in r.text
+
+
+def test_links_and_images_across_spaces_get_new_numbers(w):
+    """함께 내보낸 스페이스끼리의 링크 · 이미지도 새 번호로 (FR-126, 2026-12-28)"""
+    client, settings = w
+    a, b = project(client, "가"), project(client, "나")
+    pa, pb = new_page(client, "가 글", project_id=a), new_page(client, "나 글", project_id=b)
+    url = client.post(f"/api/pages/{pb}/images", files={"file": ("a.png", png(), "image/png")}).json()["url"]
+
+    def link(pid):
+        return {"type": "paragraph", "content": [{"type": "text", "text": "링크", "marks": [{"type": "link", "attrs": {"href": f"/pages/{pid}"}}]}]}
+    save(client, pa, {"type": "doc", "content": [link(pb), {"type": "image", "attrs": {"src": url}}]})
+    save(client, pb, {"type": "doc", "content": [link(pa)]})
+    r = do_import(client, export_all(client, a, b), plan=[{"folder": "01-가", "mode": "new", "name": "가2"},
+                                                           {"folder": "02-나", "mode": "new", "name": "나2"}])
+    assert r.status_code == 200, r.text
+    c = connect(settings.db_path)
+    new = {r["title"]: r["id"] for r in c.execute("SELECT id, title FROM pages WHERE id NOT IN (?, ?)", (pa, pb))}
+    copied = c.execute("SELECT stored_name FROM images WHERE page_id = ?", (new["나 글"],)).fetchone()[0]
+    body_a, body_b = (json.dumps(client.get(f"/api/pages/{new[t]}").json()["body"]) for t in ("가 글", "나 글"))
+    assert f"/pages/{new['나 글']}\"" in body_a and copied in body_a and url not in body_a
+    assert f"/pages/{new['가 글']}\"" in body_b
+    assert c.execute("SELECT COUNT(*) FROM image_refs WHERE page_id = ?", (new["가 글"],)).fetchone()[0] == 1
+    c.close()
+
+
+def test_titles_differing_only_in_non_ascii_case_round_trip(w):
+    client, _ = w
+    pid = project(client, "대소문자")
+    new_page(client, "Über", project_id=pid), new_page(client, "über", project_id=pid)
+    r = do_import(client, export_files(client, pid), mode="new", name="대소문자2")
+    assert r.status_code == 200, r.text

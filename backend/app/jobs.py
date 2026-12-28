@@ -85,6 +85,9 @@ def run_backup(settings: Settings, at: datetime) -> Path:
             shutil.copytree(settings.uploads_dir, tmp / "uploads")
         except shutil.Error as exc:  # 복사 중 페이지 이동으로 파일 자리가 바뀌었을 수 있다. 아래에서 DB 기준으로 채운다
             log.warning("backup copy reported %s file(s); checking against DB", len(exc.args[0]))
+            for _src, dst, _why in exc.args[0]:  # 쓰다 만 파일을 '있는 것' 으로 세지 않게 지운다 — 아래에서 다시 복사한다
+                if os.path.isfile(dst):
+                    os.unlink(dst)
         snapshot = sqlite3.connect(tmp / "wiki.sqlite3")
         try:
             image_store.backfill(snapshot, settings.uploads_dir, tmp / "uploads")
@@ -117,17 +120,19 @@ def _read(settings: Settings, fn):
 
 def prune_backups(settings: Settings, at: datetime) -> list[str]:
     """보관 기간(시스템 설정 backup_retention_days)이 지난 백업을 지운다. 자동 삭제(backup_auto_prune)가 꺼져 있으면 지우지 않는다.
+    가장 새 백업 하나는 기간이 지나도 남긴다 — 백업이 계속 실패하는 동안 마지막 복구 수단까지 지우지 않게.
     지난번에 멈춘 임시 폴더는 설정과 상관없이 지운다 (완성본이 아니다)."""
     removed: list[str] = []
     root = backup_root(settings)
     if not root.exists():
         return removed
     keep = _read(settings, lambda c: backup_policy.retention(c) if backup_policy.auto_prune(c) else None)
+    newest = (backups(settings) or [(None,)])[-1][0]
     for d in root.iterdir():
         if d.is_dir() and d.name.startswith(".tmp-" + BACKUP_PREFIX):
             shutil.rmtree(d, ignore_errors=True)  # 지난번에 멈춘 백업
             continue
-        if keep is None or not (d.is_dir() and d.name.startswith(BACKUP_PREFIX)):
+        if keep is None or d.name == newest or not (d.is_dir() and d.name.startswith(BACKUP_PREFIX)):
             continue
         made = _made(d.name)
         if made is not None and at - made > keep:

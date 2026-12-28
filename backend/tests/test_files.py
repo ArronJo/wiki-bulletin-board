@@ -205,3 +205,19 @@ def test_junk_reauth_envelopes_are_capped_per_user(env):
     assert len(used) - before == ENVELOPE_USER_REQUESTS
     junk = seal(client, "change", {"current_password": "x", "new_password": "y"})
     assert client.post("/api/auth/password", json={"password_envelope": junk}).status_code == 429  # 같은 사용자 — 같이 센다
+
+
+def test_image_upload_after_page_deleted_is_404(env, monkeypatch):
+    """올리는 사이 페이지가 지워지면 404 — 파일도 남기지 않는다 (2026-12-28)"""
+    from app import images_api
+    from tests.helpers import new_page, setup_with_member
+    from tests.test_images import png_bytes
+    client, _, settings = setup_with_member(env)
+    pid = new_page(client, "글")
+
+    def detect(*a):
+        assert client.delete(f"/api/pages/{pid}").status_code == 200
+        return "image/png", "png"
+    monkeypatch.setattr(images_api, "detect_upload", detect)
+    assert client.post(f"/api/pages/{pid}/images", files={"file": ("a.png", png_bytes(), "image/png")}).status_code == 404
+    assert not [f for f in settings.uploads_dir.rglob("*") if f.is_file()]

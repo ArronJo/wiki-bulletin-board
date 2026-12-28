@@ -237,3 +237,9 @@ def test_personal_views_after_admin_reset_are_recorded_and_shown(env):
     clock.advance(days=15)  # 기간이 지나면 남기지 않고 알리지도 않는다
     client.post("/api/auth/login", json={"login_id": "kim", "password": "Newpass3@"})
     assert client.get("/api/auth/reset-views").json()["reset_at"] is None
+
+
+def test_personal_space_can_be_renamed_to_a_public_name(w):
+    client, _, space, _, _ = w
+    login(client, "kim")
+    assert client.patch(f"/api/projects/{space}", json={"name": "기본"}).status_code == 200

@@ -56,11 +56,12 @@ def issue_temp_password(at: datetime) -> tuple[str, str, str]:
     return pw, hasher.hash(pw), iso(at + TEMP_PASSWORD_TTL)
 
 
-def apply_temp_password(conn: sqlite3.Connection, user_id: int, at: datetime) -> tuple[str, str]:
+def apply_temp_password(conn: sqlite3.Connection, user_id: int, at: datetime, issued: tuple[str, str, str]) -> tuple[str, str]:
     """한 사람의 비밀번호를 임시 비밀번호로 바꾼다 — (임시 비밀번호, 만료 시각). 쓰기 트랜잭션 안에서 부른다.
+    issued 는 트랜잭션을 열기 전에 issue_temp_password 로 만든다 — 느린 해시를 안에서 하면 그동안 다른 모든 요청이 기다린다.
     초기화 · 잠금 해제 · 일괄 초기화 · 비상 CLI 가 모두 이것을 쓴다 (규칙을 한 곳에):
     첫 로그인 때 바꾸게 하고, 유출 표시 · 실패 횟수 · 잠금을 지우고, 장기 미사용 기간을 다시 세고(FR-86-2), 모든 세션을 끊는다"""
-    temp, temp_hash, expires = issue_temp_password(at)
+    temp, temp_hash, expires = issued
     conn.execute(
         """UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_expires_at = ?, password_breached_at = NULL,
            failed_login_count = 0, locked_at = NULL, lock_reason = NULL, login_retry_after = NULL,
@@ -175,9 +176,10 @@ def delete_user(user_id: int, request: Request, posts: Literal["delete", "keep"]
 @router.post("/users/{user_id}/reset-password")
 def reset_password(user_id: int, request: Request, response: Response, user: CurrentUser = Depends(admin_user),
                    conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
+    issued = issue_temp_password(at)
     with tx(conn):
         _managed(user, _load_user(conn, user_id))
-        temp, expires = apply_temp_password(conn, user_id, at)
+        temp, expires = apply_temp_password(conn, user_id, at, issued)
         audit.append(conn, at=at, action="user.password_reset", actor_user_id=user.id, actor_login_id=user.login_id,
                      target_type="user", target_id=user_id, detail={"temp_password_expires_at": expires},
                      client_ip=client_ip(request))
@@ -204,12 +206,13 @@ def reset_all_passwords(body: ResetAllBody, request: Request, response: Response
     password = open_for_user(request, body.password_envelope, "reauth", user, at)["password"]
     ip = client_ip(request)
     confirm_password(conn, user, password, at, ip, "user.password_reset_all_fail")
+    ready = {r["id"]: issue_temp_password(at) for r in conn.execute("SELECT id FROM users WHERE deleted_at IS NULL AND id <> ?", (user.id,)).fetchall()}
     issued = []
     with tx(conn):
         rows = conn.execute("""SELECT id, login_id, display_name, role FROM users
                                WHERE deleted_at IS NULL AND id <> ? ORDER BY login_id""", (user.id,)).fetchall()
         for r in rows:
-            temp, expires = apply_temp_password(conn, r["id"], at)
+            temp, expires = apply_temp_password(conn, r["id"], at, ready.get(r["id"]) or issue_temp_password(at))  # 그 사이 생긴 계정
             audit.append(conn, at=at, action="user.password_reset", actor_user_id=user.id, actor_login_id=user.login_id,
                          target_type="user", target_id=r["id"], detail={"temp_password_expires_at": expires, "bulk": True},
                          client_ip=ip)
@@ -226,12 +229,13 @@ def unlock(user_id: int, request: Request, response: Response, user: CurrentUser
     """잠금 해제. 잠긴 계정은 까닭과 상관없이 임시 비밀번호를 함께 발급한다 (연속 실패: 2026-12-09, 장기 미사용 포함:
     2026-12-10 요청자 결정, 보안 점검 F5 · 2차 F1). 잠긴 동안 누군가 비밀번호를 알아냈을 수 있다 — 그대로 두고 풀면
     그 사람이 바로 들어온다. 잠기지 않은 계정은 비밀번호를 건드리지 않는다"""
+    issued = issue_temp_password(at)
     with tx(conn):
         target = _load_user(conn, user_id)
         _managed(user, target)
         failures = bool(target["locked_at"])  # 잠기지 않은 계정은 비밀번호를 건드리지 않는다
         if failures:
-            temp, expires = apply_temp_password(conn, user_id, at)
+            temp, expires = apply_temp_password(conn, user_id, at, issued)
         else:
             conn.execute("""UPDATE users SET failed_login_count = 0, locked_at = NULL, lock_reason = NULL, login_retry_after = NULL,
                             reactivated_at = ? WHERE id = ?""", (iso(at), user_id))  # 미사용 기간을 다시 센다 (FR-86-2)

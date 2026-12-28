@@ -149,3 +149,20 @@ def test_algorithm_swap_reads_old_and_moves_to_new_version(env, monkeypatch):
     monkeypatch.delitem(secret_store.SECRET_SUITES, 2)
     with pytest.raises(SecretStoreError, match="모르는 판"):
         box.open("google_maps_key", _stored(settings))
+
+
+def test_refuses_new_key_when_uploads_are_sealed(env):
+    """비밀값이 없어도 암호화된 업로드 파일이 있으면 새 키를 만들지 않는다 — 만들면 옛 파일을 열 수 없다 (2026-12-28)"""
+    _, _, settings = setup_with_member(env)
+    conn = connect(settings.db_path)
+    box = secret_store.prepare(settings, conn, AT)[0].file_box()
+    f = settings.uploads_dir / "a.png"
+    f.write_bytes(box.seal(b"x"))
+    settings.secret_key_path.unlink()
+    with pytest.raises(SecretStoreError, match="업로드 파일"):
+        secret_store.prepare(settings, conn, AT)
+    assert not settings.secret_key_path.exists()
+    f.unlink()
+    secret_store.prepare(settings, conn, AT)
+    assert settings.secret_key_path.exists()
+    conn.close()

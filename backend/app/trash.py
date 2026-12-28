@@ -14,7 +14,8 @@ from .db import iso, tx
 from .errors import ApiError
 from .access import editable_ids
 from . import image_store, locks, search_index
-from .pages_api import live_children, renumber
+from .pages_api import _height, ancestors, live_children, renumber
+from .policy import PAGE_DEPTH_MAX
 from .sessions import CurrentUser
 
 
@@ -169,7 +170,8 @@ def restore(conn: sqlite3.Connection, batch: str) -> list[int]:
         if r["trashed_parent_id"] in ids:
             continue  # 함께 돌아온 부모 아래 그대로
         parent = r["trashed_parent_id"]
-        alive = live_parent(r) is not None
+        # 그 사이 부모가 깊은 곳으로 옮겨져 단계 상한을 넘으면, 부모가 없어진 때처럼 맨 위로 되살린다
+        alive = live_parent(r) is not None and len(ancestors(conn, parent)) + _height(conn, r["id"]) <= PAGE_DEPTH_MAX
         new_parent = parent if alive else None
         siblings = [i for i in live_children(conn, new_parent, target[r["id"]]) if i != r["id"]]
         pos = min(r["trashed_position"] or 0, len(siblings)) if alive else len(siblings)
@@ -207,6 +209,24 @@ def batch_rows(conn: sqlite3.Connection, batch: str) -> list[sqlite3.Row]:
                         "WHERE delete_batch_id = ? AND deleted_at IS NOT NULL ORDER BY id", (batch,)).fetchall()
 
 
+def _hand_over_images(conn: sqlite3.Connection, part: list[int], purging: set[int]) -> None:
+    """지울 페이지(part)의 파일을 남는 페이지가 쓰고 있으면 그 페이지의 것으로 바꾼다 — 그러면 아래에서 지워지지 않는다.
+    디스크의 파일은 다음에 열 때(image_store.locate) 제자리로 옮겨진다. 개인 스페이스의 파일은 같은 스페이스 안에서만 넘긴다 (FR-145).
+    shortcut: 공개 페이지는 없고 여러 사람의 개인 스페이스만 쓰면 한 사람에게만 넘어간다, 실제로 생기면 파일을 사람마다 복사한다"""
+    done: set[int] = set()
+    for r in conn.execute(
+            f"""SELECT r.image_id, r.page_id FROM image_refs r JOIN images i ON i.id = r.image_id
+                JOIN pages o ON o.id = i.page_id JOIN projects op ON op.id = o.project_id
+                JOIN pages q ON q.id = r.page_id JOIN projects qp ON qp.id = q.project_id
+                WHERE i.page_id IN ({",".join("?" * len(part))}) AND i.deleted_at IS NULL
+                  AND (op.personal_of IS NULL OR op.personal_of = qp.personal_of)
+                ORDER BY qp.personal_of IS NOT NULL, q.deleted_at IS NOT NULL, q.id""", part).fetchall():
+        if r["image_id"] not in done and r["page_id"] not in purging:
+            conn.execute("UPDATE images SET page_id = ? WHERE id = ?", (r["page_id"], r["image_id"]))
+            conn.execute("DELETE FROM image_refs WHERE image_id = ? AND page_id = ?", (r["image_id"], r["page_id"]))
+            done.add(r["image_id"])
+
+
 def purge_rows(conn: sqlite3.Connection, rows: list[sqlite3.Row], at: datetime, reason: str | None = None) -> tuple[list[dict], list[sqlite3.Row]]:
     """휴지통 페이지 행들을 실제로 지운다 — 호출자의 트랜잭션 안에서. 이미지 파일 목록을 돌려준다 (커밋한 뒤 remove_files).
     정기 비우기(purge_expired)와 스페이스 지우기(projects_api.delete_project)가 같이 쓴다. 페이지마다 감사 로그 trash.purge."""
@@ -215,6 +235,7 @@ def purge_rows(conn: sqlite3.Connection, rows: list[sqlite3.Row], at: datetime, 
     ids = [r["id"] for r in rows]
     purged: list[dict] = []
     files: list[sqlite3.Row] = []
+    purging = set(ids)
     personal: set[int] = set()  # 개인 스페이스의 페이지 — 감사 로그(관리자가 본다)에 제목을 남기지 않는다 (FR-145)
     for start in range(0, len(ids), 500):  # SQLite 변수 수 상한을 넘지 않게 나눈다
         part = ids[start:start + 500]
@@ -222,6 +243,7 @@ def purge_rows(conn: sqlite3.Connection, rows: list[sqlite3.Row], at: datetime, 
         personal.update(r[0] for r in conn.execute(
             f"""SELECT p.id FROM pages p JOIN projects pr ON pr.id = p.project_id
                 WHERE pr.personal_of IS NOT NULL AND p.id IN ({marks})""", part))
+        _hand_over_images(conn, part, purging)
         files += conn.execute(f"""SELECT i.stored_name, i.page_id, p.project_id FROM images i JOIN pages p ON p.id = i.page_id
                                   WHERE i.page_id IN ({marks})""", part).fetchall()
         conn.execute(f"DELETE FROM images WHERE page_id IN ({marks})", part)

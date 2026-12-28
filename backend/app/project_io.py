@@ -28,6 +28,7 @@ import json
 import re
 import secrets
 import sqlite3
+import string
 import unicodedata
 import zipfile
 from datetime import datetime, timezone
@@ -36,13 +37,13 @@ from typing import IO, Callable, Iterator
 
 from . import audit, file_store, image_store, project_avatar, project_labels, search_index
 from .comments_api import _clean as clean_comment
-from .content import clean_body
+from .content import clean_body, image_names
 from .db import iso, parse_iso, tx
 from .errors import ApiError
 from .i18n import Msg, MsgError
 from .images_api import _detect, detect_upload
 from . import doc_types, timeline_api
-from .pages_api import clean_title, load_project
+from .pages_api import clean_title, link_images, load_project
 from .policy import (ATTACHMENT_EXT, IMPORT_MAX_BYTES, IMPORT_ROWS_MAX, PAGE_WIDTH_MODES, PROJECT_NAME_MAX_LENGTH, SOURCE_AUTHOR_MAX, TIMELINE_DEPTH_MAX,
                      TIMELINE_FILES_PER_ITEM, TIMELINE_ITEMS_MAX, TIMELINES_PER_SPACE, UPLOAD_MAX_BYTES)
 
@@ -479,6 +480,14 @@ def _clean_name(name: str) -> str:
     return n
 
 
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _db_lower(text: str) -> str:
+    """SQLite lower() 와 같은 비교 — 영문 A~Z 만 내린다. str.lower() 는 Ü 도 내려, DB 에는 함께 있던 두 제목을 같다고 거부했다."""
+    return text.translate(_ASCII_LOWER)
+
+
 def _rewrite(node, page_map: dict[int, int], image_map: dict[str, str]):
     """본문 속 위키 링크 · 이미지 주소를 새 번호로. 파일 밖 페이지를 가리키는 링크는 그대로 둔다."""
     if isinstance(node, list):
@@ -526,6 +535,11 @@ class Group:
         self.tl_items: dict[int, dict] = {}    # 번호 → 손질한 일정
         self.tl_files: list[dict] = []
         self.want: set[str] = set(PARTS)       # 가져올 내용 (claim_target 이 plan 에서 정한다)
+        self.page_map: dict[int, int] = {}     # 파일의 페이지 번호 → 새 번호 (insert_pages)
+        self.image_map: dict[str, str] = {}    # 파일의 이미지 이름 → 새 이름 (insert_pages)
+        self.outside_images: set[tuple[int, str]] = set()  # (새 페이지 번호, 이 묶음 밖 이미지) — publish 가 image_refs 에 남긴다
+        self.done = 0                          # 넣은 줄 수 (진행 표시)
+        self.people: _People | None = None     # 파일에 적힌 아이디 (insert_pages)
 
     @property
     def space(self) -> str | Msg:
@@ -654,9 +668,9 @@ def check_group(src: Source, folder: str, progress: Progress) -> Group:
         g.titles[pid] = g.versions[pid][p["current"]]["title"]
     seen: set[str] = set()
     for t in g.titles.values():
-        if t.lower() in seen:
+        if _db_lower(t) in seen:
             raise ImportRejected("파일 안에 같은 제목 '{title}' 의 페이지가 둘 있습니다.", title=t)
-        seen.add(t.lower())
+        seen.add(_db_lower(t))
 
     names_seen: set[str] = set()
     for _, im in _jsonl_rows(src, _path(folder, "images.jsonl")):
@@ -716,9 +730,9 @@ def _check_timelines(src: Source, folder: str, g: Group, listed: dict) -> None:
             name = timeline_api._clean_name(str(t.get("name", "")))
         except ApiError as e:
             raise ImportRejected("타임라인 {tid}: {detail}", tid=tid, detail=e.msg) from None
-        if name.lower() in names:
+        if _db_lower(name) in names:
             raise ImportRejected("파일 안에 같은 이름 '{name}' 의 타임라인이 둘 있습니다.", name=name)
-        names.add(name.lower())
+        names.add(_db_lower(name))
         parent = t.get("parent_id")
         g.timelines[tid] = {"parent": None if parent is None else _int(parent, Msg("parent_id")), "name": name,
                             "position": _int(t.get("position", 0), Msg("position")), "created_by": _name(t.get("created_by")),
@@ -907,45 +921,51 @@ class _Capped:
             self.more += 1
 
 
-def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, target: int, job: str, at: datetime,
-                 user, written: list[Path], progress: Progress) -> dict:
-    """검사를 마친 프로젝트 하나를 넣는다. 페이지에 import_job 을 붙여 두어 실패하면 찾아 지운다."""
-    logins = {r[0]: r[1] for r in conn.execute("SELECT login_id, id FROM users WHERE deleted_at IS NULL")}
-    from .auth_api import LOGIN_ID_RE  # 함수 안 — 순환 import 를 피한다
-    unmapped = _Capped(LOGIN_ID_RE)
+class _People:
+    """파일에 적힌 아이디를 다루는 곳 — 묶음 하나의 insert_pages · insert_group 이 함께 쓴다."""
 
-    claimed: set[str] = set()
+    def __init__(self, conn: sqlite3.Connection, user):
+        from .auth_api import LOGIN_ID_RE  # 함수 안 — 순환 import 를 피한다
+        self.user = user
+        self.logins = {r[0]: r[1] for r in conn.execute("SELECT login_id, id FROM users WHERE deleted_at IS NULL")}
+        self.unmapped = _Capped(LOGIN_ID_RE)
+        self.claimed: set[str] = set()
 
-    def who(login) -> int:
+    def who(self, login) -> int:
         """가져온 기록의 주인은 언제나 가져오는 사람이다 (D-67). 파일의 아이디는 고칠 수 있어 믿지 않는다."""
-        if isinstance(login, str) and login not in logins:
-            unmapped.add(login)
-        return user.id
+        if isinstance(login, str) and login not in self.logins:
+            self.unmapped.add(login)
+        return self.user.id
 
-    def source(login) -> str | None:
+    def source(self, login) -> str | None:
         """파일에 적힌 원본 작성자 — 표시용 글자. 권한 판단에 쓰지 않는다. 가져오는 사람 자신이면 적지 않는다."""
         if not isinstance(login, str):
             return None
         text = login.strip()
-        if not text or len(text) > SOURCE_AUTHOR_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in text) or text == user.login_id:
+        if not text or len(text) > SOURCE_AUTHOR_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in text) or text == self.user.login_id:
             return None
-        claimed.add(text)
+        self.claimed.add(text)
         return text
 
-    pages_on = "pages" in g.want
-    is_new = conn.execute("SELECT import_job FROM projects WHERE id = ?", (target,)).fetchone()[0] == job
-    if not pages_on:  # 페이지를 고르지 않았다 — 페이지 · 이미지 · 권한 · 댓글은 넣지 않는다
-        g = _without_pages(g)
-    total = len(g.pages) + g.n_versions + len(g.images) + len(g.tl_items) + len(g.tl_files)
-    done = 0
 
-    def tick(n: int) -> None:
-        nonlocal done
-        done += n
-        progress(Msg("[{space}] 넣는 중", space=g.space), done, total)
+def _tick(g: Group, progress: Progress, n: int) -> None:
+    g.done += n
+    progress(Msg("[{space}] 넣는 중", space=g.space), g.done,
+             len(g.pages) + g.n_versions + len(g.images) + len(g.tl_items) + len(g.tl_files))
+
+
+def insert_pages(settings, conn: sqlite3.Connection, src: Source, g: Group, target: int, job: str, at: datetime,
+                 user, written: list[Path], progress: Progress) -> Group:
+    """검사를 마친 프로젝트 하나의 이미지 파일 · 페이지 행을 넣어 새 번호를 정한다. 본문은 insert_group 이 넣는다 — 모든 묶음의
+    번호가 정해져야 다른 스페이스를 가리키는 링크 · 이미지도 새 번호로 바꿀 수 있다 (FR-126).
+    페이지에 import_job 을 붙여 두어 실패하면 찾아 지운다."""
+    if "pages" not in g.want:  # 페이지를 고르지 않았다 — 페이지 · 이미지 · 권한 · 댓글은 넣지 않는다
+        g = _without_pages(g)
+    g.people = people = _People(conn, user)
+    who, source = people.who, people.source
 
     # 이미지 파일 — 페이지 번호가 아직 없어 작업 폴더에 먼저 쓴다. 행을 넣은 뒤 페이지 폴더로 옮긴다 (실패하면 discard 가 지운다)
-    image_map: dict[str, str] = {}
+    image_map = g.image_map
     holding = image_store.import_dir(settings.uploads_dir, target, job)
     for im in g.images:
         new = f"{secrets.token_urlsafe(24)}.{im['ext']}"
@@ -960,7 +980,7 @@ def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, targ
                         "AND import_job IS NULL", (target,)).fetchone()[0]
     roots = sorted((pid for pid, p in g.pages.items() if p["parent"] is None), key=lambda x: (g.pages[x]["position"], x))
     root_pos = {pid: base + i for i, pid in enumerate(roots)}
-    page_map: dict[int, int] = {}
+    page_map = g.page_map
     for start in range(0, len(g.order), BATCH):
         part = g.order[start:start + BATCH]
         with tx(conn):
@@ -973,7 +993,36 @@ def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, targ
                      root_pos[pid] if p["parent"] is None else p["position"], g.titles[pid], who(p["author"]),
                      p["created_at"] or iso(at), p["updated_at"] or iso(at), who(p["updated_by"]), job, p["width_mode"],
                      source(p["source_author"]))).lastrowid
-        tick(len(part))
+        _tick(g, progress, len(part))
+    return g
+
+
+def _maps(g: Group, groups: list[Group]) -> tuple[dict[int, int], dict[str, str]]:
+    """본문 주소를 바꿀 때 쓰는 (페이지, 이미지) 번호표 — 함께 가져온 다른 묶음의 것도 넣는다. 겹치면 자기 묶음이 이긴다.
+    페이지 번호는 같은 내보내기(manifest 의 created_at 이 같음)에서만 서로 통한다 — 다른 서버의 묶음이면 번호가 우연히 같을 수 있다."""
+    pages: dict[int, int] = {}
+    images: dict[str, str] = {}
+    made = g.manifest.get("created_at")
+    for o in groups:
+        images |= o.image_map
+        if isinstance(made, str) and o.manifest.get("created_at") == made:
+            pages |= o.page_map
+    return pages | g.page_map, images | g.image_map
+
+
+def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, target: int, job: str, at: datetime,
+                 user, written: list[Path], progress: Progress, groups: list[Group]) -> dict:
+    """insert_pages 를 마친 프로젝트 하나의 나머지(버전 · 이미지 행 · 권한 · 댓글 · 타임라인)를 넣는다. groups — 함께 가져오는 묶음 전부."""
+    people = g.people
+    who, source, logins, unmapped = people.who, people.source, people.logins, people.unmapped
+    page_map, image_map = g.page_map, g.image_map
+    all_pages, all_images = _maps(g, groups)
+    own_images = set(image_map.values())
+    pages_on = "pages" in g.want
+    is_new = conn.execute("SELECT import_job FROM projects WHERE id = ?", (target,)).fetchone()[0] == job
+
+    def tick(n: int) -> None:
+        _tick(g, progress, n)
 
     # 버전 — 다시 흘려 읽으며 링크 · 이미지를 새 번호로 바꾸고 직접 저장할 때와 같은 검사(clean_body) 후 넣는다
     version_ids: dict[tuple[int, int], int] = {}
@@ -997,9 +1046,10 @@ def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, targ
         pid, no = v["page_id"], v["version_no"]
         meta = g.versions[pid][no]
         try:
-            _, raw, plain = clean_body(_rewrite(v.get("body"), page_map, image_map))
+            cleaned, raw, plain = clean_body(_rewrite(v.get("body"), all_pages, all_images))
         except ApiError as e:
             raise ImportRejected("'{title}' 버전 {no}: {detail}", title=g.titles[pid], no=no, detail=e.msg) from None
+        g.outside_images |= {(page_map[pid], name) for name in image_names(cleaned) - own_images}
         title = g.titles[pid] if no == g.pages[pid]["current"] else meta["title"]
         pending.append((pid, no, title, raw, plain, meta["created_at"], meta["created_by"], meta["source_author"]))
         if len(pending) >= BATCH:
@@ -1071,7 +1121,7 @@ def insert_group(settings, conn: sqlite3.Connection, src: Source, g: Group, targ
     return {"project_id": target, "pages": len(page_map), "versions": len(version_ids), "images": len(image_map),
             "editors": n_editors, "comments": len(comment_map), "timelines": tl.get("timelines", 0),
             "timeline_items": tl.get("items", 0), "timeline_files": tl.get("files", 0), "unmapped_logins": sorted(unmapped.items), "unmapped_more": unmapped.more,
-            "source_authors": sorted(claimed)[:100]}
+            "source_authors": sorted(people.claimed)[:100]}
 
 
 def _without_pages(g: Group) -> Group:
@@ -1128,21 +1178,23 @@ def _insert_timelines(settings, conn: sqlite3.Connection, src: Source, g: Group,
 
 
 def publish(conn: sqlite3.Connection, job: str, results: list[tuple[Group, dict, str]], at: datetime, user) -> None:
-    """모두 넣었다 — 한 짧은 트랜잭션으로 공개하고 잠금을 푼다."""
-    with tx(conn):
-        conn.execute("UPDATE pages SET import_job = NULL WHERE import_job = ?", (job,))
-        conn.execute("UPDATE timelines SET import_job = NULL WHERE import_job = ?", (job,))
-        conn.execute("UPDATE projects SET import_job = NULL WHERE import_job = ?", (job,))
-        conn.execute("UPDATE projects SET lock_job = NULL, lock_kind = NULL WHERE lock_job = ?", (job,))
-        for g, r, mode in results:
-            audit.append(conn, at=at, action="project.import", actor_user_id=user.id, actor_login_id=user.login_id,
-                         target_type="project", target_id=r["project_id"],
-                         detail=r | {"mode": mode, "job": job,
-                                     # 파일 값은 검사한 것만 남긴다 — 지울 수 없는 감사 로그에 큰 값을 박지 못하게 (보안 점검 2차 F15)
-                                     "source": {"created_at": _time_or_none(g.manifest.get("created_at")),
-                                                "created_by": _name(g.manifest.get("created_by")),
-                                                "project": g.space if isinstance(g.space, str) else None}},
-                         client_ip=user.ip)
+    """모두 넣었다 — 공개하고 잠금을 푼다. 부르는 쪽의 트랜잭션 안에서 (작업을 '끝' 으로 적는 것과 함께 되거나 함께 안 되게)."""
+    for g, _, _ in results:
+        for page_id, name in g.outside_images:
+            link_images(conn, page_id, [name])
+    conn.execute("UPDATE pages SET import_job = NULL WHERE import_job = ?", (job,))
+    conn.execute("UPDATE timelines SET import_job = NULL WHERE import_job = ?", (job,))
+    conn.execute("UPDATE projects SET import_job = NULL WHERE import_job = ?", (job,))
+    conn.execute("UPDATE projects SET lock_job = NULL, lock_kind = NULL WHERE lock_job = ?", (job,))
+    for g, r, mode in results:
+        audit.append(conn, at=at, action="project.import", actor_user_id=user.id, actor_login_id=user.login_id,
+                     target_type="project", target_id=r["project_id"],
+                     detail=r | {"mode": mode, "job": job,
+                                 # 파일 값은 검사한 것만 남긴다 — 지울 수 없는 감사 로그에 큰 값을 박지 못하게 (보안 점검 2차 F15)
+                                 "source": {"created_at": _time_or_none(g.manifest.get("created_at")),
+                                            "created_by": _name(g.manifest.get("created_by")),
+                                            "project": g.space if isinstance(g.space, str) else None}},
+                     client_ip=user.ip)
 
 
 def discard(settings, conn: sqlite3.Connection, job: str, written: list[Path] | None = None) -> None:

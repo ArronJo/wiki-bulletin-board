@@ -46,6 +46,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 import olefile
 import psutil
@@ -194,7 +195,7 @@ def _is_zip(data: bytes) -> bool:
                     _entry(b"", i.filename)
                     continue
                 with z.open(i) as fh:
-                    _entry(fh.read(4), i.filename)
+                    _entry(fh.read(4), i.filename, fh.read)
     except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib_error):
         return False
     return True
@@ -219,17 +220,34 @@ def _is_archive(head: bytes, name: str) -> bool:
     return head.startswith(b"PK\x03\x04") and ext not in _OFFICE_ZIP_EXTS
 
 
-def _entry(head: bytes, name: str) -> None:
-    """압축 안 항목 하나 — 실행 파일이거나 다른 압축 파일이면 415"""
+def _office_ext(name: str) -> str | None:
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return ext if ext in _OFFICE_ZIP_EXTS else None
+
+
+def _check_office(data: bytes, name: str) -> None:
+    """이름이 오피스 문서인 zip — 직접 올릴 때와 같은 검사. 이름만 .docx 로 바꾼 zip 에 실행 파일을 넣어 통과할 수 있었다 (2026-12-28)"""
+    attachments.check(data, name)
+    if _zip_kind(data) != _office_ext(name):
+        raise _reject()
+    _check_embedded(data)
+
+
+def _entry(head: bytes, name: str, rest: Callable[[], bytes] = lambda: b"") -> None:
+    """압축 안 항목 하나 — 실행 파일이거나 다른 압축 파일이면 415. rest 는 head 뒤의 나머지 — 오피스 문서일 때만 읽는다"""
     attachments.check(head, name)
     if _is_archive(head, name):
         raise _nested_error()
+    if head.startswith(b"PK\x03\x04"):
+        _check_office(head + rest(), name)
 
 
 def _check_attachment(payload: bytes, name: str) -> None:
     """메일 첨부 — 내용 전체가 있다. 실행 파일이면 415, 압축이면 그 안을 압축 파일과 같은 규칙으로 본다"""
     attachments.check(payload, name)
     if not _is_archive(payload[:8], name):
+        if payload.startswith(b"PK\x03\x04"):
+            _check_office(payload, name)
         return
     head = payload[:8]
     if head.startswith(b"PK\x03\x04"):
@@ -450,7 +468,7 @@ def _check_tar(data: bytes, mode: str) -> bool:
                 if not m.isfile():
                     continue
                 fh = tf.extractfile(m)
-                _entry(fh.read(4) if fh else b"", m.name)
+                _entry(fh.read(4) if fh else b"", m.name, fh.read if fh else bytes)
     except (tarfile.TarError, OSError, EOFError, zlib_error):
         return False
     return count > 0
@@ -466,22 +484,23 @@ def _is_gz(data: bytes, filename: str) -> bool:
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
             head = g.read(512)
+            if head[257:262] != b"ustar":
+                _entry(head[:4], filename[: -len(".gz")] if lower.endswith(".gz") else filename,  # x.zip.gz 도 압축 안의 압축이다
+                       lambda: head[4:] + g.read(ZIP_MAX_UNPACKED))
+                return True
     except (OSError, EOFError, zlib_error):
         return False
-    if head[257:262] == b"ustar":  # 이름은 .gz 지만 안은 tar — tar 로 본다 (6차 F15)
-        return _check_tar(data, "r:gz")
-    _entry(head[:4], filename[: -len(".gz")] if lower.endswith(".gz") else filename)  # x.zip.gz 도 압축 안의 압축이다
-    return True
+    return _check_tar(data, "r:gz")  # 이름은 .gz 지만 안은 tar — tar 로 본다 (6차 F15)
 
 
 class _HeadFactory(WriterFactory):
-    """py7zr 가 푼 항목마다 앞 4바이트만 남긴다"""
+    """py7zr 가 푼 항목마다 앞 4바이트만 남긴다. 오피스 문서는 안을 봐야 해 전체를 남긴다"""
 
     def __init__(self):
         self.heads: dict[str, Py7zBytesIO] = {}
 
     def create(self, filename: str) -> Py7zBytesIO:
-        self.heads[filename] = Py7zBytesIO(filename, 4)
+        self.heads[filename] = Py7zBytesIO(filename, ZIP_MAX_UNPACKED if _office_ext(filename) else 4)
         return self.heads[filename]
 
 
@@ -504,7 +523,7 @@ def _check_7z(data: bytes) -> bool:
         return False
     for name, head in factory.heads.items():
         head.seek(0)
-        _entry(head.read(4), name)
+        _entry(head.read(4), name, head.read)
     return True
 
 

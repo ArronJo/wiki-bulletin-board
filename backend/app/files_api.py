@@ -83,7 +83,8 @@ def _reason(raw: str) -> str:
 def _load_file(conn: sqlite3.Connection, user: CurrentUser, file_id: int) -> sqlite3.Row:
     """파일 행 + 볼 수 있는지. 못 보면 없는 것으로 (남의 개인 스페이스 · 휴지통의 페이지는 owner 이상만)."""
     r = conn.execute(f"{_SELECT} WHERE i.id = ?", (file_id,)).fetchone()
-    if r is None or not privacy.can_view(user, r["personal_of"]) or (r["page_deleted_at"] and not user.is_admin):
+    if r is None or not privacy.can_view(user, r["personal_of"]) or (
+            r["page_deleted_at"] and not user.is_admin and not pages_api.image_in_live_page(conn, user, file_id)):
         raise ApiError(404, "FILE_NOT_FOUND", "파일을 찾을 수 없습니다.")
     locks.ensure_open(r)
     return r
@@ -285,14 +286,12 @@ def restore_file(file_id: int, request: Request, user: CurrentUser = Depends(adm
 def purge_deleted(conn: sqlite3.Connection, uploads_dir: Path, cutoff: datetime, at: datetime) -> int:
     """보관 기간이 지난 삭제 파일을 지운다 (정리 작업). 행을 먼저 지우고 파일은 뒤에 — 파일 삭제가 실패해도
     고아 파일 정리(trash.orphan_files)가 다시 지운다."""
-    rows = conn.execute(
-        """SELECT i.id, i.stored_name, i.page_id, i.original_name, i.size_bytes, i.sha256, i.deleted_at, p.project_id, pr.personal_of
-           FROM images i JOIN pages p ON p.id = i.page_id JOIN projects pr ON pr.id = p.project_id
-           WHERE i.deleted_at IS NOT NULL AND i.deleted_at < ?""",
-        (iso(cutoff),)).fetchall()
-    if not rows:
-        return 0
-    with tx(conn):
+    with tx(conn):  # 고르기부터 한 트랜잭션 — 고른 뒤 되살린 파일을 지우지 않게
+        rows = conn.execute(
+            """SELECT i.id, i.stored_name, i.page_id, i.original_name, i.size_bytes, i.sha256, i.deleted_at, p.project_id, pr.personal_of
+               FROM images i JOIN pages p ON p.id = i.page_id JOIN projects pr ON pr.id = p.project_id
+               WHERE i.deleted_at IS NOT NULL AND i.deleted_at < ?""",
+            (iso(cutoff),)).fetchall()
         for r in rows:
             conn.execute("DELETE FROM images WHERE id = ?", (r["id"],))
             audit.append(conn, at=at, action="file.purge", target_type="file", target_id=r["id"],

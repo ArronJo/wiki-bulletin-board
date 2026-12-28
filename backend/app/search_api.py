@@ -173,7 +173,7 @@ def _find(conn: sqlite3.Connection, q: str, user_id: int) -> list:
 
 @router.get("/search")
 def search(q: str, user: CurrentUser = Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
-    q = " ".join(q.split())
+    q = " ".join(q.replace("\x00", " ").split())  # NUL 이 있으면 FTS5 가 문구를 거기서 자르고 오류를 낸다
     if not q:
         return {"query": q, "results": []}
     if len(q) > SEARCH_QUERY_MAX_CHARS:

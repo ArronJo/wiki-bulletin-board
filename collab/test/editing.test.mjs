@@ -48,6 +48,7 @@ const SAVED_IMAGE = {
   body: { type: "doc", content: [{ type: "image", attrs: { src: "/api/images/a.png", caption: "원래 설명", alt: null } }] },
 };
 const puts = {}; // 페이지 번호 → 초안 맡기기(PUT) 횟수 (3차 F11)
+const slowPut = {}; // 페이지 번호 → 다음 맡기기 응답을 붙잡아 둘 함수 (응답 상태 코드를 돌려준다)
 const contributors = {}; // 페이지 번호 → 맡긴 '고친 사람' 합 (FastAPI put_state 처럼 앞 기록과 합친다)
 let latest = { version: 3, by: 1 }; // /latest 가 돌려줄 값
 
@@ -80,6 +81,12 @@ function startApi(apiPort) {
         if (rq.url.endsWith("/state") && rq.method === "GET") return rs.end(JSON.stringify({ epoch: 0, state: null }));
         if (rq.url.endsWith("/state") && rq.method === "PUT") {
           puts[page] = (puts[page] ?? 0) + 1;
+          const hold = slowPut[page];
+          delete slowPut[page];
+          if (hold) {
+            hold(JSON.parse(body).contributors).then((status) => { rs.statusCode = status; rs.end(JSON.stringify({ ok: true })); });
+            return;
+          }
           contributors[page] = [...new Set([...(contributors[page] ?? []), ...JSON.parse(body).contributors])].sort();
         }
         return rs.end(JSON.stringify({ ok: true, close: [] }));
@@ -519,3 +526,27 @@ test("6차 F13: 사용자 한 명이 동시에 열 수 있는 문서 연결은 6
   cs.forEach((c) => c.provider.destroy());
   assert.equal(synced, 6, `동기화된 연결이 ${synced}개다`);
 });
+
+for (const status of [200, 500]) {
+  test(`맡기기 응답(${status})을 기다리는 사이 고친 사람도, 맡기지 못한 사람도 기록에 남는다`, async () => {
+    const page = String(9000 + status);
+    const A = client("a", page);
+    await until(() => A.provider.isSynced);
+    const held = [];
+    slowPut[page] = async (who) => {
+      held.push(who);
+      A.doc.getText("title").insert(1, "나중"); // 응답을 기다리는 사이에 고친다
+      await sleep(300);
+      return status;
+    };
+    A.doc.getText("title").insert(0, "가");
+    A.provider.sendStateless("flush");
+    try {
+      assert.ok(await until(() => contributors[page]?.length, 15000), "다시 맡기지 않았다");
+      assert.deepEqual(held, [[1]]);
+      assert.deepEqual(contributors[page], [1]);
+    } finally {
+      A.provider.destroy(); // 실패해도 닫는다 — 열려 있으면 시험이 끝나지 않는다
+    }
+  });
+}

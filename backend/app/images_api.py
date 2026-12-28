@@ -28,7 +28,7 @@ from .db import iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
 from .access import can_edit
-from .pages_api import load_page
+from .pages_api import image_in_live_page, load_page
 
 log = logging.getLogger("wiki.images")
 from .policy import ATTACHMENT_EXT, ATTACHMENT_MIME, UPLOAD_FORMATS, UPLOAD_MAX_BYTES, UPLOAD_MAX_PIXELS
@@ -114,6 +114,9 @@ async def upload_image(
     original = (filename or ("file" if ext == ATTACHMENT_EXT else "image"))[-200:]
     try:
         with tx(conn):
+            # 올리는 사이 페이지가 지워졌거나 권한이 바뀌었을 수 있다
+            if not can_edit(conn, user, load_page(conn, page_id, viewer=user)):
+                raise ApiError(403, "FORBIDDEN", "이 페이지에 파일을 올릴 권한이 없습니다.")
             cur = conn.execute(
                 """INSERT INTO images (page_id, stored_name, original_name, mime_type, size_bytes, sha256,
                                        uploaded_at, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -137,13 +140,14 @@ async def upload_image(
 def get_image(name: str, request: Request, user: CurrentUser = Depends(current_user),
               conn: sqlite3.Connection = Depends(get_conn)):
     row = conn.execute(
-        """SELECT i.stored_name, i.page_id, p.project_id, i.mime_type, i.sha256, i.deleted_at AS file_deleted_at, p.deleted_at,
+        """SELECT i.id, i.stored_name, i.page_id, p.project_id, i.mime_type, i.sha256, i.deleted_at AS file_deleted_at, p.deleted_at,
                   pr.lock_job, pr.lock_kind, pr.import_job, pr.personal_of
            FROM images i JOIN pages p ON p.id = i.page_id JOIN projects pr ON pr.id = p.project_id
            WHERE i.stored_name = ?""",
         (name,),
     ).fetchone()
-    if row is None or (row["deleted_at"] and not user.is_admin) or not privacy.can_view(user, row["personal_of"]):
+    if row is None or not privacy.can_view(user, row["personal_of"]) or (
+            row["deleted_at"] and not user.is_admin and not image_in_live_page(conn, user, row["id"])):
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지를 찾을 수 없습니다.")  # 남의 개인 스페이스 이미지도 없는 것으로 (FR-145)
     if row["mime_type"] == ATTACHMENT_MIME:
         # 첨부 파일은 이 주소로 열지 않는다 — 브라우저가 html 등을 위키 주소에서 열면 스크립트가 돈다. 파일 관리의 내려받기로만

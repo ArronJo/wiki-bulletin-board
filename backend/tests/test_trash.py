@@ -6,7 +6,7 @@ import pytest
 
 from app import trash
 from app.db import connect
-from tests.helpers import login, new_page, setup_with_member
+from tests.helpers import add_user, login, new_page, setup_with_member
 from tests.test_images import png_bytes
 
 
@@ -251,3 +251,112 @@ def test_empty_trash_needs_password_and_purges_all(w):
     conn.close()
     login(client, "kim")
     assert empty(GOOD_PW).status_code == 403  # 관리자만
+
+
+def _img(url):
+    return {"type": "doc", "content": [{"type": "image", "attrs": {"src": url}}]}
+
+
+def _shared_image(client, src: int, *others: int) -> str:
+    """src 에 올린 이미지를 others 의 본문에도 붙여 넣는다"""
+    url = client.post(f"/api/pages/{src}/images", files={"file": ("a.png", png_bytes(), "image/png")}).json()["url"]
+    for pid in others:
+        p = client.get(f"/api/pages/{pid}").json()
+        r = client.put(f"/api/pages/{pid}", json={"base_version_no": p["version_no"], "title": p["title"], "body": _img(url)})
+        assert r.status_code == 200, r.text
+    return url
+
+
+def test_image_used_by_other_page_survives_original(w):
+    """다른 페이지에 붙여 넣은 이미지는 원본 페이지를 지우고 비워도 남는다. 쓰는 페이지가 모두 없어지면 지워진다 (2026-12-28)"""
+    client, clock, settings = w
+    a, b, c = (new_page(client, t) for t in "ABC")
+    url = _shared_image(client, a, b, c)
+    client.delete(f"/api/pages/{a}")
+    login(client, "kim")
+    assert client.get(url).status_code == 200  # 원본은 휴지통에 있지만 B 가 살아 있다
+    conn = connect(settings.db_path)
+
+    def purge():
+        clock.advance(days=31)
+        trash.purge_expired(conn, settings.uploads_dir, clock() - timedelta(days=30), clock())
+    purge()
+    login(client, "kim")
+    assert client.get(url).content == png_bytes()
+    login(client, "chief")
+    client.delete(f"/api/pages/{b}")
+    purge()
+    login(client, "chief")
+    assert client.get(url).content == png_bytes()  # C 가 이어받았다
+    client.delete(f"/api/pages/{c}")
+    purge()
+    login(client, "chief")
+    assert client.get(url).status_code == 404
+    assert conn.execute("SELECT (SELECT COUNT(*) FROM images) + (SELECT COUNT(*) FROM image_refs)").fetchone()[0] == 0
+    assert not [f for f in settings.uploads_dir.rglob("*") if f.is_file()]
+    conn.close()
+
+
+def test_pages_purged_together_drop_shared_image(w):
+    client, clock, settings = w
+    a, b = new_page(client, "A"), new_page(client, "B")
+    _shared_image(client, a, b)
+    client.delete(f"/api/pages/{a}")
+    client.delete(f"/api/pages/{b}")
+    conn = connect(settings.db_path)
+    clock.advance(days=31)
+    assert len(trash.purge_expired(conn, settings.uploads_dir, clock() - timedelta(days=30), clock())) == 2
+    assert conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+    conn.close()
+
+
+def test_private_image_is_not_handed_to_public_page(w):
+    """개인 스페이스에 올린 이미지는 공개 페이지에 붙여도 남에게 보이지 않고, 비울 때 공개 페이지로 넘어가지 않는다 (FR-145)"""
+    client, clock, settings = w
+    login(client, "kim")
+    mine = client.post("/api/projects/personal", json={}).json()["id"]
+    a, b = new_page(client, "비밀", project_id=mine), new_page(client, "공개")
+    url = _shared_image(client, a, b)
+    client.delete(f"/api/pages/{a}")
+    add_user(settings, "lee")
+    login(client, "lee")
+    assert client.get(url).status_code == 404
+    conn = connect(settings.db_path)
+    clock.advance(days=31)
+    trash.purge_expired(conn, settings.uploads_dir, clock() - timedelta(days=30), clock())
+    assert conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+    conn.close()
+
+
+def test_migration_finds_images_already_shared(w):
+    """schema_058 — 이미 저장된 본문에서 다른 페이지의 이미지를 찾아 채운다"""
+    from pathlib import Path
+
+    import app
+    client, _, settings = w
+    a, b = new_page(client, "A"), new_page(client, "B")
+    _shared_image(client, a, b)
+    conn = connect(settings.db_path)
+    before = [tuple(r) for r in conn.execute("SELECT image_id, page_id FROM image_refs")]
+    assert [p for _, p in before] == [b]
+    conn.execute("DROP TABLE image_refs")
+    conn.executescript((Path(app.__file__).parent / "schema_058.sql").read_text(encoding="utf-8"))
+    assert [tuple(r) for r in conn.execute("SELECT image_id, page_id FROM image_refs")] == before
+    conn.close()
+
+
+def test_restore_too_deep_goes_to_top(w, monkeypatch):
+    """지운 사이 부모가 깊이 옮겨져 단계 상한을 넘으면 맨 위로 되살린다"""
+    from app import pages_api
+    client, _, _ = w
+    monkeypatch.setattr(pages_api, "PAGE_DEPTH_MAX", 3)
+    monkeypatch.setattr(trash, "PAGE_DEPTH_MAX", 3)
+    p1 = new_page(client, "p1")
+    p2 = new_page(client, "p2", p1)
+    q = new_page(client, "q", p2)
+    client.delete(f"/api/pages/{q}")
+    r1 = new_page(client, "r1")
+    assert client.post(f"/api/pages/{p1}/move", json={"new_parent_id": r1, "new_position": 0}).status_code == 200
+    batch = client.get("/api/admin/trash").json()[0]["batch"]
+    assert client.post(f"/api/admin/trash/{batch}/restore").status_code == 200
+    assert client.get(f"/api/pages/{q}").json()["ancestors"] == []

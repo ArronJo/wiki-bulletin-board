@@ -38,6 +38,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -239,6 +240,16 @@ def rotate_key(settings: Settings) -> tuple[int, int]:
         raise SecretStoreError(str(exc)) from None
 
 
+def _upload_slots(uploads: Path) -> Iterator[tuple[int, int]]:
+    """암호화된 업로드 파일마다 (판, 키 버전). 머리만 읽는다."""
+    for f in uploads.rglob("*") if uploads.exists() else ():
+        if f.is_file() and not f.is_symlink() and not f.name.startswith("."):
+            with f.open("rb") as fh:
+                slot = file_slot(fh.read(5))
+            if slot:
+                yield slot
+
+
 def key_usage(settings: Settings, conn: sqlite3.Connection) -> dict[int, dict[str, int]]:
     """키 버전별로 아직 쓰는 비밀값 · 업로드 파일 수, 유출 안내 조회 해시 수 (CLI secret-key-status · retire-secret-key)."""
     ring = _read_keys(settings.secret_key_path)
@@ -248,14 +259,8 @@ def key_usage(settings: Settings, conn: sqlite3.Connection) -> dict[int, dict[st
         slot = secret_slot(value)
         if slot:
             use.setdefault(slot[1], {"secrets": 0, "files": 0, "lookup": 0})["secrets"] += 1
-    uploads = settings.uploads_dir
-    if uploads.exists():
-        for f in uploads.rglob("*"):
-            if f.is_file() and not f.is_symlink() and not f.name.startswith("."):
-                with f.open("rb") as fh:
-                    slot = file_slot(fh.read(5))
-                if slot:
-                    use.setdefault(slot[1], {"secrets": 0, "files": 0, "lookup": 0})["files"] += 1
+    for slot in _upload_slots(settings.uploads_dir):
+        use.setdefault(slot[1], {"secrets": 0, "files": 0, "lookup": 0})["files"] += 1
     if conn.execute("SELECT name FROM sqlite_master WHERE name = 'breach_notice_subjects'").fetchone():
         n = conn.execute("SELECT COUNT(*) FROM breach_notice_subjects").fetchone()[0]
         use.setdefault(min(ring), {"secrets": 0, "files": 0, "lookup": 0})["lookup"] = n
@@ -277,9 +282,11 @@ def retire_key(settings: Settings, conn: sqlite3.Connection, version: int) -> No
     keyring_file.write(settings.secret_key_path, {k: v for k, v in ring.items() if k != version}, _KEYRING_NOTE)
 
 
-def prepare(settings: Settings, conn: sqlite3.Connection, at: datetime) -> tuple[SecretBox, str]:
-    """키를 읽고(없으면 만들고) 저장된 값을 확인한다. 남아 있는 평문은 암호화하고 DB 파일에서도 지운다."""
+def prepare(settings: Settings, conn: sqlite3.Connection, at: datetime, uploads: Path | None = None) -> tuple[SecretBox, str]:
+    """키를 읽고(없으면 만들고) 저장된 값을 확인한다. 남아 있는 평문은 암호화하고 DB 파일에서도 지운다.
+    uploads — 이 DB 의 업로드 폴더 (없으면 지금 쓰는 폴더. 복원 확인은 백업 안의 폴더를 준다)"""
     path = settings.secret_key_path
+    uploads = uploads or settings.uploads_dir
     marks = ",".join("?" * len(SECRET_SETTINGS))
     rows = conn.execute(f"SELECT key, value FROM system_settings WHERE key IN ({marks}) AND value <> ''", SECRET_SETTINGS).fetchall()
     sealed = [r for r in rows if secret_version(r["value"]) is not None]
@@ -288,6 +295,10 @@ def prepare(settings: Settings, conn: sqlite3.Connection, at: datetime) -> tuple
     if not path.is_file():
         if sealed:
             raise SecretStoreError(f"암호화된 비밀값이 있는데 키 파일이 없습니다: {path} (scripts/keys.sh import 로 들여오세요)")
+        # 새 키를 만들면 이미 암호화된 업로드 파일을 영영 열 수 없고, 새로 올린 파일과 키가 섞인다
+        if next(_upload_slots(uploads), None) is not None:
+            raise SecretStoreError(f"암호화된 업로드 파일이 있는데 키 파일이 없습니다: {path} (scripts/keys.sh import 로 들여오세요. "
+                                   f"키 백업이 없으면 그 파일들은 열 수 없습니다 — {uploads} 폴더를 다른 곳으로 옮긴 뒤 다시 시작하세요)")
         key_backup.write_secret(path, (keygen.secret_store_key() + "\n").encode())
         created = True
     box = SecretBox(_read_keys(path))

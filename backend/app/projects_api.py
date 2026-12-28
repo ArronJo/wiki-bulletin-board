@@ -168,8 +168,10 @@ def rename_project(project_id: int, body: NameBody, request: Request, user: Curr
                    conn: sqlite3.Connection = Depends(get_conn), at: datetime = Depends(now)):
     name = _clean_name(body.name)
     with tx(conn):
-        old = _admin_project(conn, user, project_id)["name"]
-        _ensure_name_free(conn, name, project_id)
+        p = _admin_project(conn, user, project_id)
+        old = p["name"]
+        if p["personal_of"] is None:  # 개인 스페이스 이름은 겹쳐도 된다 (만들 때와 같다)
+            _ensure_name_free(conn, name, project_id)
         conn.execute("UPDATE projects SET name = ?, updated_at = ? WHERE id = ?", (name, iso(at), project_id))
         audit.append(conn, at=at, action="project.rename", actor_user_id=user.id, actor_login_id=user.login_id,
                      target_type="project", target_id=project_id, detail=_masked(conn, project_id, {"from": old, "to": name}),

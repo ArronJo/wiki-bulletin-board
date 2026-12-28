@@ -188,3 +188,9 @@ def test_short_search_is_bounded(w, monkeypatch):
     finally:
         search_api._slow_users.discard(me)
     assert ids(client, "계정") == [a]
+
+
+def test_nul_in_query_is_not_an_error(w):
+    client = w[0]
+    assert client.get("/api/search?q=abc%00def").status_code == 200
+    assert client.get("/api/search?q=%00").json()["results"] == []

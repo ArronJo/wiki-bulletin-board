@@ -498,9 +498,15 @@ def _login(data: dict[str, str], request: Request, response: Response, conn: sql
 
     replaced: list[str] = []
     with tx(conn):
-        # 확인하는 사이 다른 요청이 잠갔을 수 있다
-        if conn.execute("SELECT locked_at FROM users WHERE id = ?", (uid,)).fetchone()["locked_at"]:
+        # 확인하는 사이 다른 요청이 잠그거나 지우거나 비밀번호를 바꿨을 수 있다
+        now_row = conn.execute("SELECT locked_at, deleted_at, password_hash FROM users WHERE id = ?", (uid,)).fetchone()
+        if now_row["locked_at"] or now_row["deleted_at"]:
             locked = True
+        elif now_row["password_hash"] != row["password_hash"]:
+            # 확인하는 사이 비밀번호가 바뀌었다 (관리자 초기화 · 본인 변경) — 옛 비밀번호로 들이지 않는다
+            locked = True
+            audit.append(conn, at=at, action="auth.login_fail", actor_user_id=uid, actor_login_id=login_id,
+                         detail={"reason": "password_changed"}, client_ip=ip)
         else:
             locked = False
             _reset_failures(conn, uid)
@@ -528,7 +534,7 @@ def _login(data: dict[str, str], request: Request, response: Response, conn: sql
                              (iso(at), uid))
                 audit.append(conn, at=at, action="auth.password_breached", actor_user_id=uid, actor_login_id=login_id,
                              target_type="user", target_id=uid, client_ip=ip)
-    if locked:  # 확인하는 사이 잠겼다 — 잠긴 계정과 같은 응답 (맞았다는 것을 알리지 않는다)
+    if locked:  # 확인하는 사이 잠겼거나 비밀번호가 바뀌었다 — 잠긴 계정과 같은 응답 (맞았다는 것을 알리지 않는다)
         raise ApiError(401, "LOGIN_FAILED", LOGIN_FAILED_MESSAGE)
     if replaced:
         from . import collab  # 순환 import 를 피한다 (collab → pages_api)
@@ -681,8 +687,13 @@ def change_password(
         raise ApiError(400, "PASSWORD_UNCHANGED", "새 비밀번호가 현재 비밀번호와 같습니다.")
     new_hash = hasher.hash(new_password)
     with tx(conn):
-        conn.execute("UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,"
-                     " password_breached_at = NULL, password_changed_at = ? WHERE id = ?", (new_hash, iso(at), user.id))
+        # 확인한 비밀번호가 그대로일 때만 — 그 사이 관리자가 초기화 · 잠금 · 삭제했으면 그쪽이 이긴다
+        cur = conn.execute("UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,"
+                           " password_breached_at = NULL, password_changed_at = ?"
+                           " WHERE id = ? AND password_hash = ? AND locked_at IS NULL AND deleted_at IS NULL",
+                           (new_hash, iso(at), user.id, row["password_hash"]))
+        if not cur.rowcount:
+            raise ApiError(409, "PASSWORD_CHANGED", "확인하는 사이 계정 상태가 바뀌어 비밀번호를 바꾸지 않았습니다. 다시 로그인하세요.")
         sessions.delete_all_for_user(conn, user.id)  # 다른 기기의 세션도 끊는다
         sid = sessions.create(conn, user.id, at, ip)
         audit.append(conn, at=at, action="auth.password_change", actor_user_id=user.id,

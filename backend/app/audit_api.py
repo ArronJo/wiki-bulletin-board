@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from ua_parser import parse as parse_ua
@@ -12,7 +12,7 @@ from ua_parser import parse as parse_ua
 from fastapi import APIRouter, Depends, Request
 
 from . import audit
-from .db import tx
+from .db import iso, tx
 from .deps import client_ip, get_conn, now
 from .errors import ApiError
 from .sessions import CurrentUser, admin_user
@@ -25,8 +25,9 @@ def _iso(v: str | None, name: str) -> str | None:
     if not v:
         return None
     try:
-        return datetime.fromisoformat(v.replace("Z", "+00:00")).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
+        d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return iso(d if d.tzinfo else d.replace(tzinfo=timezone.utc))  # 시간대가 없으면 UTC 로 본다
+    except (ValueError, OverflowError):
         raise ApiError(400, "INVALID_INPUT", "{name} 형식이 올바르지 않습니다.", params={"name": name}) from None
 
 

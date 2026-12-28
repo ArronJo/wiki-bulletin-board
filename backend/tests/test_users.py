@@ -6,7 +6,7 @@ from app.db import connect, iso
 from app.passwords import check_password_rule, generate_temp_password
 from app.policy import TEMP_PASSWORD_LENGTH
 from tests.conftest import GOOD_PW, do_setup
-from tests.helpers import add_user, login, new_page
+from tests.helpers import add_user, login, new_page, setup_with_member
 
 
 @pytest.fixture
@@ -403,3 +403,32 @@ def test_temp_password_never_starts_like_a_formula():
     """임시 비밀번호는 = + - @ 로 시작하지 않는다 — CSV 를 엑셀로 열면 수식이 된다 (보안 점검 2차 F11)"""
     from app.passwords import CSV_FORMULA_LEAD
     assert all(generate_temp_password()[0] not in CSV_FORMULA_LEAD for _ in range(2000))
+
+
+def test_temp_password_hash_is_made_outside_write_transaction(env, monkeypatch):
+    """느린 해시를 쓰기 트랜잭션 안에서 하면 그동안 모든 요청이 막힌다 (300명이면 7초 넘게) — 2026-12-28"""
+    import sqlite3
+
+    from app import users_api
+    from app.db import connect
+    from tests.pwenv import seal
+    client, _, settings = setup_with_member(env)
+    kim = next(u["id"] for u in client.get("/api/admin/users").json() if u["login_id"] == "kim")
+    real, calls = users_api.issue_temp_password, []
+
+    def issue(at):
+        c = sqlite3.connect(settings.db_path, timeout=0, isolation_level=None)
+        c.execute("BEGIN IMMEDIATE")  # 다른 쓰기가 열려 있으면 여기서 'database is locked'
+        c.execute("ROLLBACK")
+        c.close()
+        calls.append(1)
+        return real(at)
+    monkeypatch.setattr(users_api, "issue_temp_password", issue)
+    assert client.post(f"/api/admin/users/{kim}/reset-password").status_code == 200
+    c = connect(settings.db_path)
+    c.execute("UPDATE users SET locked_at = '2026-11-12T00:00:00Z' WHERE id = ?", (kim,))
+    c.close()
+    assert client.post(f"/api/admin/users/{kim}/unlock").json()["temp_password"]
+    r = client.post("/api/admin/users/reset-all-passwords", json={"password_envelope": seal(client, "reauth", {"password": GOOD_PW})})
+    assert r.status_code == 200 and len(r.json()["users"]) == 1
+    assert len(calls) == 3

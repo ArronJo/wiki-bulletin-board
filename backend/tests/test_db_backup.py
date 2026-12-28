@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import tarfile
 from pathlib import Path
 
@@ -193,3 +194,24 @@ def test_format_swap_keeps_old_backup_restorable(w, monkeypatch):
     assert _marker(settings) == "원본"
     monkeypatch.delitem(db_backup.FORMATS, "wiki-db/1")  # 판 표에서 지운 판은 열지 않는다
     assert cli.db_import(old, _answers(PW), _answers("restore")) != 0
+
+
+def test_key_like_text_in_page_does_not_block_export(w):
+    """문서에 적힌 'AIza…' 글자 때문에 내보내기가 막히지 않는다. 지운 자리에 남은 평문은 스냅샷에서 없앤다 (2026-12-28)"""
+    from app import db_backup, jobs
+    from app.deps import utc_now
+    settings, usb, _ = w
+    c = connect(settings.db_path)
+    c.execute("CREATE TABLE leftover (v TEXT)")
+    gone = "AIza" + "B" * 35
+    c.execute("INSERT INTO leftover VALUES (?)", (gone,))
+    c.execute("DROP TABLE leftover")
+    c.close()
+    _set_marker(settings, "AIza" + "a" * 35)
+    snap = jobs.run_backup(settings, utc_now())
+    assert gone.encode() in (snap / "wiki.sqlite3").read_bytes()  # 시험 전제
+    db_backup._ensure_no_plain_secret(snap)
+    raw = (snap / "wiki.sqlite3").read_bytes()
+    assert gone.encode() not in raw and b"AIza" + b"a" * 35 in raw
+    shutil.rmtree(snap)
+    assert cli.db_export(usb / "w.wikidb", _answers(PW, PW)) == 0

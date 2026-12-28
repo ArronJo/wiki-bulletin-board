@@ -58,7 +58,7 @@ def ip_block_off(out=None) -> int:
 
 def reset_password(login_id: str, out=None) -> int:
     out = out or sys.stdout
-    from .users_api import apply_temp_password
+    from .users_api import apply_temp_password, issue_temp_password
     settings = load_settings()
     migrate(settings.db_path)
     conn = connect(settings.db_path)
@@ -73,8 +73,9 @@ def reset_password(login_id: str, out=None) -> int:
             print(f"사용자를 찾을 수 없습니다: {login_id}", file=sys.stderr)
             return 2
         at = utc_now()
+        issued = issue_temp_password(at)  # 트랜잭션 밖 (느린 연산)
         with tx(conn):
-            temp, expires = apply_temp_password(conn, row["id"], at)  # 화면 초기화와 같은 규칙 (users_api)
+            temp, expires = apply_temp_password(conn, row["id"], at, issued)  # 화면 초기화와 같은 규칙 (users_api)
             audit.append(conn, at=at, action="auth.password_reset_cli", target_type="user", target_id=row["id"],
                          detail={"os_user": os.environ.get("USER"), "temp_password_expires_at": expires})
         print(f"임시 비밀번호를 발급하고 잠금을 풀었습니다: {row['login_id']}", file=out)
@@ -99,7 +100,7 @@ def reset_all_passwords(out_file: Path | None = None, confirm: Callable[[str], s
     import csv
     out = out or sys.stdout
     confirm = confirm or input
-    from .users_api import apply_temp_password
+    from .users_api import apply_temp_password, issue_temp_password
     settings = load_settings()
     migrate(settings.db_path)
     if out_file is not None and out_file.exists():
@@ -116,10 +117,11 @@ def reset_all_passwords(out_file: Path | None = None, confirm: Callable[[str], s
             print("취소했습니다.", file=out)
             return 1
         at = utc_now()
+        ready = [(r, issue_temp_password(at)) for r in rows]  # 트랜잭션 밖 (느린 연산) — 떠 있는 서버의 쓰기를 막지 않는다
         issued = []
         with tx(conn):
-            for r in rows:
-                temp, expires = apply_temp_password(conn, r["id"], at)
+            for r, made in ready:
+                temp, expires = apply_temp_password(conn, r["id"], at, made)
                 audit.append(conn, at=at, action="auth.password_reset_cli", target_type="user", target_id=r["id"],
                              detail={"os_user": os.environ.get("USER"), "temp_password_expires_at": expires, "bulk": True})
                 issued.append((r["login_id"], r["display_name"], r["role"], temp))

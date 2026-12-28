@@ -209,3 +209,9 @@ def test_empty_linux_hint_is_not_stored(w):
     client.headers.pop("sec-ch-ua-platform-version", None)
     r = client.get("/api/admin/audit", params={"action": "page.create"}).json()["items"][0]
     assert (r["ua_platform_version"], r["os"], r["os_version"]) == (None, "Linux", None)
+
+
+def test_since_with_offset_is_converted_to_utc():
+    from app.audit_api import _iso
+    assert _iso("2026-11-12T00:00:00+09:00", "since") == "2026-11-11T15:00:00Z"
+    assert _iso("2026-11-12T00:00:00Z", "since") == _iso("2026-11-12T00:00:00", "since") == "2026-11-12T00:00:00Z"

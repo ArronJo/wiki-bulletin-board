@@ -98,6 +98,7 @@ def test_recover_after_restart_removes_half_import(w):
         c.execute("UPDATE projects SET lock_job = 'j9', lock_kind = 'import' WHERE id = ?", (pid,))
     from datetime import datetime, timezone
     assert data_jobs.recover(settings, c, datetime.now(timezone.utc)) == 1
+    assert c.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'project.import_rejected'").fetchone()[0] == 1
     assert c.execute("SELECT COUNT(*) FROM pages WHERE import_job = 'j9'").fetchone()[0] == 0
     assert c.execute("SELECT COUNT(*) FROM projects WHERE id = ?", (new,)).fetchone()[0] == 0
     job = c.execute("SELECT state, active, message FROM data_jobs WHERE id = 'j9'").fetchone()

@@ -457,6 +457,10 @@ async def upload_file(project_id: int, timeline_id: int, item_id: int, request: 
     original = filename[-200:]
     try:
         with tx(conn):
+            # 올리는 사이 일정이 지워졌거나 스페이스가 잠겼거나 권한이 바뀌었을 수 있다
+            p = _project(conn, user, project_id)
+            if not _can_edit(conn, user, p, _item(conn, project_id, timeline_id, item_id)):
+                raise ApiError(403, "FORBIDDEN", "이 일정에 문서를 올릴 권한이 없습니다.")
             if conn.execute("SELECT COUNT(*) FROM timeline_files WHERE item_id = ?", (item_id,)).fetchone()[0] >= TIMELINE_FILES_PER_ITEM:
                 raise ApiError(409, "TOO_MANY", "문서는 일정 하나에 {max}개까지 올릴 수 있습니다.", params={"max": TIMELINE_FILES_PER_ITEM})
             cur = conn.execute(

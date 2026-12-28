@@ -31,6 +31,8 @@ EN: dict[str, str] = {
     "쓸 수 없는 아이디입니다 (admin · root · system 등 예약어와 그 변형).":
         "This login ID cannot be used (reserved words such as admin, root or system, and their variants).",
     "이름은 1~{max}자여야 합니다.": "The name must be 1-{max} characters.",
+    "확인하는 사이 계정 상태가 바뀌어 비밀번호를 바꾸지 않았습니다. 다시 로그인하세요.":
+        "Your account changed while we were checking, so the password was not changed. Sign in again.",
     "비밀번호가 규칙에 맞지 않습니다.": "The password does not meet the password rules.",
     "유출된 적 있는 비밀번호라 쓸 수 없습니다. 다른 비밀번호를 고르세요.": "This password has appeared in a data breach. Choose a different one.",
     "유출된 비밀번호인지 확인하지 못했습니다. 잠시 뒤 다시 시도하세요. 계속되면 관리자에게 알려 주세요.": "Couldn't check whether this password has been breached. Try again shortly, and tell an administrator if it keeps happening.",

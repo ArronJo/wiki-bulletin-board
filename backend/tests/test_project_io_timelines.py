@@ -170,3 +170,31 @@ def test_item_order_round_trip(space, old_file):
     nid = next(t["id"] for t in client.get(nsp).json()["timelines"] if t["name"] == "순서")
     titles = [i["title"] for i in client.get(f"{nsp}/{nid}").json()["items"]]
     assert titles == (["가", "나", "다"] if old_file else ["나", "다", "가"])
+
+
+def test_finish_failure_does_not_lose_published_files(space, monkeypatch):
+    """마지막 단계가 실패하면 공개도 되돌리고, 공개한 뒤의 실패는 넣은 파일을 지우지 않는다 (2026-12-28)"""
+    from app import data_jobs, db
+    client, settings, pid = space
+    files = export_parts(client, pid)
+    real = data_jobs._finish_row
+
+    def broken(conn, job, state, *a, **k):
+        if state == "done" and conn.execute("SELECT kind FROM data_jobs WHERE id = ?", (job,)).fetchone()[0] == "import":
+            raise RuntimeError("시험용 실패")
+        return real(conn, job, state, *a, **k)
+    monkeypatch.setattr(data_jobs, "_finish_row", broken)
+    assert do_import(client, files, mode="new", name="되돌림").status_code == 400
+    c = connect(settings.db_path)
+    assert c.execute("SELECT COUNT(*) FROM projects WHERE name = '되돌림'").fetchone()[0] == 0
+    monkeypatch.setattr(data_jobs, "_finish_row", real)
+
+    def after(conn, committed):  # 커밋한 뒤 실패
+        if committed and conn.execute("SELECT 1 FROM projects WHERE name = '공개됨' AND import_job IS NULL").fetchone():
+            db.AFTER_TX.remove(after)
+            raise RuntimeError("시험용 실패")
+    monkeypatch.setattr(db, "AFTER_TX", [*db.AFTER_TX, after])
+    assert do_import(client, files, mode="new", name="공개됨").status_code == 200
+    on_disk = {f.name for f in settings.uploads_dir.rglob("*") if f.is_file()}
+    assert {r[0] for r in c.execute("SELECT stored_name FROM timeline_files")} <= on_disk
+    c.close()

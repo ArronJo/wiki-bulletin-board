@@ -146,14 +146,25 @@ def settle(conn: sqlite3.Connection, uploads: Path, page_ids: Iterable[int] | No
 
 
 def backfill(backup_db: sqlite3.Connection, uploads: Path, copied: Path) -> int:
-    """백업 복사 도중 페이지 이동으로 빠진 파일을 채운다. 복원 뒤 settle 이 제자리로 옮기므로 폴더 바로 아래에 둔다."""
+    """백업 복사에서 빠진 파일을 DB 기준으로 채운다 (도중의 페이지 이동 · 복사 오류). 복원 뒤 settle · 열 때 제자리로 옮기므로 폴더
+    바로 아래에 둔다. 채우다 실패하면 예외 — 파일이 빠진 백업을 완성본으로 남기지 않는다. 원본도 없는 파일은 경고만 남긴다."""
     have = {f.name for f in copied.rglob("*") if f.is_file()}
-    n = 0
-    for (name,) in backup_db.execute("SELECT stored_name FROM images"):
+    n = missing = 0
+    for (name,) in backup_db.execute("SELECT stored_name FROM images UNION ALL SELECT stored_name FROM timeline_files"):
         if name in have:
             continue
-        src = _find(uploads, name)
-        if src is not None:
-            shutil.copy2(src, copied / name)
-            n += 1
+        for attempt in range(2):  # 찾은 뒤 복사하기 전에 또 옮겨졌으면 한 번 더 찾는다
+            src = _find(uploads, name)
+            if src is None:
+                missing += 1
+                break
+            try:
+                shutil.copyfile(src, copied / name)
+                n += 1
+                break
+            except FileNotFoundError:
+                if attempt == 1:
+                    raise
+    if missing:
+        log.warning("backup: %d file(s) in DB have no file on disk", missing)
     return n

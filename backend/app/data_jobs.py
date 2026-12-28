@@ -119,14 +119,20 @@ def _load(raw: str | None, korean: str | None, locale: str) -> str | None:
 
 def _finish(conn: sqlite3.Connection, job: str, state: str, at: datetime, message: str | Msg | None = None,
             result: dict | None = None, file_name: str | None = None) -> None:
-    phase = Msg("끝") if state == "done" else Msg("실패")
     with tx(conn):
-        conn.execute(
-            """UPDATE data_jobs SET state = ?, active = NULL, message = ?, message_i18n = ?, result_json = ?, file_name = ?,
-                      phase = ?, phase_i18n = ?, updated_at = ? WHERE id = ?""",
-            (state, str(message) if message is not None else None, _dump(message),
-             json.dumps(result, ensure_ascii=False) if result is not None else None, file_name,
-             str(phase), _dump(phase), iso(at), job))
+        _finish_row(conn, job, state, at, message, result, file_name)
+
+
+def _finish_row(conn: sqlite3.Connection, job: str, state: str, at: datetime, message: str | Msg | None = None,
+                result: dict | None = None, file_name: str | None = None) -> None:
+    """_finish 의 내용 — 이미 연 트랜잭션 안에서 부른다."""
+    phase = Msg("끝") if state == "done" else Msg("실패")
+    conn.execute(
+        """UPDATE data_jobs SET state = ?, active = NULL, message = ?, message_i18n = ?, result_json = ?, file_name = ?,
+                  phase = ?, phase_i18n = ?, updated_at = ? WHERE id = ?""",
+        (state, str(message) if message is not None else None, _dump(message),
+         json.dumps(result, ensure_ascii=False) if result is not None else None, file_name,
+         str(phase), _dump(phase), iso(at), job))
 
 
 def _kick(settings, secret: str | None, conn: sqlite3.Connection, project_ids: list[int]) -> None:
@@ -267,16 +273,22 @@ def _run_import(settings, job: str, upload: Path | None, plan: list[dict], at: d
             except project_io.ImportRejected as e:
                 raise project_io.ImportRejected("[{space}] {detail}", space=g.space, detail=e.msg) from None
         _kick(settings, secret, conn, targets)
+        ready = [project_io.insert_pages(settings, conn, src, g, target, job, at, actor, written, progress)
+                 for g, target in zip(checked, targets)]  # ③ 짧은 트랜잭션으로 나눠 넣는다 (프로젝트는 잠겨 있다). 번호를 모두 정한 뒤 본문
         results = []
-        for g, target in zip(checked, targets):  # ③ 짧은 트랜잭션으로 나눠 넣는다 (프로젝트는 잠겨 있다)
+        for g, target in zip(ready, targets):
             try:
-                r = project_io.insert_group(settings, conn, src, g, target, job, at, actor, written, progress)
+                r = project_io.insert_group(settings, conn, src, g, target, job, at, actor, written, progress, ready)
             except project_io.ImportRejected as e:
                 raise project_io.ImportRejected("[{space}] {detail}", space=g.space, detail=e.msg) from None
             results.append((g, r, str(by_folder[g.folder].get("mode"))))
-        project_io.publish(conn, job, results, at, actor)  # ④ 한 번에 공개하고 잠금을 푼다
-        _finish(conn, job, "done", datetime.now(timezone.utc), result={"projects": [r for _, r, _ in results]})
+        with tx(conn):  # ④ 한 번에 공개하고 잠금을 풀고 '끝' 으로 적는다
+            project_io.publish(conn, job, results, at, actor)
+            _finish_row(conn, job, "done", datetime.now(timezone.utc), result={"projects": [r for _, r, _ in results]})
     except Exception as exc:  # noqa: BLE001
+        if conn.execute("SELECT state FROM data_jobs WHERE id = ?", (job,)).fetchone()[0] == "done":
+            log.exception("import job %s published, but a step after commit failed", job)
+            return  # 이미 공개했다 — 아래 정리는 공개한 타임라인의 문서 파일을 지운다
         reason = exc.msg if isinstance(exc, project_io.ImportRejected) else Msg("내부 오류 ({error})", error=type(exc).__name__)
         if not isinstance(exc, project_io.ImportRejected):
             log.exception("import job %s failed", job)
@@ -467,12 +479,15 @@ def recover(settings, conn: sqlite3.Connection, at: datetime) -> int:
     for r in rows:
         if r["kind"] == "import":
             project_io.discard(settings, conn, r["id"])
+            with tx(conn):
+                audit.append(conn, at=at, action="project.import_rejected", actor_user_id=r["created_by"],
+                             target_type="project", detail={"job": r["id"], "reason": "서버가 다시 시작되어 중단"})
         if r["kind"] == "ip_location":  # 넣다 만 작업용 표 (FR-159-3)
             from . import ip_location_load
             ip_location_load.discard(conn)
             with tx(conn):
-                audit.append(conn, at=at, action="project.import_rejected", actor_user_id=r["created_by"],
-                             target_type="project", detail={"job": r["id"], "reason": "서버가 다시 시작되어 중단"})
+                audit.append(conn, at=at, action="ip_location.load_rejected", actor_user_id=r["created_by"],
+                             target_type="ip_location", detail={"job": r["id"], "reason": "서버가 다시 시작되어 중단"})
         with tx(conn):
             conn.execute("UPDATE projects SET lock_job = NULL, lock_kind = NULL WHERE lock_job = ?", (r["id"],))
         _finish(conn, r["id"], "failed", at, message=Msg("서버가 다시 시작되어 중단되었습니다. 다시 하세요."))

@@ -454,3 +454,17 @@ def test_doc_type_groups_can_be_turned_off(w):
     assert up(client, iid, "메모.txt", b"hello").status_code == 200  # 다른 묶음은 그대로
     client.put("/api/admin/settings/doc_type_mail", json={"value": "on"})
     assert up(client, iid, "회의.eml", eml).status_code == 200
+
+
+def test_upload_after_item_deleted_is_404(w, monkeypatch):
+    """올리는 사이 일정이 지워지면 404 — 파일도 남기지 않는다 (2026-12-28)"""
+    from app import doc_types
+    client, _, settings = w
+    iid = client.post(f"{URL}/items", json=item()).json()["id"]
+
+    def detect(*a):
+        assert client.delete(f"{URL}/items/{iid}").status_code == 200
+        return "txt", "text/plain"
+    monkeypatch.setattr(doc_types, "detect", detect)
+    assert up(client, iid, "a.txt", b"hi").status_code == 404
+    assert not [f for f in settings.uploads_dir.rglob("*") if f.is_file()]

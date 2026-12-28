@@ -8,7 +8,7 @@ from datetime import timedelta
 from app import file_store
 from app import jobs
 from app.db import connect
-from tests.helpers import doc, new_page, setup_with_member
+from tests.helpers import doc, login, new_page, setup_with_member
 from tests.test_images import png_bytes
 
 
@@ -167,3 +167,45 @@ def test_backup_subdir_bad_value_in_db_falls_back(env):
     conn.execute("INSERT INTO system_settings (key, value, updated_at) VALUES ('backup_subdir', '/etc', '2026-12-04T00:00:00Z')")
     conn.close()
     assert jobs.backup_root(settings) == settings.backup_dir.resolve()  # 손으로 넣은 절대 경로는 쓰지 않는다
+
+
+def test_backup_with_broken_copy_is_repaired_or_fails(env, monkeypatch):
+    """복사하다 잘린 파일을 완성본으로 남기지 않는다 — 다시 복사하고, 그래도 안 되면 실패로 남긴다 (2026-12-28)"""
+    import errno
+    import shutil
+
+    import pytest
+    client, clock, settings = setup_with_member(env)
+    pid = new_page(client, "글")
+    name = client.post(f"/api/pages/{pid}/images", files={"file": ("a.png", png_bytes(), "image/png")}).json()["url"].rsplit("/", 1)[1]
+    real, left = shutil.copyfile, [1]
+
+    def broken(src, dst, **kw):
+        if os.fspath(src).endswith(name) and left[0]:
+            left[0] -= 1
+            with open(dst, "wb") as f:
+                f.write(b"x")
+            raise OSError(errno.ENOSPC, "No space")
+        return real(src, dst, **kw)
+    monkeypatch.setattr(shutil, "copyfile", broken)
+    path = jobs.run_backup(settings, clock())
+    copies = list((path / "uploads").rglob(name))
+    assert len(copies) == 1 and file_store.read(copies[0]) == png_bytes()
+    left[0] = 99
+    with pytest.raises(OSError):
+        jobs.run_backup(settings, clock() + timedelta(hours=1))
+    assert len(jobs.backups(settings)) == 1
+    conn = connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action = 'backup.fail'").fetchone()[0] == 1
+    conn.close()
+
+
+def test_newest_backup_is_never_pruned(env):
+    client, clock, settings = setup_with_member(env)
+    old = jobs.run_backup(settings, clock() - timedelta(days=1))
+    last = jobs.run_backup(settings, clock())
+    clock.advance(days=400)
+    login(client, "chief")
+    assert client.get("/api/admin/backups/impact", params={"days": 15}).json()["backups"] == 1
+    assert jobs.prune_backups(settings, clock()) == [old.name]
+    assert last.exists()

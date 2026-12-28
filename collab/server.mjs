@@ -372,19 +372,26 @@ async function announceSaved(payload, documentName, document, user, others) {
 
 async function store(documentName, document) {
   if (discard.has(documentName) || !epochs.has(documentName)) return "skipped";
+  // 보낼 만큼을 먼저 비운다 — 응답을 기다리는 사이 들어온 수정은 다음에 맡길 몫이다 (응답 뒤에 지우면 그 사람 · 그 바이트가 빠졌다)
   const who = [...(contributors.get(documentName) ?? [])];
+  const bytes = sinceStore.get(documentName) ?? 0;
+  contributors.get(documentName)?.clear();
+  sinceStore.delete(documentName);
+  const putBack = () => { // 맡기지 못했다 — 다음에 다시 보낸다
+    if (!epochs.has(documentName)) return; // 그 사이 메모리에서 내려갔다
+    who.forEach((id) => contributors.get(documentName)?.add(id));
+    sinceStore.set(documentName, (sinceStore.get(documentName) ?? 0) + bytes);
+  };
   const state = Buffer.from(Y.encodeStateAsUpdate(document)).toString("base64");
   const r = await api("PUT", `/internal/collab/${pageId(documentName)}/state`, {
     epoch: epochs.get(documentName),
     state,
     contributors: who,
+  }).catch((e) => {
+    putBack();
+    throw e;
   });
-  if (r.status === 200) {
-    sinceStore.delete(documentName);
-    const set = contributors.get(documentName);
-    who.forEach((id) => set?.delete(id));
-    return "stored";
-  }
+  if (r.status === 200) return "stored";
   if (r.status === 409 || r.status === 404 || r.status === 413) {
     // 초안이 버려졌거나(되돌리기 포함) 페이지가 휴지통에 갔다 — 옛 내용을 버리고 화면들을 다시 연결시킨다
     // 413: 초안이 상한을 넘었다 (정상 편집으로는 닿지 않는 크기) — 마지막으로 맡긴 초안으로 돌아간다
@@ -393,6 +400,7 @@ async function store(documentName, document) {
     server.hocuspocus.closeConnections(documentName);
     return "reset";
   }
+  putBack();
   throw new Error(`초안 저장 실패 ${documentName}: ${r.status}`); // 던지면 Hocuspocus 가 메모리에 두고 다시 시도한다
 }
 
