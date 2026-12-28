@@ -3,7 +3,7 @@ name: windows-wsl-dev
 description: Windows(C:\Dev) 에 소스를 두고 WSL Ubuntu-24.04 의 /mnt/c 에서 띄우기 · 검사 · 빌드하는 절차와 Git Bash 에서 wsl.exe 를 부르는 방법. Windows 나 WSL 에서 이 위키를 띄우거나 시험 · 빌드할 때 읽는다.
 ---
 
-# Windows 에서의 개발 프로세스 (`CLAUDE.md` §3 에서 옮김)
+# Windows 에서의 개발 프로세스 (절 번호는 `CLAUDE.md` §3 을 잇는다)
 
 소스는 Windows(`C:\Dev\...`)에 두고, 실행 · 검사 · 빌드는 **WSL Ubuntu-24.04 의 `/mnt/c/...`** 에서 한다 (2026-11-21 요청자 지시).
 

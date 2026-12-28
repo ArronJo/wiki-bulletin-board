@@ -15,7 +15,7 @@ EOF
 source $S/e2e/env.sh && WIKI_DEV=1 ./scripts/board-ctl.sh start --no-tail
 ```
 
-- **반드시 `WIKI_DEV=1`.** 빌드본 Next.js 는 백엔드 주소가 빌드 때 8300 으로 고정돼, 시험 서버의 `/api` 가 **운영 FastAPI 로 간다**.
+- **`WIKI_DEV=1` 로 띄운다.** 빌드본 Next.js 는 백엔드 주소가 빌드 때 8300 으로 고정돼, 시험 서버의 `/api` 가 **운영 FastAPI 로 간다**.
 - 첫 설정 토큰: `grep -oE "[A-Z0-9]{4}(-[A-Z0-9]{4}){2,}" $S/e2e/data/run/console.log | tail -1` (화면에 찍지 말고 파일로).
 - 계정 · 페이지 준비는 API 로: 비밀번호 봉투는 `backend/tests/pwenv.py` `seal()` 로 만든다. 쿠키 정책에 `secure_protocols=("https","wss","http")` 를 줘야 http 에서 쿠키가 붙는다.
 - 사용자 API 는 `/api/admin/users`, 개인 스페이스는 `POST /api/projects/personal` (본문 `{}`).
