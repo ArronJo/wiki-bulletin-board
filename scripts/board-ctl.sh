@@ -244,7 +244,7 @@ wait_owned() {  # wait_owned <이름> <포트> <pid>
 adopt_running_mode() {
   local conf="$RUN_DIR/listen.conf" h
   [ -f "$conf" ] || return 0
-  TLS="$(sed -n 's/.*nginx-tls-level\([0-9]\)\.conf.*/\1/p' "$conf" | head -1)"; TLS="${TLS:-$(grep -q " ssl;" "$conf" && echo 5 || echo 0)}"   # 떠 있는 서버의 수준 (수준 줄이 없는 옛 설정의 https 는 5)
+  TLS="$(sed -n 's/.*nginx-tls-level\([0-9]\)\.conf.*/\1/p' "$conf" | head -1)"; TLS="${TLS:-$(grep -qE " ssl( http2)?;" "$conf" && echo 5 || echo 0)}"   # 떠 있는 서버의 수준 (수준 줄이 없는 옛 설정의 https 는 5)
   if grep -q "^listen unix:" "$conf"; then   # 내 PC 전용 모드 — 입구(stream)가 127.0.0.1 에서 듣는다
     WEB_HOST="127.0.0.1"
     return 0
@@ -699,6 +699,22 @@ old_nginx() {
   done
 }
 
+# http2 지시어를 모르는 nginx(1.25.1 미만 — Ubuntu 24.04 의 1.24.0 실측) → listen 의 http2 로. HTTP/2 모듈이 없는 빌드면 HTTP/1.1.
+# 다른 검사(pq_cert_fails · old_nginx)보다 먼저 한다 — nginx -t 는 첫 오류만 찍어, 이 오류가 남아 있으면 인증서 오류를 가린다
+old_nginx_http2() {
+  local out
+  out="$("$NGINX" -t -q -e "$LOG_DIR/nginx-error.log" -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR" 2>&1)" && return 0
+  printf '%s' "$out" | grep -qF 'unknown directive "http2"' || return 0
+  out="$("$NGINX" -V 2>&1 || true)"   # grep -q 가 파이프를 먼저 닫아 pipefail 로 틀리게 판정되지 않게 변수에 받는다
+  if printf '%s' "$out" | grep -qF 'http_v2_module'; then
+    sed -i.bak -e '/^http2 on;/d' -e 's/^\(listen [^;]* ssl\);/\1 http2;/' "$RUN_DIR/listen.conf"
+  else
+    sed -i.bak -e '/^http2 on;/d' "$RUN_DIR/listen.conf"
+    echo "경고: nginx 에 HTTP/2 모듈이 없어 HTTP/1.1 로 엽니다 — 먼 거리에서 첫 화면이 느려진다" >&2
+  fi
+  rm -f "$RUN_DIR/listen.conf.bak"
+}
+
 prepare_nginx() {
   local scheme
   : > "$RUN_DIR/stream.conf"; : > "$RUN_DIR/http-extra.conf"   # 내 PC 전용 모드에서만 아래가 채운다
@@ -720,6 +736,7 @@ prepare_nginx() {
       "include $TLS_CERTS;  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)" \
       "include $ROOT/scripts/lib/nginx-tls.conf;  # 프로토콜 · 암호 묶음 (CNSA 2.0)" \
       "include $ROOT/scripts/lib/nginx-tls-level$TLS.conf;  # 키 교환 — 보안 수준 WIKI_TLS" \
+      "http2 on;  # HTTP/2 — 연결 하나로 여러 요청. 2027-01-01 Chrome 실측: RTT 50ms 에서 첫 화면 482 → 377ms. 1.25.1 미만 nginx 는 old_nginx_http2 가 listen 의 http2 로 바꾼다" \
       "error_page 497 =307 https://\$host:\$server_port\$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)" \
       > "$RUN_DIR/listen.conf"
   else
@@ -736,6 +753,7 @@ prepare_nginx() {
   fi
   local sigalg='$ssl_sigalg'   # 모르는 nginx 면 아래 old_nginx 가 빈 값으로 다시 쓴다
   render_nginx_conf "$sigalg"
+  old_nginx_http2
   # both 모드에서 nginx 의 OpenSSL 이 ML-DSA 인증서를 읽지 못하면 RSA 만 걸고 크게 알린다 — 기동은 막지 않는다.
   # mldsa 모드는 내려갈 곳이 없으므로 아래 nginx -t 가 실패해 기동이 멈춘다.
   # 'ML-DSA 를 읽지 못했다' 는 nginx 오류에 ML-DSA 인증서 경로가 나올 때만 말한다 — 예전에는 다른 까닭(다른 인증서 파일 없음 ·

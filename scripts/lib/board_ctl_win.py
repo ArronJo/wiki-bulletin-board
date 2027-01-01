@@ -758,11 +758,27 @@ def old_nginx(nginx: str, r: subprocess.CompletedProcess) -> subprocess.Complete
             err("대안: OpenSSL 3.5 이상으로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/11. 서버 인증서 모드.md)")
         else:
             return r
-        r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
+        r = subprocess.run(nginx_args(nginx, "-t", "-q"), cwd=str(RUN_DIR), capture_output=True, text=True, errors="replace",
                            creationflags=CREATE_NO_WINDOW)
         if r.returncode == 0:
             return r
     return r
+
+
+def old_nginx_http2(nginx: str) -> None:
+    """http2 지시어를 모르는 nginx(1.25.1 미만) → listen 의 http2 로, HTTP/2 모듈이 없는 빌드면 HTTP/1.1 — board-ctl.sh old_nginx_http2 와 같다.
+    다른 검사보다 먼저 한다: nginx -t 는 첫 오류만 찍어, 이 오류가 남아 있으면 ML-DSA 인증서 오류를 가린다"""
+    r = subprocess.run(nginx_args(nginx, "-t", "-q"), cwd=str(RUN_DIR), capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW)
+    if 'unknown directive "http2"' not in r.stdout + r.stderr:
+        return
+    v = subprocess.run([nginx, "-V"], capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW)
+    listen = RUN_DIR / "listen.conf"
+    text = re.sub(r"(?m)^http2 on;[^\n]*\n", "", listen.read_text(encoding="utf-8"))
+    if "http_v2_module" in v.stdout + v.stderr:
+        text = re.sub(r"(?m)^(listen [^;]* ssl);", r"\1 http2;", text)
+    else:
+        err("경고: nginx 에 HTTP/2 모듈이 없어 HTTP/1.1 로 엽니다 — 먼 거리에서 첫 화면이 느려진다")
+    listen.write_text(text, encoding="utf-8")
 
 
 def prepare_nginx(nginx: str) -> None:
@@ -790,6 +806,7 @@ def prepare_nginx(nginx: str) -> None:
             f"include {ngx_path(TLS_CERTS)};  # 서버 인증서 — 모드(WIKI_TLS_CERT_MODE)대로 (03 §2-8)",
             f"include {ngx_path(ROOT / 'scripts' / 'lib' / 'nginx-tls.conf')};  # 프로토콜 · 암호 묶음 (CNSA 2.0)",
             f"include {ngx_path(ROOT / 'scripts' / 'lib' / f'nginx-tls-level{TLS_LEVEL}.conf')};  # 키 교환 — 보안 수준 WIKI_TLS",
+            "http2 on;  # HTTP/2 — board-ctl.sh 와 같다. 1.25.1 미만 nginx 는 old_nginx_http2 가 listen 의 http2 로 바꾼다",
             "error_page 497 =307 https://$host:$server_port$request_uri;  # http 로 오면 https 로 (임시 리다이렉트)",
         ])
     else:
@@ -801,7 +818,8 @@ def prepare_nginx(nginx: str) -> None:
     for d in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi", "logs", "temp"):
         (RUN_DIR / d).mkdir(exist_ok=True)
     render_nginx_conf("$ssl_sigalg")   # 모르는 nginx 면 아래 old_nginx 가 빈 값으로 다시 쓴다
-    r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
+    old_nginx_http2(nginx)
+    r = subprocess.run(nginx_args(nginx, "-t", "-q"), cwd=str(RUN_DIR), capture_output=True, text=True, errors="replace",
                        creationflags=CREATE_NO_WINDOW)
     # 'ML-DSA 를 읽지 못했다' 는 nginx 오류에 ML-DSA 인증서 · 키 경로가 나올 때만 본다 (board-ctl.sh pq_cert_fails 와 같다).
     # 예전에는 다른 까닭의 실패(오래된 nginx 의 키 교환 그룹 등)에도 RSA 로 바꾸고 이 문구를 찍어 실제 원인을 가렸다
@@ -818,7 +836,7 @@ def prepare_nginx(nginx: str) -> None:
         err(f"경고: nginx 가 양자내성(ML-DSA-87) 인증서를 읽지 못해 RSA 인증서만 겁니다 — {found[-1] if found else 'OpenSSL 버전 모름'}")
         err("대안: ML-DSA 를 지원하는 OpenSSL 로 빌드된 nginx 로 바꾼 뒤 다시 시작하세요 (확인: nginx -V · docs/design/03. 아키텍처.md §2-8)")
         err(f'대안: 키 파일이 깨졌으면 지우고 다시 시작하면 새로 만듭니다 — del "{TLS_PQ_CERT}" "{TLS_PQ_KEY}" (그 인증서를 신뢰 등록한 PC 는 다시 등록해야 한다)')
-        r = subprocess.run(nginx_args(nginx, "-t", "-q"), capture_output=True, text=True, errors="replace",
+        r = subprocess.run(nginx_args(nginx, "-t", "-q"), cwd=str(RUN_DIR), capture_output=True, text=True, errors="replace",
                            creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0:
         r = old_nginx(nginx, r)
@@ -834,8 +852,11 @@ def prepare_nginx(nginx: str) -> None:
 
 
 def nginx_args(nginx: str, *extra: str) -> list[str]:
-    return [nginx, "-p", ngx_path(RUN_DIR) + "/", "-c", ngx_path(RUN_DIR / "nginx.conf"),
-            "-e", ngx_path(LOG_DIR / "nginx-error.log"), *extra]
+    # RUN_DIR 에서 실행하고(cwd=RUN_DIR) 경로는 상대로 넘긴다. nginx for Windows 는 명령줄 인자를 ANSI 로 받아, 데이터 폴더가
+    # 한글 경로(예: 사용자 이름이 한글)면 -p · -c · -e 의 파일을 열지 못했다 — CreateFile 오류 1113 (2027-01-01 nginx 1.31.11 실측).
+    # 설정 파일 안의 경로(include · 인증서 · 로그 · 임시 폴더)는 UTF-8 로 읽어 한글이어도 열린다 (같은 날 실측)
+    err_log = Path(os.path.relpath(LOG_DIR / "nginx-error.log", RUN_DIR)).as_posix()
+    return [nginx, "-p", "./", "-c", "nginx.conf", "-e", err_log, *extra]
 
 
 _BRAND_KEYS = ("WIKI_BRAND_NAME", "WIKI_BRAND_LOGO", "WIKI_BRAND_FAVICON", "WIKI_BRAND_FONT")
@@ -923,7 +944,7 @@ def cmd_run() -> int:
     finally:
         # nginx 는 자기 신호(-s stop)로 멈춘다 — master 만 죽이면 worker 가 포트를 쥔 채 남을 수 있다
         if procs["nginx"].poll() is None:
-            subprocess.run(nginx_args(nginx, "-s", "stop"), capture_output=True, creationflags=CREATE_NO_WINDOW)
+            subprocess.run(nginx_args(nginx, "-s", "stop"), cwd=str(RUN_DIR), capture_output=True, creationflags=CREATE_NO_WINDOW)
             try:
                 procs["nginx"].wait(5)
             except subprocess.TimeoutExpired:
